@@ -1,109 +1,76 @@
-# Neteam Friday Arcade
+# Neteam Arcade
 
-Multiplayer party games for Friday afternoons at Neteam Solutions. Everyone makes their own tech character (and can upload a photo to use as its face), hangs out in the NOC, and one person starts a game for the whole room. A scoreboard keeps points across every game and every Friday.
+Three original multiplayer games for the Neteam Solutions LAN. Host one Docker container, open the lobby in a desktop browser and play with up to nine people per game. Artwork, fonts, sounds and game code run locally after installation.
 
-## Run it with Docker
+![Neteam Arcade lobby](docs/lobby.jpg)
 
-Every push to `main` builds a multi-arch image (amd64 + arm64) and publishes it to GitHub's registry as `ghcr.io/d1same/neteam-friday-arcade:latest`.
+## Get a game going
 
-On the Docker host:
+1. Use a recent desktop browser with hardware acceleration and WebGL 2, a keyboard and a mouse. Click the alien avatar to set a display name and color.
+2. Click **Play now** to open a room or **Join room** to join a teammate. **Invite players** copies the lobby link. Use the server's LAN address when inviting from another machine.
+3. The first person in the room is the host. Choose the number of computer rivals, wait for your teammates and click **Start match**. Computer rivals make room for people automatically.
+4. Press **Tab** to see standings, **F** for fullscreen and **M** for sound. Open **Menu** to leave. The round continues for everyone else. Each game has its own room. Players arriving mid-round wait until the next start.
 
-```bash
-# one time, only while the repo/package is private (token needs read:packages)
-echo <GITHUB_TOKEN> | docker login ghcr.io -u d1same --password-stdin
+### Pulse Arena
 
-# grab docker-compose.yml from this repo, then:
+![First-person gameplay in Pulse Arena](docs/pulse.jpg)
+
+One hit scores a tag. Reach 20 tags or lead when the 150-second clock expires. Use WASD to move, Space to jump and Shift to dash, including in midair. The eight glowing pads launch you over cover. Click once to capture the mouse, then aim and click or hold to tag. Esc releases the mouse. The Settings menu adjusts sensitivity.
+
+### Apex Rush
+
+![Apex Rush race in progress](docs/apex.jpg)
+
+Race three laps. Use W to accelerate, S to brake, A and D to steer, Space to drift and Shift for nitro. Arrow keys work too. Steering follows the circuit with assistance. Counter the outward slide on bends. Drifting recharges nitro faster. Blue strips give an extra boost. The first finish starts a 25-second grace period, with a four-minute maximum per race.
+
+### Void Shift
+
+![Ships competing for energy cores in Void Shift](docs/orbit.jpg)
+
+Use WASD to fly, aim with the mouse, hold click to fire and press Shift to dash. Avoid asteroids and keep moving. A gold core earns one point and a knockout earns three. First to 60 points or highest score after 150 seconds wins.
+
+## Run with Docker
+
+Use the bundled `docker-compose.yml`. The main branch workflow publishes `ghcr.io/d1same/neteam-friday-arcade:latest` for Linux AMD64 and ARM64. On hosts that need registry access, sign in to GHCR first.
+
+```sh
 docker compose pull
-docker compose up -d
+docker compose up -d --wait
 ```
 
-Open `http://<your-docker-host>:4802` and share it with the team. Anyone on the same network or VPN can join from a laptop or phone.
+For a local build from this checkout instead, run the following command.
 
-Without compose:
-
-```bash
-docker run -d --name neteam-friday-arcade -p 4802:4802 -v arcade-data:/data --restart unless-stopped ghcr.io/d1same/neteam-friday-arcade:latest
+```sh
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build --wait
 ```
 
-To update later: `docker compose pull && docker compose up -d`.
+Open `http://<docker-host>:4802`. To change the host port or set the link copied by Invite players, add these optional values to a local `.env` file before running Compose.
 
-- Scores live in the `arcade-data` volume (`/data/arcade-db.json`), so they survive restarts and upgrades. Uploaded profile photos are kept next to them in `/data/avatars/`.
-- Want a different host port? Change the left side of `"4802:4802"`.
-- To build from source instead: `docker compose -f docker-compose.build.yml up -d --build`.
-- Health check: `GET /health`. Raw scoreboard export: `GET /api/scores`.
-- Behind a reverse proxy (nginx, Traefik, Caddy), pass WebSocket upgrades through on `/ws`.
-
-## The games
-
-| Game | What you do | Controls |
-|---|---|---|
-| Breach Protocol | Red Team vs Blue Team, round by round at Neteam HQ. Buy guns and armor in the buy phase. Red plants a ransomware payload at site A (server room) or B (network closet); Blue wipes Red out or defuses it. One life per round, first to 7. Bots fill teams up to even sides. | WASD, mouse aim, click fire, R reload, E plant/defuse, B buy, Tab scores |
-| Zero-Day Deathmatch | Free-for-all on the same map with every weapon unlocked. Respawn after 3 s. First to 25 eliminations or most after 5 minutes. | WASD, mouse aim, 1-4 weapons, right-click scope |
-| Neteam Grand Prix | 3-lap street race around a night-time Manhattan circuit. Boost pads, drift for a turbo, grass slows you down. | W/S gas and brake, A/D steer, Space drift, R reset, C camera |
-
-Every game has a fullscreen button (or press F). Mouse invert and sensitivity are in the Aim panel. The older 2D games and Firewall Frenzy are retired from the lobby but their past scores still show.
-
-Bots (Patch Bot, Ping Bot, Sr. Tech Bot, …) fill empty seats (up to even 3v3 teams in Breach Protocol, 4 shooters in Deathmatch, 6 cars in the race). Untick "Fill empty seats with bots" to turn them off.
-
-## Scoring
-
-Each match gives people points by placing among people only (bots never take your points): 1st 10, 2nd 7, 3rd 5, 4th 3, everyone else 1. A match counts when 2 or more people play; solo rounds are practice. The scoreboard has Today, All time, and Records (best score per game).
-
-## How it works
-
-- `server/server.js`: a small Node server (one dependency, `ws`). It serves the game, relays live player state between browsers, and saves scores to a JSON file.
-- The person who presses Start runs that game's simulation in their browser and shares it with everyone. The host loop runs off a worker clock, so the match keeps its pace if the host switches tabs (the host's own view still pauses while hidden).
-- A dropped connection reconnects on its own and takes the same seat back, so a short network blip doesn't remove you from a match.
-- Firewall Frenzy uses three.js r159, served locally from `server/public/vendor/` so it works without internet access.
-- Identity is a random id kept in each browser, with no logins. It's meant for a trusted team on your own network.
-
-## Security
-
-There are no logins, and the host's browser decides match results, so this is for a trusted team on your own network: don't expose it to the internet. Within that, the server protects itself and the scoreboard:
-
-- Malformed or oversized messages are dropped; they can't crash the server. Each connection has a message budget, and there are caps on connections, stored records and uploaded photos.
-- The scoreboard is append-only. Browsers can't delete or rewrite saved matches, a match is only accepted from the browser hosting that game, its fields are validated, and league points are computed by the server from the placings.
-- Each browser can only write its own profile. Photos must be real JPEGs up to 256 KB and are served with a locked-down content type.
-- Web pages on other sites can't connect to the arcade from a coworker's browser (same-site check on the WebSocket and uploads), and the page is sent with a Content-Security-Policy and related headers.
-
-Optional environment variables:
-
-| Variable | Default | What it does |
-| --- | --- | --- |
-| `ALLOWED_ORIGINS` | empty | Extra hostnames allowed to connect, comma separated. Set this if you put the arcade behind a reverse proxy that changes the Host header. |
-| `ORIGIN_CHECK` | on | `off` disables the same-site check. |
-| `MAX_CLIENTS` | 200 | Most browser connections at once. |
-| `MAX_PER_IP` | 64 | Most connections from one address. |
-
-Because of the Content-Security-Policy, game assets must be served by the arcade itself (`server/public/vendor`, `sfx`, `models`), not from external CDNs.
-
-## Editing
-
-The client is built from `src/` into `server/public/index.html`:
-
-```bash
-./build.sh                       # rebuild the page
-cd server && npm install && node server.js   # run locally on :4802 (scores in server/data)
+```dotenv
+ARCADE_PORT=4802
+ARCADE_URL=http://arcade.local:4802
 ```
 
-Rebuild the image after changes: `docker compose up -d --build`.
+Use a hostname or IP that works from your colleagues' machines. Keep the service on a trusted LAN or VPN. There is no account sign-in or internet matchmaking. For a reverse proxy, forward WebSocket upgrades on `/ws`. The health endpoint is `/health`.
 
-## Graphics engine
+### Replacing a previous install
 
-The 3D games draw with the arcade's own renderer (the `src/1*-nx-*.js` files) on each player's graphics card:
+This is a fresh arcade. Stop the prior service using the same port, or choose a different host port for a preview. The Compose project is `neteam-arcade-next` and the new named volume is `standings`. The old arcade's profiles, uploaded photos and JSON results are separate. Keep its container and data if you want a rollback. Run `docker compose stop` on the new project before restarting the previous service on the same port.
 
-- Every map is generated from its grid in `src/08-ops.js` by `src/11-nx-world.js` and a theme file (`src/11a-nx-office.js` for Neteam HQ). The same code runs in the browser and in the bake tool, so the picture and the lighting always match.
-- Soft shadows and bounced light are computed ahead of time by `tools/bake.js` and shipped as `server/public/models/lm-<map>-a.png`, `lm-<map>-b.png` and `lm-<map>.bin`. The sun, the shadows of players and props, reflections and all film effects (exposure, bloom, ambient occlusion, colour grade) run live.
-- Materials are photo-scanned texture sets (`t-<name>-c/n/m.jpg`) and the skies are real HDR photos (`sky-<name>.jpg`, `sky-<name>-env.png`), all CC0 from Poly Haven and ambientCG. Sources are listed in `server/public/models/CREDITS.txt`.
-- The Graphics setting picks a quality level: Auto reads the graphics card's name and chooses for you, and the picture resolution adapts while you play to keep the frame rate. Performance is meant for office laptops, Ultra for gaming cards.
+### Standings and data
 
-After changing a map's layout or a theme, bake its lighting again, then rebuild the page:
+The server simulates the games at 60 ticks per second and sends snapshots 20 times per second. It owns movement, collisions, hits, timers and scores. For laser tags it retains up to 200 ms of target positions and checks cover. A disconnected player has 12 seconds to return to an active match in the same browser.
 
-```bash
-cd tools && npm install          # one time
-node tools/world.js hq           # optional: print what the generator makes for a map
-node tools/bake.js hq            # about 12 seconds on 4 cores; use "all" for every map
-./build.sh
-```
+The server stores completed matches in `/data/arcade.db` in the Docker volume. Recreating the container keeps standings. A profile is tied to this browser's local storage for this hostname and port. Clearing it or moving to another device creates a new identity. Names are display labels and can repeat.
 
-A map whose baked files are missing or out of date still runs, with flat lighting, and the browser console says so. `node tools/assets.js` downloads and prepares the texture sets and skies again (they are already in the repo).
+- **LAN matches** require two or more human finishers. **Practice** keeps solo results separate. Bots can win a round but never appear on the cumulative leaderboard.
+- Every completed game earns 10 XP. A win against opponents adds 25 XP. A lap earns 10 XP and a tag or space point earns 2 XP.
+- Filter by game, all time or the last seven days. Match history shows the 40 most recent matching rounds. Select a game on the leaderboard for best lap or accuracy and streak details.
+
+### Development
+
+Use Node.js 24 and npm. Run `npm ci`, `npm run build` and `npm start`. Outside Docker the server uses the local `data` directory by default. Set `PORT` and `DATA_DIR` to override.
+
+`npm test` runs the game, persistence and WebSocket tests. These include nine clients plus a tenth attempting to join a full room. For a browser walkthrough, install Chromium with `npx playwright install chromium`, build the client and run `npm run test:browser`. Set `USE_GPU=1` to test with locally installed Google Chrome and `FULL_RACE=1` to play through a complete race and check the results. Test databases are temporary. Browser captures go in `reports/`.
+
+See the [artwork prompts](docs/cover-art.md) and [third-party notices](docs/third-party.md).

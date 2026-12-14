@@ -1,19 +1,4 @@
-# Build locally from source instead of pulling: docker compose -f docker-compose.build.yml up -d --build
 services:
   arcade:
+    image: neteam-arcade-next:local
     build: .
-    image: neteam-friday-arcade:local
-    container_name: neteam-friday-arcade
-    ports:
-      - "4802:4802"
-    volumes:
-      - arcade-data:/data
-    restart: unless-stopped
-    # the server runs as a non-root user and needs no extra privileges
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-
-volumes:
-  arcade-data:

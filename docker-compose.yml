@@ -1,17 +1,17 @@
+name: neteam-arcade-next
 services:
   arcade:
     image: ghcr.io/d1same/neteam-friday-arcade:latest
-    container_name: neteam-friday-arcade
     ports:
-      - "4802:4802"
+      - "${ARCADE_PORT:-4802}:4802"
+    environment:
+      ARCADE_URL: "${ARCADE_URL:-}"
     volumes:
-      - arcade-data:/data
+      - standings:/data
     restart: unless-stopped
-    # the server runs as a non-root user and needs no extra privileges
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
-
 volumes:
-  arcade-data:
+  standings:

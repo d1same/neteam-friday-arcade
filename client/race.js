@@ -1,0 +1,302 @@
+import {
+  T,
+  pi,
+  group,
+  mesh,
+  box,
+  ball,
+  cyl,
+  light,
+  surface,
+  glow,
+  batch,
+  textPlane,
+  canvasMap,
+  texture,
+} from './graphics.js'
+import { road, bend, trackLength as L, strips, clamp } from '../shared/world.mjs'
+import { motor } from './audio.js'
+
+function bodywork(parent, mat, ribs) {
+  const vertices = [],
+    idx = []
+  for (const [i, [z, w, bottom, top, inset]] of ribs.entries()) {
+    const points = [
+      [-w * 0.84, bottom],
+      [-w, bottom + 0.12],
+      [-w, top - 0.12],
+      [-w * inset, top],
+      [-w * 0.58, top + 0.025],
+      [0, top + 0.04],
+      [w * 0.58, top + 0.025],
+      [w * inset, top],
+      [w, top - 0.12],
+      [w, bottom + 0.12],
+      [w * 0.84, bottom],
+      [0, bottom],
+    ]
+    for (const [j, [x, y]] of points.entries()) {
+      vertices.push(x, y, z)
+      const a = i * 12 + j,
+        b = i * 12 + ((j + 1) % 12)
+      if (i) idx.push(a - 12, a, b, b, b - 12, a - 12)
+    }
+  }
+  const n = (ribs.length - 1) * 12
+  for (let j = 1; j < 11; j++) idx.push(0, j, j + 1, n, n + j + 1, n + j)
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  mesh(parent, g, mat)
+}
+function car(scene, color) {
+  const root = group(scene),
+    body = group(root),
+    parts = group(body)
+  const paint = surface(color, 0.57, 0.21),
+    black = surface(0x101016, 0.42, 0.36),
+    glass = surface(0x111b2c, 0.77, 0.14)
+  const chrome = surface(0x9899a5, 0.88, 0.23),
+    rubber = surface(0x0d0d10, 0.04, 0.8),
+    red = light(0xff1625),
+    beam = light(0xfff4bc)
+  bodywork(body, paint, [
+    [-2.18, 0.96, 0.29, 0.83, 0.92],
+    [-2.02, 1.015, 0.2, 0.91, 0.91],
+    [-1.46, 1.06, 0.21, 0.99, 0.8],
+    [-0.7, 0.99, 0.22, 0.86, 0.88],
+    [0.49, 0.99, 0.22, 0.78, 0.87],
+    [1.4, 1.03, 0.19, 0.82, 0.83],
+    [2.06, 1, 0.17, 0.65, 0.82],
+    [2.28, 0.86, 0.23, 0.52, 0.86],
+  ])
+  bodywork(body, glass, [
+    [-1.7, 0.75, 0.74, 0.91, 0.84],
+    [-0.64, 0.86, 0.76, 1.29, 0.79],
+    [-0.25, 0.873, 0.73, 1.33, 0.77],
+    [0.27, 0.86, 0.7, 1.29, 0.78],
+    [1.19, 0.81, 0.61, 0.76, 0.92],
+  ])
+  bodywork(body, paint, [
+    [-0.73, 0.68, 1.235, 1.273, 0.9],
+    [-0.28, 0.69, 1.25, 1.35, 0.87],
+    [0.28, 0.67, 1.22, 1.305, 0.9],
+  ])
+  box(parts, black, 0, 0.53, -2.176, 1.86, 0.46, 0.07, 0.06)
+  box(parts, black, 0, 0.2, -2.135, 1.99, 0.13, 0.26, 0.04)
+  box(parts, black, 0, 1.12, -1.98, 2.08, 0.066, 0.3, 0.02).rotation.x = 0.07
+  box(parts, red, 0, 0.713, -2.218, 1.76, 0.028, 0.02)
+  const jets = []
+  for (const s of [-1, 1]) {
+    box(parts, black, s * 0.63, 0.99, -1.93, 0.052, 0.32, 0.145).rotation.x = -0.38
+    box(parts, paint, s * 1.029, 1.136, -1.98, 0.045, 0.18, 0.4, 0.02)
+    box(parts, black, s * 0.986, 0.199, 0, 0.085, 0.12, 2.65)
+    box(parts, paint, s * 0.75, 1.036, -1.125, 0.118, 0.13, 1.29, 0.05).rotation.x = -0.315
+    box(parts, paint, s * 0.774, 1.028, 0.755, 0.069, 0.1, 1.096, 0.025).rotation.x = 0.54
+    box(parts, paint, s * 1.034, 0.965, 0.55, 0.254, 0.117, 0.155, 0.045)
+    box(parts, red, s * 0.681, 0.665, -2.218, 0.45, 0.05, 0.035).rotation.z = s * 0.117
+    box(parts, light(0xffd3ac), s * 0.66, 0.716, -2.232, 0.425, 0.019, 0.019)
+    box(parts, beam, s * 0.695, 0.526, 2.167, 0.43, 0.07, 0.12).rotation.y = -s * 0.27
+    for (let j = 0; j < 5; j++) box(parts, black, s * (0.155 + j * 0.128), 0.26, -2.246, 0.035, 0.2, 0.25)
+    cyl(parts, chrome, s * 0.718, 0.41, -2.225, 0.115, 0.115, 0.135).rotation.x = pi / 2
+    cyl(parts, black, s * 0.718, 0.41, -2.245, 0.092, 0.092, 0.16).rotation.x = pi / 2
+    glow(body, 0xff1b19, s * 0.7, 0.69, -2.29, 0.89, 0.75)
+    const jet = group(body, s * 0.718, 0.41, -2.31)
+    jets.push(jet)
+    cyl(jet, light(0x5eeaff), 0, 0, -0.4, 0.095, 0.008, 0.8).rotation.x = pi / 2
+    glow(jet, 0x13aeff, 0, 0, -0.33, 1.38, 1)
+    for (const z of [-1.39, 1.36]) {
+      cyl(parts, rubber, s * 0.951, 0.365, z, 0.383, 0.383, 0.313, 32).rotation.z = pi / 2
+      cyl(parts, black, s * 1.11, 0.365, z, 0.285, 0.285, 0.018).rotation.z = pi / 2
+      cyl(parts, chrome, s * 1.123, 0.365, z, 0.094, 0.094, 0.023).rotation.z = pi / 2
+      for (let j = 0; j < 5; j++)
+        box(parts, chrome, s * 1.126, 0.365, z, 0.018, 0.5, 0.027).rotation.x = (j * pi) / 5
+    }
+  }
+  batch(parts)
+  textPlane(body, 'NETEAM', 0, 0.51, -2.219, 0.52, 0.124).rotation.y = pi
+  const shadow = canvasMap(128, 128, (c) => {
+    const g = c.createRadialGradient(64, 64, 8, 64, 64, 64)
+    g.addColorStop(0, '#000e')
+    g.addColorStop(0.63, '#000a')
+    g.addColorStop(1, '#0000')
+    c.fillStyle = g
+    c.fillRect(0, 0, 128, 128)
+  })
+  mesh(
+    root,
+    new T.PlaneGeometry(3.9, 7.6),
+    new T.MeshBasicMaterial({ map: shadow, transparent: true, depthWrite: false }),
+    0,
+    0.056,
+    0,
+  ).rotation.x = -pi / 2
+  return { root, body, jets }
+}
+function circuit(scene) {
+  const stage = group(scene)
+  const asphalt = texture('tarmac', 4, 1)
+  function band(a, b, y, h, mat, repeat = 1) {
+    const pos = [],
+      uv = [],
+      indices = []
+    for (let j = 0; j <= 900; j++) {
+      const s = (j / 900) * L,
+        p = road(s, a),
+        q = road(s, b),
+        i = 2 * j
+      pos.push(p.x, y, p.z, q.x, h, q.z)
+      uv.push(0, (j / 900) * repeat, 1, (j / 900) * repeat)
+      if (i) indices.push(i - 2, i - 1, i, i, i - 1, i + 1)
+    }
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+    g.setIndex(indices)
+    g.computeVertexNormals()
+    mat.side = T.DoubleSide
+    mesh(stage, g, mat)
+  }
+  const roadMat = surface(0xaaaabc, 0.15, 0.57, { map: asphalt, bumpMap: asphalt, bumpScale: 0.022 })
+  const silver = surface(0xa7a6aa, 0.65, 0.35),
+    black = surface(0x21212e),
+    white = surface(0xfbf1d6),
+    orange = light(0xff671f),
+    blue = light(0x37eaff)
+  const curb = surface(0xffffff, 0.1, 0.6, {
+    map: canvasMap(64, 128, (c) => {
+      c.fillStyle = '#fbebdb'
+      c.fillRect(0, 0, 64, 128)
+      c.fillStyle = '#d73523'
+      c.fillRect(0, 0, 64, 64)
+    }),
+  })
+  band(-9, 9, 0, 0, roadMat, 215)
+  function at(s, lane) {
+    const p = road(s, lane),
+      g = group(stage, p.x, 0, p.z)
+    g.rotation.y = p.angle
+    return g
+  }
+  for (const i of [-1, 1]) {
+    band(8 * i, 8.93 * i, 0.014, 0.014, curb, 260)
+    band(7.78 * i, 7.96 * i, 0.015, 0.015, white)
+    band(i * 9.1, i * 9.1, -1.2, 0.68, black)
+    band(i * 9, i * 9, 0.35, 0.76, silver)
+    band(i * 9, i * 9.3, 0.76, 0.76, silver)
+    for (let s = 0; s < L; s += 10) {
+      box(at(s, i * 2.89), white, 0, 0.012, 0, 0.115, 0.012, 4.5)
+      const post = at(s, i * 9.14)
+      box(post, black, 0, 0.41, 0, 0.17, 1.04, 0.21)
+      box(post, orange, 0, 0.85, -0.12, 0.16, 0.145, 0.04)
+      if (bend(s) * i > 0.012) {
+        box(post, black, 0, 1.75, 0, 2.24, 1.33, 0.1)
+        for (const j of [-1, 1])
+          for (const k of [-1, 1])
+            box(post, orange, j * 0.49, 1.75 + k * 0.247, -0.064, 0.25, 0.81, 0.04).rotation.z = i * k * 0.72
+      }
+    }
+  }
+  for (const [s, x] of strips) {
+    const a = at(s * L, x)
+    box(a, black, 0, 0.019, 0, 4, 0.03, 7)
+    for (const i of [-1, 1]) {
+      box(a, blue, i * 1.9, 0.04, 0, 0.1, 0.02, 7)
+      for (let j = -2; j <= 2; j++)
+        box(a, blue, i * 0.87, 0.04, j * 1.23, 1.97, 0.02, 0.34).rotation.y = i * 0.45
+    }
+  }
+  for (let n = 0; n < 4; n++) {
+    const arch = at((n * L) / 4, 0)
+    for (const i of [-1, 1]) {
+      box(arch, black, i * 9.4, 3.6, 0, 0.74, 7.2, 0.9)
+      box(arch, orange, i * 9.4, 3.9, -0.49, 0.16, 5.7, 0.06)
+    }
+    box(arch, black, 0, 7, 0, 19.6, 2.4, 0.91)
+    box(arch, orange, 0, 5.8, -0.46, 19.6, 0.1, 0.08)
+    textPlane(arch, n ? 'APEX  //  RUSH' : 'NETEAM   RACING', 0, 7, -0.48, 12.5, 2.2, '#ff9b52').rotation.y =
+      pi
+    if (!n)
+      for (let k = 0; k < 32; k++)
+        for (let j = 0; j < 3; j++)
+          box(arch, (k + j) % 2 ? black : white, k * 0.5 - 7.75, 0.02, j * 0.48, 0.5, 0.03, 0.48)
+  }
+  const leafMap = canvasMap(128, 512, (c) => {
+    c.fillStyle = '#e9fff1'
+    c.fillRect(61, 0, 6, 512)
+    for (let n = 0; n < 62; n++)
+      for (const i of [-1, 1]) {
+        c.fillStyle = n % 3 ? '#deeda9' : '#bac58f'
+        c.beginPath()
+        c.moveTo(64, n * 8)
+        c.lineTo(64 + i * (50 + Math.random() * 15), n * 8 + 30)
+        c.lineTo(64, n * 8 + 11)
+        c.fill()
+      }
+  })
+  const stone = texture('basalt', 6, 3)
+  const palm = surface(0x455134, 0.02, 0.85, { side: T.DoubleSide, map: leafMap, alphaTest: 0.44 }),
+    bark = surface(0x614235),
+    rock = surface(0xd7ae91, 0.08, 0.92, { flatShading: true, map: stone, bumpMap: stone, bumpScale: 0.23 })
+  // Palms on the seaward side and layered, faceted cliffs on the inland side.
+  for (let n = 0; n < 108; n++) {
+    const s = (n * L) / 108
+    const cliff = at(s, -(29 + Math.random() * 9))
+    const b = mesh(cliff, new T.DodecahedronGeometry(1, 1), rock, 0, -6, 0)
+    b.scale.set(13 + Math.random() * 3, 7 + Math.sin(n * 0.22) * 7 + Math.random() * 15, 13)
+    b.rotation.y = n
+    if (n % 7 === 0 || Math.abs(bend(s)) > 0.021) continue
+    const tree = at(s, n % 3 ? 12.5 : -12.7),
+      h = 5 + Math.random() * 8
+    cyl(tree, bark, 0, h * 0.5 - 1, 0, 0.14, 0.38, h + 2, 7).rotation.z = 0.11
+    for (let j = 0; j < 12; j++) {
+      const leaf = group(tree, -h * 0.057, h - 0.15, 0)
+      leaf.rotation.y = j * 2.4
+      leaf.rotation.x = -0.1 - (j % 4) * 0.24
+      const geo = new T.PlaneGeometry(1.18, 4, 2, 6),
+        v = geo.attributes.position
+      for (let k = 0; k < v.count; k++) {
+        const t = (v.getY(k) + 2) / 4
+        v.setXYZ(
+          k,
+          v.getX(k) * Math.sin(pi * t),
+          1.2 * Math.sin(pi * t) - 1.55 * t - Math.abs(v.getX(k)) * 0.45,
+          4 * t,
+        )
+      }
+      geo.computeVertexNormals()
+      mesh(leaf, geo, palm)
+    }
+  }
+  batch(stage)
+}
+export function race({ scene, camera, burst }, id) {
+  circuit(scene)
+  const cars = new Map()
+  return (state, p, now, delta) => {
+    for (const q of state.players) {
+      if (!cars.has(q.id)) cars.set(q.id, car(scene, q.id === id ? 0xff5a06 : q.color))
+      const { root, body, jets } = cars.get(q.id),
+        a = road(q.s, q.lane)
+      root.visible = !q.left
+      root.position.set(a.x, 0, a.z)
+      root.rotation.y = a.angle
+      body.rotation.y = -q.side * 0.012
+      body.rotation.z = q.side * 0.0025
+      jets.forEach((j) => {
+        j.visible = !!q.turbo && !q.finish
+        j.scale.z = 1 + Math.random() * 0.8
+      })
+      if (q.bump > 0.25) burst(a.x, 0.36, a.z, 0xffac35, 3, 4)
+    }
+    const behind = road(p.s - 8.25, p.lane * 0.83),
+      ahead = road(p.s + 7, p.lane * 0.71)
+    camera.position.set(behind.x, 3.47, behind.z)
+    camera.lookAt(ahead.x, 0.34, ahead.z)
+    camera.rotateZ(clamp(-p.side * 0.0026, -0.045, 0.045))
+    camera.fov += (58 + p.speed * 0.13 + (p.turbo ? 7 : 0) - camera.fov) * Math.min(1, delta * 5)
+    camera.updateProjectionMatrix()
+    motor(p.finish ? 0 : p.speed, p.turbo)
+  }
+}

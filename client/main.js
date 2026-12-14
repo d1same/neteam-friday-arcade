@@ -1,0 +1,389 @@
+import './style.css'
+import {
+  Gamepad2,
+  Trophy,
+  History,
+  Settings,
+  Volume2,
+  VolumeX,
+  ChevronDown,
+  Users,
+  UserPlus,
+  Plus,
+  Signal,
+  ArrowRight,
+  X,
+  Check,
+  Copy,
+  ChevronLeft,
+  Play,
+  Crosshair,
+  Flag,
+  Orbit,
+  Info,
+  Crown,
+  Minus,
+  Timer,
+} from 'lucide'
+import { colors, games, lapTime } from '../shared/world.mjs'
+import { config, save, unlock, tone } from './audio.js'
+import { play } from './play.js'
+const $ = (s) => document.querySelector(s)
+const main = $('main'),
+  modal = $('dialog')
+const icon = (shapes, size = 19) =>
+  `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shapes
+    .map(
+      ([tag, attrs]) =>
+        `<${tag} ${Object.entries(attrs)
+          .map(([k, v]) => `${k}="${v}"`)
+          .join(' ')}/>`,
+    )
+    .join('')}</svg>`
+const symbols = { pulse: Crosshair, apex: Flag, orbit: Orbit },
+  pages = { Lobby: Gamepad2, Leaderboard: Trophy, 'Match history': History }
+const key = (localStorage.arcadeKey ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+  b.toString(16).padStart(2, '0'),
+).join(''))
+let name = localStorage.arcadeName || 'Player ' + key.slice(0, 3).toUpperCase(),
+  color = Number(localStorage.arcadeAvatar || 0)
+let id,
+  ws,
+  online = [],
+  rooms = [],
+  page = 'Lobby',
+  joined,
+  controller,
+  connected = false,
+  replaced = false,
+  ping,
+  url,
+  results,
+  filter = '',
+  week = false,
+  practice = false,
+  scores = { board: [], history: [] }
+let toastTimer
+function toast(message) {
+  $('#toast').textContent = message
+  $('#toast').classList.add('on')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 3200)
+}
+const portrait = (n = 0) =>
+  `<span class="portrait" style="--hue:${colors[n]}"><svg width="30" height="30" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M6 4h3v3H6zm17 0h3v3h-3zM9 7h3v3H9zm11 0h3v3h-3zM6 13h3v-3h14v3h3v3h3v9h-3v-6h-3v6H9v-6H6v6H3v-9h3zM6 25h6v3H6zm14 0h6v3h-6z"/><path d="M10 15h4v4h-4zm8 0h4v4h-4z" fill="#111518"/></svg></span>`
+const profile = (p) =>
+  `<div class="who">${portrait(p.avatar)}<strong>${p.name}</strong>${p.id === id ? '<small>You</small>' : p.bot ? '<small>BOT</small>' : ''}</div>`
+const action = (label, i, op, cls = 'btn') =>
+  `<button class="${cls}" data-act="${op}" title="${label}" aria-label="${label}">${icon(i)}${cls.includes('square') ? '' : label}</button>`
+const label = (k) => `<span class="genre">${icon(symbols[k], 17)}${games[k].genre}</span>`
+const theme = (k) => `--accent:${games[k].color};--art:url(/${k}.png)`
+const invite = () => action('Invite players', UserPlus, 'invite', 'btn invite')
+const title = (t) => `<h1>${t}<span class="slashes"><i></i><i></i><i></i></span></h1>`
+const controls = (k) =>
+  `<div class="controls">${games[k].controls.map(([a, b]) => `<span><kbd>${a}</kbd>${b}</span>`).join('')}</div>`
+function status() {
+  const html = `<b class="dot ${connected ? '' : 'off'}"></b>${connected ? 'LAN online' : replaced ? 'Inactive tab' : 'Connecting…'}${connected && ping != null ? `<span class="latency">${icon(Signal, 16)}${ping} ms</span>` : ''}`
+  document.querySelectorAll('.server').forEach((el) => (el.innerHTML = html))
+}
+function header() {
+  $('nav').innerHTML = Object.entries(pages)
+    .map(([t, i]) => `<button data-page="${t}" class="${page === t ? 'active' : ''}">${icon(i)}${t}</button>`)
+    .join('')
+  $('.options').innerHTML =
+    `${action(config.sound ? 'Mute sound' : 'Enable sound', config.sound ? Volume2 : VolumeX, 'sound', 'square')}${action('Settings', Settings, 'settings', 'square')}<button data-act="profile" class="me" title="Edit profile">${portrait(color)}<strong>${name}</strong>${icon(ChevronDown, 15)}</button>`
+}
+function lobby() {
+  return `<div class="head">${title('Game lobby')}<span class="server"></span></div>
+  <section class="games">${Object.entries(games)
+    .map(([k, g]) => {
+      const r = rooms.find((r) => r.game === k),
+        n = r?.members.length || 0
+      const busy = r?.playing || n === 9
+      return `<article style="${theme(k)}" class="poster">
+      <div class="art"></div>
+      <div class="poster-top"><span class="capacity">${icon(Users, 16)}${n ? `${n} / 9` : '1–9 players'}</span>
+      <button class="square" aria-label="How to play ${g.name}" data-act="info" data-game="${k}">${icon(Info, 18)}</button></div>
+      <div class="caption">${label(k)}<h2>${g.name}</h2>
+      <button class="launch" data-act="join" data-game="${k}" aria-label="${busy ? 'Unavailable' : n ? 'Join' : 'Play'} ${g.name}" ${!connected || busy ? 'disabled' : ''}>${busy ? (r.playing ? 'Match in progress' : 'Room full') : n ? 'Join room' : 'Play now'}${icon(busy ? Timer : ArrowRight, 21)}</button></div>
+    </article>`
+    })
+    .join('')}</section>
+  <section class="people"><div class="row"><h3>${icon(Users, 22)}Online players <small>${online.length}</small></h3>${invite()}</div>
+    <div class="players">${online.map((p) => `<div class="person">${portrait(p.avatar)}<div><div class="who"><strong>${p.name}</strong>${p.id === id ? '<small>You</small>' : ''}</div><span><b class="dot"></b>${p.game ? games[p.game].name : 'In lobby'}</span></div></div>`).join('')}</div>
+  </section>`
+}
+function room() {
+  const k = joined.game,
+    g = games[k],
+    host = joined.members[0]?.id === id
+  return `<button class="back" data-act="leave">${icon(ChevronLeft, 17)} Back to lobby</button>
+  <section class="waiting" style="${theme(k)}">
+  <article class="poster brief"><div class="art"></div><div class="caption">${label(k)}<h2>${g.name}</h2><p>${g.description}</p></div></article>
+  <div class="panel">
+    <div class="row"><h3>Ready room <small>${joined.members.length}/9</small></h3>${invite()}</div>
+    <div class="roster">${joined.members.map((p, i) => `<div class="row">${profile(p)}${i === 0 ? `<span class="host">${icon(Crown, 15)} Host</span>` : ''}</div>`).join('')}</div>
+    <div class="row botrow"><strong>Computer rivals</strong><div class="counter">
+    <button class="square" data-act="minus" aria-label="Remove bot" ${!host || !joined.bots ? 'disabled' : ''}>${icon(Minus)}</button>${joined.bots}<button class="square" data-act="plus" aria-label="Add bot" ${!host || joined.members.length + joined.bots >= 9 ? 'disabled' : ''}>${icon(Plus)}</button></div></div>
+    <h4>Controls</h4>${controls(k)}
+    <p class="hint">${joined.members.length === 1 ? 'Solo results go to Practice. A second player makes it a LAN match.' : 'LAN match · Results count toward the leaderboard.'}</p>
+    <button class="launch" data-act="start" ${host ? '' : 'disabled'}>${host ? 'Start match' : 'Waiting for host'}${icon(Play, 18)}</button>
+  </div></section>`
+}
+const format = (n, s) => `${n} ${s}${n !== 1 ? 's' : ''}`
+function resultRows(rows, k) {
+  return `<div class="scorelist">${rows.map((p) => `<div class="row"><div class="place">${p.win ? icon(Trophy, 16) : '#' + p.place}</div>${profile(p)}<span>${k === 'apex' ? (p.finish ? lapTime(p.finish) : format(p.score, 'lap')) : format(p.score, k === 'pulse' ? 'tag' : 'pt')}</span><b>${p.bot ? '' : `+${p.xp} XP`}</b></div>`).join('')}</div>`
+}
+function resultPage() {
+  const { rows, game } = results
+  return `<section class="panel results" style="${theme(game)}">${label(game)}${title('Match results')}<p>${games[game].name} · ${rows.filter((p) => !p.bot).length > 1 ? 'LAN match' : 'Practice'}</p>${resultRows(rows, game)}
+    <div class="row endnav">${action('Lobby', ChevronLeft, 'leave')}${action('Play again', Play, 'again', 'btn primary')}</div></section>`
+}
+function stats() {
+  const list = page === 'Leaderboard',
+    rows = list ? scores.board : scores.history
+  const segment = (a, b, active, act) =>
+    `<div class="switch"><button class="${!active ? 'selected' : ''}" data-act="${act}0">${a}</button><button class="${active ? 'selected' : ''}" data-act="${act}1">${b}</button></div>`
+  return `<div class="head">${title(page)}</div>
+    <div class="filters"><select aria-label="Game" id="gamefilter"><option value="">All games</option>${Object.entries(
+      games,
+    )
+      .map(([k, g]) => `<option value="${k}" ${filter === k ? 'selected' : ''}>${g.name}</option>`)
+      .join(
+        '',
+      )}</select>${segment('LAN matches', 'Practice', practice, 'practice')}${segment('All time', 'Last 7 days', week, 'week')}</div>
+    ${rows.length ? (list ? board(rows) : historyList(rows)) : `<div class="panel blank">${icon(pages[page], 44)}<h3>No ${practice ? 'practice' : 'LAN'} matches yet</h3><p>${practice ? 'Finish a solo round to see your results here.' : 'Finish a round with two or more players to earn a place here.'}</p><button class="btn primary" data-page="Lobby">Go to lobby ${icon(ArrowRight)}</button></div>`}
+    <p class="hint">${list ? 'Earn 10 XP per match, 25 per win and 2 per point or 10 per lap. Bots never enter the leaderboard.' : 'Showing the latest 40 matches. Select a match to see the full results.'}</p>`
+}
+function board(rows) {
+  return `<div class="panel board"><table><thead><tr><th>Rank</th><th>Player</th><th>Played</th><th>Wins</th>${filter === 'apex' ? '<th>Best lap</th>' : filter ? '<th>Points</th><th>Streak</th><th>Accuracy</th>' : ''}<th>XP</th></tr></thead>
+    <tbody>${rows.map((p, n) => `<tr><td>${n ? n + 1 : icon(Trophy, 20)}</td><td>${profile(p)}</td><td>${p.played}</td><td>${p.wins}</td>${filter === 'apex' ? `<td>${lapTime(p.best)}</td>` : filter ? `<td>${p.score}</td><td>${p.streak}</td><td>${p.shots ? Math.round((p.hits * 100) / p.shots) + '%' : '—'}</td>` : ''}<td>${p.xp}</td></tr>`).join('')}</tbody></table></div>`
+}
+function historyList(rows) {
+  return rows
+    .map(
+      ({ ended, game: k, results: r }) =>
+        `<details class="panel" style="${theme(k)}"><summary><span class="thumb"></span><strong>${games[k].name}</strong><span>${new Date(ended).toLocaleString()}</span><b>${r[0]?.win ? 'Winner · ' + r[0].name : 'Round complete'}</b>${icon(ChevronDown)}</summary>${resultRows(r, k)}</details>`,
+    )
+    .join('')
+}
+function render() {
+  if (controller) return
+  header()
+  main.innerHTML = page !== 'Lobby' ? stats() : results ? resultPage() : joined ? room() : lobby()
+  status()
+}
+function show(title, body) {
+  modal.innerHTML = `<div class="row"><h3>${title}</h3>${action('Close', X, 'close', 'square')}</div>${body}`
+  modal.showModal()
+}
+function requestScores() {
+  send({ type: 'scores', game: filter, week, practice })
+}
+function send(d) {
+  if (ws?.readyState === 1) ws.send(JSON.stringify(d))
+}
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws')
+  ws.onopen = () => send({ type: 'hello', name, avatar: color, key })
+  ws.onmessage = (e) => {
+    const d = JSON.parse(e.data)
+    switch (d.type) {
+      case 'welcome':
+        connected = true
+        id = d.id
+        url = d.url || location.origin
+        send({ type: 'ping', now: performance.now() })
+        if (page !== 'Lobby') requestScores()
+        break
+      case 'pong':
+        ping = Math.round(performance.now() - d.now)
+        status()
+        break
+      case 'lobby':
+        online = d.online
+        rooms = d.rooms
+        joined = rooms.find((r) => r.members.some((p) => p.id === id))
+        if (page === 'Lobby') render()
+        else requestScores()
+        break
+      case 'scores':
+        scores = d
+        if (page !== 'Lobby') render()
+        break
+      case 'replaced':
+        replaced = true
+        toast('Arcade opened in another tab. Reload to play here.')
+        break
+      case 'error':
+        toast(d.message)
+        break
+      case 'start':
+        results = null
+        modal.close()
+        try {
+          controller = play(d, id, send, () => {
+            stop()
+            send({ type: 'leave' })
+            render()
+          })
+        } catch (err) {
+          console.error(err)
+          stop()
+          send({ type: 'leave' })
+          toast('Graphics unavailable. Enable WebGL 2 and hardware acceleration.')
+        }
+        break
+      case 'frame':
+        controller?.frame(d)
+        break
+      case 'end':
+        stop()
+        results = d
+        render()
+        tone(430, 990, 0.45)
+        break
+    }
+  }
+  ws.onclose = () => {
+    connected = false
+    stop()
+    modal.close()
+    rooms = []
+    online = []
+    joined = null
+    render()
+    if (!replaced) setTimeout(connect, 1300)
+  }
+}
+function stop() {
+  controller?.destroy()
+  controller = null
+  $('#stage').hidden = true
+  document.body.classList.remove('playing')
+}
+setInterval(() => send({ type: 'ping', now: performance.now() }), 3000)
+function go(t) {
+  window.scrollTo(0, 0)
+  if (joined) send({ type: 'leave' })
+  joined = results = null
+  page = t
+  if (t !== 'Lobby') requestScores()
+  render()
+}
+function join(game) {
+  window.scrollTo(0, 0)
+  modal.close()
+  send({ type: 'join', game })
+  const sky = new Image()
+  sky.src = '/' + { apex: 'coast', pulse: 'city', orbit: 'galaxy' }[game] + '.png'
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button')
+  if (!b || controller) return
+  unlock()
+  tone(500, 700, 0.07, 'sine', 0.045)
+  const { act, page: to, game } = b.dataset
+  if (to) return go(to)
+  if (act === 'close') modal.close()
+  if (act === 'join') join(game)
+  if (act === 'leave') go('Lobby')
+  if (act === 'again') {
+    results = null
+    render()
+  }
+  if (act === 'minus' || act === 'plus')
+    send({ type: 'bots', count: joined.bots + (act === 'plus' ? 1 : -1) })
+  if (act === 'start') send({ type: 'start' })
+  if (act === 'sound') {
+    config.sound = !config.sound
+    save()
+    header()
+  }
+  if (act === 'info') {
+    const g = games[game]
+    show(
+      g.name,
+      `<div style="${theme(game)}"><p>${g.description}</p>${controls(game)}<button class="launch" data-game="${game}" data-act="join">Enter room ${icon(ArrowRight)}</button></div>`,
+    )
+  }
+  if (act === 'profile') {
+    show(
+      'Player profile',
+      `<form><label>Display name<input type="text" maxlength="16" id="nickname" autocomplete="off" required value="${name}"></label><h4>Avatar color</h4><div class="palette">${colors.map((c, i) => `<label><input type="radio" name="color" value="${i}" ${color === i ? 'checked' : ''}>${portrait(i)}</label>`).join('')}</div><button class="launch">Save profile ${icon(Check)}</button></form>`,
+    )
+    $('#nickname').select()
+    $('form').onsubmit = (e) => {
+      e.preventDefault()
+      const n = $('#nickname')
+        .value.trim()
+        .replace(/[^\p{L}\p{N} ._\-]/gu, '')
+      if (!n) {
+        $('#nickname').setCustomValidity('Enter a player name.')
+        $('#nickname').reportValidity()
+        $('#nickname').oninput = () => $('#nickname').setCustomValidity('')
+        return
+      }
+      name = localStorage.arcadeName = n
+      color = Number((localStorage.arcadeAvatar = $('input:checked').value))
+      send({ type: 'profile', name, avatar: color })
+      modal.close()
+      render()
+    }
+  }
+  if (act === 'invite') {
+    const local = /^https?:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(url)
+    show(
+      'Invite players',
+      `<p>Share this link with teammates on your LAN. Open the same game to join a room.</p><input readonly id="link" aria-label="Lobby link"><button class="launch" data-act="copy">${icon(Copy, 17)} Copy link</button>${local ? '<p>Replace localhost with the server’s LAN address before sharing.</p>' : ''}`,
+    )
+    $('#link').value = url
+    $('#link').select()
+  }
+  if (act === 'copy') {
+    $('#link').select()
+    try {
+      await navigator.clipboard.writeText(url)
+    } catch {
+      if (!document.execCommand('copy')) {
+        b.textContent = 'Press Ctrl+C to copy'
+        return
+      }
+    }
+    b.textContent = 'Link copied'
+  }
+  if (act === 'settings') {
+    show(
+      'Settings',
+      `<label>Graphics quality<select id="quality">${['High', 'Balanced', 'Performance'].map((q) => `<option ${q === config.quality ? 'selected' : ''}>${q}</option>`).join('')}</select></label><label>Mouse sensitivity <output>${config.sensitivity}×</output><input type="range" min=".2" max="3" step=".1" value="${config.sensitivity}"></label><p>Press F for fullscreen, M for sound and Tab for scores during a match. Use a keyboard and mouse to play.</p>${action('Done', Check, 'close', 'btn primary')}`,
+    )
+    $('#quality').onchange = (e) => {
+      config.quality = e.target.value
+      save()
+    }
+    $('input[type=range]').oninput = (e) => {
+      config.sensitivity = +e.target.value
+      $('output').textContent = config.sensitivity + '×'
+      save()
+    }
+  }
+  if (act?.startsWith('practice')) {
+    practice = act.endsWith('1')
+    requestScores()
+  }
+  if (act?.startsWith('week')) {
+    week = act.endsWith('1')
+    requestScores()
+  }
+})
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'gamefilter') {
+    filter = e.target.value
+    requestScores()
+  }
+})
+modal.onclick = (e) => {
+  if (e.target === modal && e.target.getBoundingClientRect().top > e.clientY) modal.close()
+}
+render()
+connect()
