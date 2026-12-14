@@ -326,3 +326,47 @@ body.playing {
     font-size: 56px;
   }
 }
+.bindings {
+  transition: opacity 0.5s;
+}
+.course-alert {
+  top: 14%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 14px;
+  letter-spacing: 1.5px;
+  background: #0c1421d9;
+  color: #67ffb7;
+  font-weight: 820;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 9px 13px;
+  text-align: center;
+}
+.course-alert:empty {
+  display: none;
+}
+.course-alert.bad {
+  color: #ff755b;
+}
+.course-alert.cold {
+  color: #56deff;
+}
+.aim {
+  background: radial-gradient(circle, #fff 0 1.3px, #0009 1.3px 2px, transparent 2px);
+}
+.aim.cool {
+  opacity: 0.84;
+  filter: drop-shadow(0 0 4px #00ceff);
+}
+.pulse .bindings {
+  left: 23%;
+  transform: none;
+  max-width: 34vw;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 9px 12px;
+}
+.pulse .lock {
+  bottom: 92px;
+}

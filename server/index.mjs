@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { games, clamp, empty } from '../shared/world.mjs'
 import { createMatch, step, standings } from './match.mjs'
+import { maps } from '../shared/maps.mjs'
 import { Scores } from './scores.mjs'
 
 const dir = process.env.DATA_DIR || 'data'
@@ -43,7 +44,10 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server, maxPayload: 2048 })
 const users = new Map(),
   rooms = new Map(
-    Object.keys(games).map((game) => [game, { game, members: [], bots: 3, inputs: new Map(), match: null }]),
+    Object.keys(games).map((game) => [
+      game,
+      { game, mapId: Object.keys(maps[game])[0], members: [], bots: 3, inputs: new Map(), match: null },
+    ]),
   )
 const send = (u, data) => {
   if (u?.ws?.readyState === 1) u.ws.send(JSON.stringify(data))
@@ -54,6 +58,7 @@ function lobby() {
   const online = [...users.values()].filter((u) => u.ws).map(profile)
   const info = [...rooms.values()].map((r) => ({
     game: r.game,
+    mapId: r.mapId,
     playing: !!r.match,
     bots: Math.min(9 - r.members.length, r.bots),
     members: r.members.map(profile),
@@ -88,11 +93,11 @@ function start(r) {
   const roster = r.members.map(profile)
   for (let i = 0; i < Math.min(r.bots, 9 - r.members.length); i++)
     roster.push({ name: bots[i], id: 'bot' + i, bot: true, avatar: i + 1 })
-  r.match = createMatch(r.game, roster)
+  r.match = createMatch(r.game, roster, r.mapId)
   r.inputs.clear()
   for (const p of r.match.players) {
     r.inputs.set(p.id, { ...empty(), yaw: p.yaw })
-    send(users.get(p.id), { type: 'start', game: r.game, yaw: p.yaw })
+    send(users.get(p.id), { type: 'start', game: r.game, mapId: r.mapId, yaw: p.yaw })
   }
   lobby()
 }
@@ -139,7 +144,13 @@ wss.on('connection', (ws) => {
       if (!u.game) update(u, d)
       send(u, { type: 'welcome', id, url: process.env.ARCADE_URL || '' })
       const match = rooms.get(u.game)?.match
-      if (match) send(u, { type: 'start', game: u.game, yaw: match.players.find((p) => p.id === id).yaw })
+      if (match)
+        send(u, {
+          type: 'start',
+          game: u.game,
+          mapId: match.mapId,
+          yaw: match.players.find((p) => p.id === id).yaw,
+        })
       lobby()
       return
     }
@@ -156,8 +167,26 @@ wss.on('connection', (ws) => {
       lobby()
     }
     if (d.type === 'scores')
-      send(u, { type: 'scores', ...scores.read(rooms.has(d.game) ? d.game : '', !!d.week, !!d.practice) })
+      send(u, {
+        type: 'scores',
+        ...scores.read(
+          rooms.has(d.game) ? d.game : '',
+          !!d.week,
+          !!d.practice,
+          typeof d.mapId === 'string' ? d.mapId : '',
+        ),
+      })
     if (!r) return
+    if (
+      d.type === 'map' &&
+      !r.match &&
+      r.members[0] === u &&
+      typeof d.mapId === 'string' &&
+      Object.hasOwn(maps[r.game], d.mapId)
+    ) {
+      r.mapId = d.mapId
+      lobby()
+    }
     if (d.type === 'bots' && r.members[0] === u && !r.match) {
       r.bots = Math.round(number(d.count, 0, 8))
       lobby()
@@ -220,8 +249,8 @@ setInterval(() => {
         if (now - i.at > 450) Object.assign(i, empty(), { yaw: i.yaw, pitch: i.pitch, tap: false })
       if (step(m, r.inputs)) {
         const rows = standings(m)
-        scores.save(r.game, rows)
-        for (const u of r.members) send(u, { type: 'end', game: r.game, rows })
+        scores.save(r.game, rows, Date.now(), m.mapId)
+        for (const u of r.members) send(u, { type: 'end', game: r.game, mapId: m.mapId, rows })
         r.match = null
         lobby()
       } else if (m.tick % 3 === 0) {

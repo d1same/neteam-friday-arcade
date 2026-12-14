@@ -14,7 +14,9 @@ import {
   textPlane,
   texture,
 } from './graphics.js'
-import { blocks, pads } from '../shared/world.mjs'
+import { gauntlet } from './gauntlet.js'
+import { stadium } from './stadium.js'
+import { buildSpan } from './bridge.js'
 
 function android(scene, color) {
   const root = group(scene),
@@ -22,7 +24,7 @@ function android(scene, color) {
     legs = []
   const suit = surface(0x192338, 0.45, 0.34),
     plate = surface(color, 0.42, 0.25),
-    bright = light(color),
+    bright = light(color, 2.6),
     visor = surface(0x101526, 0.87, 0.12)
   ball(body, suit, 0, 1.09, 0, 0.255, 0.39, 0.17)
   box(body, plate, 0, 1.28, 0, 0.56, 0.34, 0.38, 0.09)
@@ -33,6 +35,10 @@ function android(scene, color) {
   box(body, bright, 0, 1.72, 0.284, 0.33, 0.039, 0.022)
   box(body, suit, 0, 0.86, 0, 0.41, 0.25, 0.33, 0.06)
   for (const s of [-1, 1]) {
+    box(body, suit, s * 0.23, 1.68, 0, 0.053, 0.16, 0.146, 0.019)
+    box(body, bright, s * 0.254, 1.68, 0, 0.015, 0.08, 0.073)
+    box(body, visor, s * 0.12, 1.303, 0.181, 0.214, 0.159, 0.09, 0.025).rotation.z = s * 0.21
+    box(body, bright, s * 0.122, 1.32, 0.229, 0.128, 0.033, 0.013).rotation.z = s * 0.21
     const a = group(body, s * 0.335, 1.33, 0)
     ball(a, plate, 0, 0, 0, 0.15, 0.17, 0.166)
     cyl(a, suit, 0, -0.16, 0, 0.113, 0.09, 0.33)
@@ -45,6 +51,8 @@ function android(scene, color) {
     box(l, plate, 0, -0.42, 0.078, 0.2, 0.21, 0.16, 0.04)
     cyl(l, plate, 0, -0.59, -0.06, 0.107, 0.079, 0.36).rotation.x = 0.28
     box(l, suit, 0, -0.785, -0.015, 0.21, 0.165, 0.36, 0.055)
+    box(l, suit, 0, -0.581, 0.036, 0.181, 0.25, 0.08, 0.019).rotation.x = 0.28
+    box(l, bright, 0, -0.57, 0.086, 0.05, 0.16, 0.01).rotation.x = 0.28
     batch(l)
   }
   batch(body)
@@ -60,14 +68,16 @@ function android(scene, color) {
   )
   return { root, legs, shield }
 }
-export function arena({ scene, camera, burst }, me) {
+export function arena({ scene, camera, burst }, me, level) {
+  const { pads } = level,
+    blocks = level.blocks.filter((b) => !b[6])
   const stage = group(scene),
     steel = surface(0x34414e, 0.72, 0.32),
     ice = surface(0xd7e5ea, 0.37, 0.38)
   const black = surface(0x101b28, 0.65, 0.32),
-    cyan = light(0x45faff),
-    amber = light(0xff8935),
-    white = light(0xedffff)
+    cyan = light(0x20ddff, 3.4),
+    amber = light(0xff741c, 2.8),
+    white = light(0xdffaff, 4.2)
   const tiles = texture('paving', 16, 16)
   const floor = surface(0xb7d2e4, 0.38, 0.4, { map: tiles, bumpMap: tiles, bumpScale: 0.08 })
   box(stage, floor, 0, -0.23, 0, 56, 0.46, 56)
@@ -84,6 +94,27 @@ export function arena({ scene, camera, burst }, me) {
     wall = surface(0x98adc1, 0.37, 0.44, { map: panelMap, bumpMap: panelMap, bumpScale: 0.19 })
   for (const [x, z, w, d, h] of blocks) {
     const a = group(stage, x, 0, z)
+    if (h > 6) {
+      for (let i = 0; i < 4; i++) {
+        const sign = group(a)
+        sign.rotation.y = (i * pi) / 2
+        box(sign, black, 0, h * 0.49, d * 0.5 + 0.05, w * 0.75, 1.81, 0.076, 0.036)
+        textPlane(
+          sign,
+          'ICE   //   0' + (1 + (x > 0 ? 1 : 0) + (z > 0 ? 2 : 0)),
+          0,
+          h * 0.49,
+          d * 0.5 + 0.095,
+          w * 0.735,
+          0.89,
+          '#b2fbff',
+          '#0b1726',
+        )
+        box(sign, cyan, 0, h * 0.49 - 0.81, d * 0.5 + 0.097, 2.6, 0.047, 0.02)
+        for (let j = -2; j <= 2; j++)
+          box(sign, steel, j * 0.47, 1.24, d * 0.5 + 0.067, 0.24, 0.97, 0.13).rotation.z = -0.29
+      }
+    }
     box(a, black, 0, h / 2, 0, w, h, d, 0.105)
     box(a, wall, 0, h * 0.49, 0, w + 0.012, h - 0.5, d + 0.012, 0.1)
     box(a, ice, 0, h - 0.15, 0, w + 0.08, 0.24, d + 0.08, 0.06)
@@ -94,7 +125,7 @@ export function arena({ scene, camera, burst }, me) {
         box(a, ice, i * (w / 2 - 0.17), h / 2, j * (d / 2 - 0.17), 0.46, h - 0.18, 0.46, 0.06)
         box(a, h > 4 ? amber : cyan, i * (w / 2 - 0.17), h * 0.58, j * (d / 2 + 0.073), 0.073, h * 0.45, 0.03)
       }
-    if (h > 4) {
+    if (h > 4 && Math.max(w, d) > 8) {
       for (const j of [-1, 1]) {
         const side = group(a)
         side.rotation.y = (w > d ? 0 : pi / 2) + (j === 1 ? pi : 0)
@@ -116,9 +147,9 @@ export function arena({ scene, camera, burst }, me) {
       box(side, ice, i * 16, 5, -29, 1.2, 10, 2)
       box(side, black, i * 16, 5, -28, 0.8, 10, 0.28)
       box(side, cyan, i * 16, 5, -27.83, 0.16, 9.2, 0.06)
-      box(side, steel, i * 26, 5, -30, 4.2, 12, 5)
-      box(side, cyan, i * 26, 10.45, -30, 4.3, 0.17, 5.1)
-      for (let j = -1; j < 2; j++) box(side, amber, i * 26 + j * 0.8, 6, -27.46, 0.44, 5, 0.08)
+      box(side, steel, i * 26, 3, -30, 4.2, 6, 5)
+      box(side, cyan, i * 26, 5.95, -30, 4.3, 0.17, 5.1)
+      for (let j = -1; j < 2; j++) box(side, amber, i * 26 + j * 0.8, 3, -27.46, 0.44, 4, 0.08)
     }
     box(side, black, 0, 6, -30.1, 13, 2.4, 0.5)
     textPlane(side, n % 2 ? 'NETEAM  //  09' : 'PULSE  ARENA', 0, 6, -29.83, 12.8, 2.3, '#69ffff')
@@ -128,7 +159,10 @@ export function arena({ scene, camera, burst }, me) {
   const halos = []
   for (const [x, z] of pads) {
     const p = group(stage, x, 0, z)
-    p.rotation.y = Math.atan2(-x, -z)
+    p.rotation.y = Math.atan2(
+      level.blocks[0][6] === 'bridge' && Math.abs(x) > 10 ? Math.sign(x) * 18 - x : -x,
+      -z,
+    )
     cyl(p, steel, 0, 0.05, 0, 2.1, 2.27, 0.115, 32)
     cyl(p, black, 0, 0.11, 0, 1.87, 1.95, 0.1, 32)
     ring(p, cyan, 0, 0.17, 0, 1.85, 0.082)
@@ -140,50 +174,19 @@ export function arena({ scene, camera, burst }, me) {
   }
   ring(stage, steel, 0, 20, 0, 34, 0.75)
   ring(stage, cyan, 0, 19.4, 0, 33.7, 0.18)
+  const palette = { steel, ice, black, cyan, amber, white }
+  buildSpan(stage, level, palette)
+  const animateStadium = stadium(scene, stage, palette, blocks, pads)
   batch(stage)
-  // Camera-mounted emitter and articulated wrist housing.
-  const hand = group(camera),
-    arm = group(hand)
-  for (const [z, r, len, m] of [
-    [0.03, 0.138, 0.39, black],
-    [-0.12, 0.146, 0.15, ice],
-    [-0.2, 0.14, 0.024, cyan],
-    [-0.31, 0.141, 0.19, steel],
-    [-0.414, 0.127, 0.037, cyan],
-    [-0.475, 0.112, 0.095, black],
-    [-0.53, 0.096, 0.02, white],
-  ]) {
-    cyl(arm, m, 0, 0, z, r, r * 0.95, len, 12).rotation.x = pi / 2
-  }
-  for (let n = 0; n < 6; n++) {
-    const fin = group(arm)
-    fin.rotation.z = (n * pi) / 3
-    box(fin, n % 2 ? ice : steel, 0, 0.126, -0.29, 0.118, 0.06, 0.29, 0.018)
-    box(fin, cyan, 0, 0.158, -0.29, 0.022, 0.006, 0.17)
-    for (let j = 0; j < 3; j++) box(fin, black, 0, 0.16, -0.23 + j * 0.026, 0.085, 0.008, 0.014)
-  }
-  const wrist = surface(0xbfcad6, 0.42, 0.4, { map: panelMap })
-  cyl(arm, wrist, 0, 0, 0.028, 0.15, 0.14, 0.16, 16).rotation.x = pi / 2
-  for (let j = 0; j < 5; j++)
-    cyl(arm, j === 2 ? cyan : steel, 0, 0, -0.04 + j * 0.017, 0.151, 0.151, 0.009, 24).rotation.x = pi / 2
-  for (const s of [-1, 1]) {
-    box(arm, black, 0.07 * s, 0.14, -0.096, 0.035, 0.032, 0.14, 0.006)
-    box(arm, cyan, 0.07 * s, 0.158, -0.096, 0.016, 0.007, 0.12)
-  }
-  arm.scale.setScalar(0.85)
-  batch(arm)
-  const flash = glow(hand, 0x0ffaff, 0, 0, -0.58, 0.62)
+  const glove = gauntlet(camera)
   const models = new Map(),
     rays = []
   let kick = 0
   return (state, p, now, delta, events) => {
+    animateStadium(now)
     camera.position.set(p.x, p.y + 1.57, p.z)
     camera.rotation.set(p.pitch, p.yaw + pi, 0, 'YXZ')
-    const speed = Math.min(1, Math.hypot(p.vx, p.vz) / 11)
-    hand.position.set(0.3, -0.29 + Math.sin(now * 12) * speed * 0.012, -0.485 + kick * 0.075)
-    hand.rotation.set(0.125 + kick * 0.08, 0.21, -0.23)
-    hand.visible = !p.dead
-    flash.material.opacity = kick
+    glove.animate(p, now, kick)
     kick = Math.max(0, kick - delta * 8)
     for (const h of halos) h.position.y = 0.52 + Math.sin(now * 4) * 0.18
     for (const q of state.players) {
@@ -201,7 +204,7 @@ export function arena({ scene, camera, burst }, me) {
       if (e.type === 'ray') {
         const mine = e.id === me
         if (mine) kick = 1
-        const a = mine ? hand.localToWorld(new T.Vector3(0, 0, -0.53)) : new T.Vector3(...e.from)
+        const a = mine ? glove.origin() : new T.Vector3(...e.from)
         const b = new T.Vector3(...e.to),
           ray = group(scene)
         ray.position.copy(a)
@@ -219,7 +222,7 @@ export function arena({ scene, camera, burst }, me) {
             opacity,
             depthWrite: false,
           })
-          box(ray, m, 0, 0, d / 2, w, w, d)
+          cyl(ray, m, 0, 0, d / 2, w * 0.54, mine ? w * 0.063 : w * 0.54, d, 8).rotation.x = pi / 2
         }
         burst(...e.to, mine ? 0x44ffff : 0xff4070, 10, 5)
         rays.push({ ray, life: 0.165 })

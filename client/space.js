@@ -1,5 +1,4 @@
-import { T, group, mesh, box, ball, ring, light, surface, glow, batch, texture } from './graphics.js'
-import { rocks } from '../shared/world.mjs'
+import { T, group, mesh, box, ball, ring, light, surface, glow, batch, texture, seeded } from './graphics.js'
 
 function ship(scene, color) {
   const root = group(scene),
@@ -7,20 +6,62 @@ function ship(scene, color) {
   const armor = surface(0xf6eefb, 0.4, 0.37),
     steel = surface(0x312446, 0.64, 0.22),
     paint = surface(color, 0.32, 0.23)
+  const edge = light(color, 2.4)
   for (const s of [1, -1]) {
     box(body, paint, s * 0.65, 0, -0.11, 0.6, 0.16, 1.84, 0.07).rotation.y = -s * 0.75
     box(body, armor, s * 0.44, 0.12, 0.07, 0.32, 0.32, 1.74, 0.11).rotation.y = -s * 0.19
     box(body, steel, s * 0.51, 0.1, -0.79, 0.35, 0.34, 0.27, 0.06)
-    box(body, light(color), s * 0.51, 0.13, -0.94, 0.3, 0.28, 0.13)
+    box(body, edge, s * 0.51, 0.13, -0.94, 0.3, 0.28, 0.13)
     box(body, armor, s * 0.95, 0.1, -0.61, 0.17, 0.24, 0.83, 0.06)
+    box(body, edge, s * 0.958, 0.23, -0.68, 0.069, 0.05, 0.47)
+    for (let j = 0; j < 3; j++)
+      box(body, steel, s * 0.47, 0.284, -0.47 + j * 0.112, 0.23, 0.032, 0.046).rotation.y = -s * 0.17
+    box(body, edge, s * 0.36, 0.267, 0.553, 0.039, 0.04, 0.62).rotation.y = -s * 0.19
   }
   ball(body, paint, 0, 0.13, 0.23, 0.38, 0.3, 1.27)
   ball(body, steel, 0, 0.32, 0.28, 0.235, 0.21, 0.58)
   batch(body)
   const jets = [-1, 1].map((i) => glow(root, color, i * 0.5, 0, -1.12, 1.65, 0.9))
-  return { root, body, jets }
+  const wake = group(scene)
+  const trail = Array.from({ length: 15 }, (_, n) => {
+    const segment = ball(
+      wake,
+      new T.MeshBasicMaterial({
+        color,
+        transparent: true,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+        opacity: 0.39 * (1 - n / 15),
+      }),
+      0,
+      0,
+      0,
+      0.01,
+    )
+    return segment
+  })
+  const samples = []
+  function exhaust(q, time) {
+    wake.visible = root.visible
+    if (!root.visible) {
+      samples.length = 0
+      return
+    }
+    if (!samples.length || time - samples[0].time > 0.014) samples.unshift({ time, x: q.x, z: q.z })
+    if (samples.length > trail.length) samples.pop()
+    trail.forEach((segment, n) => {
+      const a = samples[n],
+        b = samples[n + 1]
+      segment.visible = !!b && time - b.time < 0.33
+      if (!segment.visible) return
+      segment.position.set((a.x + b.x) / 2, -0.49, (a.z + b.z) / 2)
+      segment.rotation.y = Math.atan2(a.x - b.x, a.z - b.z)
+      segment.scale.set((1 - n / 15) * (q.launch ? 0.55 : 0.24), 0.1, Math.hypot(a.x - b.x, a.z - b.z) * 0.94)
+    })
+  }
+  return { root, body, jets, exhaust }
 }
-export function space({ scene, camera, burst }, me) {
+export function space({ scene, camera, burst }, me, { rocks }) {
   camera.position.set(0, 60, 0)
   camera.up.set(0, 0, -1)
   camera.lookAt(0, 0, 0)
@@ -48,13 +89,40 @@ export function space({ scene, camera, burst }, me) {
       z,
     )
   })
-  const gold = light(0xffe679),
+  const random = seeded(421)
+  const debris = group(scene)
+  const fragments = surface(0x88729b, 0.34, 0.68, { map: stone, flatShading: true })
+  const stars = light(0xbec8ff, 1.8),
+    violet = light(0xd092ff, 2.35),
+    metal = surface(0x292748)
+  for (let n = 0; n < 330; n++) {
+    const x = random() * 94 - 47,
+      z = random() * 58 - 29
+    const size = Math.abs(x) > 33 || Math.abs(z) > 21 ? 0.07 + random() ** 3 * 1.19 : 0.029 + random() * 0.074
+    mesh(debris, new T.IcosahedronGeometry(size, 0), size < 0.07 ? stars : fragments, x, -8 - random() * 6, z)
+  }
+  for (const s of [-1, 1]) {
+    for (const row of [true, false]) {
+      const g = group(debris)
+      g.rotation.y = row ? 0 : Math.PI / 2
+      const length = row ? 32 : 20,
+        edge = (row ? 20 : 32) * s
+      box(g, metal, 0, -0.09, edge, length * 2, 0.14, 0.36)
+      for (let j = -length; j <= length; j += 2) {
+        box(g, violet, j, 0, edge, 0.84, 0.054, 0.115)
+        if (j % 4 === 0) box(g, stars, j, 0.01, edge - s * 0.19, 0.087, 0.056, 0.34)
+      }
+    }
+  }
+  batch(debris)
+  const gold = light(0xffce42, 3.9),
     cores = [],
     ships = new Map(),
     bolts = []
   for (let j = 0; j < 7; j++) {
     const c = group(scene)
-    mesh(c, new T.OctahedronGeometry(0.53), gold)
+    mesh(c, new T.OctahedronGeometry(0.59), gold).rotation.x = 0.62
+    ring(c, gold, 0, 0, 0, 1.02, 0.022).rotation.x = 0.74
     ring(c, gold, 0, 0, 0, 0.82, 0.04)
     glow(c, 0xff9b21, 0, 0, 0, 4)
     cores.push(c)
@@ -83,8 +151,9 @@ export function space({ scene, camera, burst }, me) {
     })
     for (const q of state.players) {
       if (!ships.has(q.id)) ships.set(q.id, ship(scene, q.color))
-      const { root, body, jets } = ships.get(q.id)
+      const { root, body, jets, exhaust } = ships.get(q.id)
       root.visible = !q.dead && !q.left
+      exhaust(q, now)
       root.position.set(q.x, 0, q.z)
       root.rotation.y = q.yaw
       body.rotation.z = Math.sin(now * 4) * 0.15
@@ -94,7 +163,7 @@ export function space({ scene, camera, burst }, me) {
     for (const [n, b] of state.bolts.entries()) {
       if (!bolts[n]) {
         const o = group(scene)
-        ball(o, light(0xffffff), 0, 0, 0, 0.115, 0.11, 0.47)
+        ball(o, light(0xffcdff, 5), 0, 0, 0, 0.115, 0.11, 0.47)
         glow(o, 0xff54fe, 0, 0, 0, 1.9)
         bolts.push(o)
       }

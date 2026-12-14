@@ -1,4 +1,4 @@
-import { blocks } from './world.mjs'
+import { arenas } from './maps.mjs'
 
 // Ray against a closed axis-aligned box. Intersect the three slab intervals.
 function box(o, d, min, max) {
@@ -23,15 +23,15 @@ export function trace(p, targets) {
   const d = [Math.sin(p.yaw) * c, Math.sin(p.pitch), Math.cos(p.yaw) * c]
   let t = 100,
     hit = null
-  for (const [x, z, w, l, h] of [
-    ...blocks,
+  for (const [x, z, w, l, h, bottom = 0] of [
+    ...(arenas[p.mapId] || arenas.plaza).blocks,
     [0, 0, 100, 100, 0],
     [-29, 0, 2, 60, 20],
     [29, 0, 2, 60, 20],
     [0, -29, 60, 2, 20],
     [0, 29, 60, 2, 20],
   ]) {
-    t = Math.min(t, box(o, d, [x - w / 2, h === 0 ? -2 : 0, z - l / 2], [x + w / 2, h, z + l / 2]))
+    t = Math.min(t, box(o, d, [x - w / 2, h === 0 ? -2 : bottom, z - l / 2], [x + w / 2, h, z + l / 2]))
   }
   for (const q of targets) {
     if (q.id === p.id || q.dead || q.left) continue

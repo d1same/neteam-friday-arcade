@@ -63,16 +63,38 @@ test('nine independent clients join, start, move, reconnect and leave all three 
       const rejected = wait(extra, (d) => d.type === 'error')
       send(extra, { type: 'join', game })
       await rejected
+      const mapId = { pulse: 'reactor', apex: 'pass', orbit: 'eye' }[game]
+      const all = Promise.all(
+        sockets
+          .slice(0, 9)
+          .map((ws) =>
+            wait(ws, (d) => d.type === 'lobby' && d.rooms.some((r) => r.game === game && r.mapId === mapId)),
+          ),
+      )
+      send(host, { type: 'map', mapId })
+      await all
+      const ping = wait(sockets[1], (d) => d.type === 'pong')
+      send(sockets[1], { type: 'map', mapId: { pulse: 'plaza', apex: 'coast', orbit: 'belt' }[game] })
+      send(sockets[1], { type: 'ping' })
+      await ping
+      send(host, { type: 'map', mapId: 'constructor' })
+      const starts = Promise.all(sockets.slice(0, 9).map((ws) => wait(ws, (d) => d.type === 'start')))
       const frames = Promise.all(sockets.slice(0, 9).map((ws) => wait(ws, (d) => d.type === 'frame')))
       send(host, { type: 'start' })
-      for (const f of await frames) assert.equal(f.players.length, 9)
+      for (const d of await starts) assert.equal(d.mapId, mapId)
+      send(host, { type: 'map', mapId: { pulse: 'plaza', apex: 'coast', orbit: 'belt' }[game] })
+      for (const f of await frames) {
+        assert.equal(f.players.length, 9)
+        assert.ok(f.players.every((p) => p.mapId === mapId))
+      }
       if (game === 'pulse') {
         const old = sockets[1]
         old.close()
         await once(old, 'close')
         const newWs = await connect(1, old.key)
         assert.equal(old.player, newWs.player)
-        await wait(newWs, (d) => d.type === 'frame')
+        const resumed = await wait(newWs, (d) => d.type === 'frame')
+        assert.equal(resumed.players[1].mapId, mapId)
       }
       const live = wait(host, (d) => d.type === 'frame' && d.tick >= 18)
       const timer = setInterval(() => {

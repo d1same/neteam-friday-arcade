@@ -1,32 +1,21 @@
+import { maps, nextGate } from '../shared/maps.mjs'
 import { trace } from '../shared/trace.mjs'
 import { world, T } from './graphics.js'
 import { arena } from './arena.js'
 import { race } from './race.js'
 import { space } from './space.js'
-import {
-  direction,
-  compare,
-  colors,
-  games,
-  lapTime,
-  clamp,
-  empty,
-  motion,
-  road,
-  trackLength,
-  dt,
-} from '../shared/world.mjs'
+import { direction, compare, colors, games, lapTime, clamp, empty, motion, dt } from '../shared/world.mjs'
 import { config, save, motor, tone, unlock } from './audio.js'
 import './play.css'
+import { mouseControls, bindMouseControls } from './mouse.js'
 
 const clock = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
 const rank = (n) => n + (['st', 'nd', 'rd'][n - 1] || 'th')
-const miniTrack = Array.from({ length: 160 }, (_, i) => road((i / 160) * trackLength))
-function minimap(c, players, id) {
+function minimap(c, players, id, miniTrack, { road, gates, slicks, length }) {
   c.clearRect(0, 0, 400, 400)
   c.save()
   c.translate(200, 200)
-  c.scale(1, -1)
+  c.scale(0.88, -0.88)
   c.beginPath()
   for (const v of miniTrack) c.lineTo(-v.x, v.z)
   c.closePath()
@@ -37,6 +26,16 @@ function minimap(c, players, id) {
   c.lineWidth = 7
   c.strokeStyle = '#ffffffc9'
   c.stroke()
+  for (const [marks, color] of [
+    [gates, '#6dffa8'],
+    [slicks, '#00c8ff'],
+  ]) {
+    c.fillStyle = color
+    for (const [fraction] of marks) {
+      const { x, z } = road(fraction * length)
+      c.fillRect(-x - 6, z - 6, 12, 12)
+    }
+  }
   for (const q of players) {
     const a = road(q.s),
       own = q.id === id
@@ -50,11 +49,14 @@ function minimap(c, players, id) {
   }
   c.restore()
 }
-export function play({ game, yaw }, id, send, exit) {
+export function play({ game, yaw, mapId }, id, send, exit) {
   const g = games[game],
     fps = game === 'pulse',
     driving = game === 'apex',
     spaceGame = game === 'orbit'
+  const level = maps[game][mapId],
+    { road } = level
+  const miniTrack = driving ? Array.from({ length: 160 }, (_, i) => road((i / 160) * level.length)) : null
   const root = document.querySelector('#stage')
   document.body.classList.add('playing')
   root.hidden = false
@@ -65,13 +67,14 @@ export function play({ game, yaw }, id, send, exit) {
   <div class="readout"></div><div class="names"></div>
   <div class="message"></div><div class="popup"></div><div class="bindings">${g.controls.map(([k, v]) => `<span><kbd>${k}</kbd> ${v}</span>`).join('')}<span><kbd>Tab</kbd> Scores</span></div>
   ${fps ? '<div class="aim"></div><div class="lock">Click to capture mouse · Esc to release</div>' : ''}
-  ${driving ? '<canvas class="map" width="400" height="400"></canvas>' : ''}
+  ${driving ? '<div class="course-alert"></div><canvas class="map" width="400" height="400"></canvas>' : ''}
   <div class="gamebuttons"><button class="fullscreen" title="Fullscreen (F)" aria-label="Fullscreen">⛶</button><button class="menuBtn">Menu</button></div>
-  <div class="overlay" hidden><div class="panel"><h3>${g.name}</h3><p>The match continues while this menu is open.</p><button class="launch resume">Resume</button><button class="btn sound">Toggle sound</button><button class="btn exit">Leave match</button></div></div>`
+  <div class="overlay" hidden><div class="panel"><h3>${g.name}</h3><p>The match continues while this menu is open.</p>${fps ? mouseControls() : ''}<button class="launch resume">Resume</button><button class="btn sound">Toggle sound</button><button class="btn exit">Leave match</button></div></div>`
   const $ = (s) => root.querySelector(s),
     canvas = $('.scene')
-  const env = world(canvas, game)
-  const draw = { pulse: arena, apex: race, orbit: space }[game](env, id)
+  if (fps) bindMouseControls(root)
+  const env = world(canvas, game, level)
+  const draw = { pulse: arena, apex: race, orbit: space }[game](env, id, level)
   const keys = new Set(),
     i = empty(),
     abort = new AbortController()
@@ -93,6 +96,9 @@ export function play({ game, yaw }, id, send, exit) {
     fire = false,
     damage = 0,
     lastDrive = 0,
+    lastClean = 0,
+    lastMiss = 0,
+    lastIce = 0,
     lastDash = 0
   const lock = () => document.pointerLockElement === canvas
   function capture() {
@@ -167,7 +173,11 @@ export function play({ game, yaw }, id, send, exit) {
     mouseY = e.clientY
     if (fps && (lock() || !canvas.requestPointerLock)) {
       yaw -= e.movementX * 0.0022 * config.sensitivity
-      pitch = clamp(pitch - e.movementY * 0.0022 * config.sensitivity, -1.51, 1.51)
+      pitch = clamp(
+        pitch + (config.invertY ? 1 : -1) * e.movementY * 0.0022 * config.sensitivity,
+        -1.51,
+        1.51,
+      )
     }
   })
   function input() {
@@ -203,7 +213,13 @@ export function play({ game, yaw }, id, send, exit) {
         yaw = e.yaw
         pitch = 0
       }
-      if (e.type === 'ray') tone(1460, 85, 0.19, 'sawtooth', mine ? 0.088 : 0.018)
+      if (e.type === 'ray') {
+        tone(1460, 85, 0.19, 'sawtooth', mine ? 0.068 : 0.014)
+        if (mine) {
+          tone(266, 48, 0.17, 'triangle', 0.155)
+          tone(690, 1840, 0.39, 'sine', 0.037)
+        }
+      }
       if (e.type === 'tag') {
         feed.push({ text: nameOf(e.id) + '  ›  ' + nameOf(e.target), until: now + 4 })
         if (mine) {
@@ -226,6 +242,14 @@ export function play({ game, yaw }, id, send, exit) {
     }
     if (p.launch > lastDash && p.launch > 0.2) tone(130, 720, 0.34, 'triangle', 0.14)
     if (driving && p.turbo > lastDrive) tone(125, 590, 0.39, 'triangle', 0.12)
+    if (driving) {
+      if (p.clean && !lastClean) tone(560, 1210, 0.28, 'triangle', 0.14)
+      if (p.miss && !lastMiss) tone(215, 61, 0.21, 'sawtooth', 0.08)
+      if (p.ice && !lastIce) tone(884, 350, 0.4, 'sine', 0.06)
+      lastClean = p.clean
+      lastMiss = p.miss
+      lastIce = p.ice
+    }
     lastDrive = p.turbo
     lastDash = p.launch
   }
@@ -233,7 +257,8 @@ export function play({ game, yaw }, id, send, exit) {
     const players = state.players.filter((q) => !q.left).sort((a, b) => compare(game, a, b))
     const pos = players.findIndex((q) => q.id === id) + 1
     const seconds = Math.ceil((state.end - Math.max(0, state.tick)) / 60)
-    $('.clock').innerHTML = `<span>${g.name}</span>${clock(seconds)}`
+    $('.clock').innerHTML = `<span>${level.name}</span>${clock(seconds)}`
+    $('.bindings').style.opacity = state.tick > 420 && !keys.has('Tab') ? '0' : '1'
     const count = Math.ceil(-state.tick / 60)
     if (lastCount !== count && count >= 0 && count <= 3) tone(count ? 450 : 900, count ? 440 : 1180, 0.17)
     lastCount = count
@@ -262,7 +287,24 @@ export function play({ game, yaw }, id, send, exit) {
     const meter = (n, txt) =>
       `<label>${txt}</label><div class="meter"><div style="width:${clamp(n, 0, 1) * 100}%"></div></div>`
     if (driving) {
-      minimap($('.map').getContext('2d'), players, id)
+      minimap($('.map').getContext('2d'), players, id, miniTrack, level)
+      const next = nextGate(level, p.s)
+      const alert = $('.course-alert')
+      alert.textContent = p.finish
+        ? ''
+        : p.miss
+          ? 'MISSED GATE  ·  SLOWDOWN'
+          : p.clean
+            ? 'CLEAN PASS  + 30% NITRO'
+            : p.ice
+              ? 'ICE  ·  LOW GRIP'
+              : next?.distance < 90
+                ? (next.lane < 0 ? '◀  LEFT' : 'RIGHT  ▶') + '   /   ' + Math.ceil(next.distance) + ' M'
+                : Math.abs(level.bend(p.s + 27)) > 0.04 && p.speed > 37
+                  ? 'BRAKE  ·  HAIRPIN'
+                  : ''
+      alert.classList.toggle('bad', !!p.miss || alert.textContent.startsWith('BRAKE'))
+      alert.classList.toggle('cold', !!p.ice && !p.clean && !p.miss)
       $('.readout').innerHTML =
         `<label>${rank(pos)} &nbsp; / &nbsp; LAP ${Math.min(3, p.score + 1)} OF 3</label><strong>${Math.round(p.speed * 3.6)} <em>KM/H</em></strong>${meter(p.fuel, p.turbo ? 'BOOST' : 'NITRO')}`
     } else {
@@ -270,7 +312,8 @@ export function play({ game, yaw }, id, send, exit) {
         `<label>${rank(pos)} &nbsp; / &nbsp; ${spaceGame ? 'POINTS' : 'TAGS'}</label><strong>${p.score} <em>/ ${g.goal}</em></strong>${spaceGame ? `<div class="hp">${'◆'.repeat(Math.max(0, p.hp))}</div>` : ''}${meter(1 - p.dash / (fps ? 2.2 : 2.6), p.shield > 0 ? 'SHIELDED' : p.dash > 0 ? 'RECHARGING' : 'DASH READY')}`
     }
     if (fps) $('.aim').classList.toggle('cool', p.cool > 0)
-    const names = [], labels = []
+    const names = [],
+      labels = []
     for (const q of players) {
       if (q.dead || (!spaceGame && q === p)) continue
       if (fps) {
@@ -284,11 +327,9 @@ export function play({ game, yaw }, id, send, exit) {
       const x = ((loc.x + 1) * innerWidth) / 2
       let y = ((1 - loc.y) * innerHeight) / 2
       const w = 20 + q.name.length * 8
-      while (labels.some(l => Math.abs(x - l.x) < (l.w + w) / 2 && Math.abs(y - l.y) < 25)) y -= 25
+      while (labels.some((l) => Math.abs(x - l.x) < (l.w + w) / 2 && Math.abs(y - l.y) < 25)) y -= 25
       labels.push({ x, y, w })
-      names.push(
-        `<span style="left:${x}px;top:${y}px;color:${q.color}">${q === p ? 'YOU' : q.name}</span>`,
-      )
+      names.push(`<span style="left:${x}px;top:${y}px;color:${q.color}">${q === p ? 'YOU' : q.name}</span>`)
     }
     $('.names').innerHTML = names.join('')
   }

@@ -1,6 +1,6 @@
 let ctx, engine, level
 export const config = Object.assign(
-  { sound: true, sensitivity: 1, quality: 'High' },
+  { sound: true, sensitivity: 1, invertY: false, quality: 'High' },
   JSON.parse(localStorage.getItem('settings') || '{}'),
 )
 export function save() {

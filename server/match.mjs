@@ -1,13 +1,9 @@
 import { trace } from '../shared/trace.mjs'
 import {
-  pads,
+  floorAt,
   dt,
   games,
   tau,
-  trackLength,
-  bend,
-  strips,
-  rocks,
   clamp,
   distance,
   direction,
@@ -18,23 +14,13 @@ import {
   mod,
 } from '../shared/world.mjs'
 
-const spawns = [
-  [-18, -18],
-  [18, 18],
-  [-18, 18],
-  [18, -18],
-  [8, 0],
-  [-8, 0],
-  [0, 8],
-  [0, -8],
-  [0, 0],
-]
+import { fields, arenas, circuits, legacyMap, nextGate } from '../shared/maps.mjs'
 function spawn(p, game, index) {
-  const [x, z] = spawns[index % 9]
+  const [x, z, y] = (arenas[p.mapId] || arenas.plaza).spawns[index % 9]
   Object.assign(p, {
     x,
     z,
-    y: index % 9 === 8 ? 2.8 : 0,
+    y: game === 'pulse' ? (y ?? floorAt(x, z, 0.38, p.mapId)) : 0,
     vx: 0,
     vy: 0,
     vz: 0,
@@ -48,8 +34,8 @@ function spawn(p, game, index) {
     dash: 0,
   })
   if (game === 'orbit') {
-    p.x = Math.cos((tau * index) / 9) * 27
-    p.z = Math.sin((tau * index) / 9) * 16
+    p.x = Math.cos((tau * index) / 9) * 29.4
+    p.z = Math.sin((tau * index) / 9) * 17.4
     p.yaw = Math.atan2(-p.x, -p.z)
   }
   if (game === 'apex')
@@ -62,13 +48,16 @@ function spawn(p, game, index) {
       turbo: 0,
       boost: 0,
       bump: 0,
+      ice: 0,
+      miss: 0,
+      clean: 0,
       finish: 0,
       lapStart: 0,
       best: 0,
     })
 }
 
-function core(cores) {
+function core(cores, rocks) {
   for (let i = 0; i < 100; i++) {
     const c = { x: Math.random() * 58 - 29, z: Math.random() * 34 - 17 }
     if (!rocks.some(([x, z, r]) => distance(c, { x, z }) < r + 1.8) && !cores.some((k) => distance(c, k) < 4))
@@ -77,9 +66,10 @@ function core(cores) {
   return { x: 28, z: 0 }
 }
 
-export function createMatch(game, roster) {
+export function createMatch(game, roster, mapId = legacyMap[game]) {
   const m = {
     game,
+    mapId,
     tick: -180,
     players: [],
     events: [],
@@ -89,11 +79,11 @@ export function createMatch(game, roster) {
     end: games[game].duration * 60,
   }
   for (const [n, user] of roster.entries()) {
-    const p = { ...user, score: 0, deaths: 0, shots: 0, hits: 0, streak: 0, top: 0 }
+    const p = { ...user, mapId, score: 0, deaths: 0, shots: 0, hits: 0, streak: 0, top: 0 }
     spawn(p, game, n)
     m.players.push(p)
   }
-  if (game === 'orbit') for (let n = 0; n < 7; n++) m.cores.push(core(m.cores))
+  if (game === 'orbit') for (let n = 0; n < 7; n++) m.cores.push(core(m.cores, fields[m.mapId].rocks))
   return m
 }
 
@@ -134,17 +124,30 @@ function botInput(m, p, k) {
   const i = empty(),
     t = m.tick / 60 + k * 5
   if (m.game === 'apex') {
+    const track = circuits[m.mapId],
+      { length: trackLength, strips, bend, slicks } = track
+    const gate = nextGate(track, p.s),
+      ice = slicks.find(([f]) => mod(f * trackLength - p.s, trackLength) < 43)
     const lane = clamp((-bend(p.s + 6) * p.speed ** 2 * 0.17) / 15, -1, 1)
     const pad = strips.find(([s]) => mod(s * trackLength - p.s, trackLength) < 40)
-    i.x = clamp(lane + ((pad ? pad[1] : Math.sin(t * 0.72) * 3) - p.lane) * 0.23, -1, 1)
+    const target =
+      gate?.distance < 49 ? gate.lane : ice ? (ice[1] < 0 ? 4 : -4) : pad ? pad[1] : Math.sin(t * 0.72) * 3
+    i.x = clamp(lane + (target - p.lane) * 0.29, -1, 1)
     i.z = p.speed > 40 + (k % 5) * 2 ? 0 : 1
-    i.dash = Math.sin(t * 0.9) > 0.85
+    if (Math.abs(bend(p.s + 20)) > 0.043 && p.speed > 34 + (k % 4)) i.z = -1
+    i.dash = i.z > 0 && Math.sin(t * 0.9) > 0.85
     return i
   }
   const rivals = m.players
     .filter((q) => q !== p && !q.dead && !q.left)
     .sort((a, b) => distance(p, a) - distance(p, b))
-  const q = rivals[0] || p,
+  const visible =
+    m.game === 'pulse' &&
+    rivals.find(
+      (q) =>
+        trace({ ...p, yaw: direction(p, q), pitch: Math.atan2(q.y - p.y - 0.4, distance(p, q)) }, [q]).hit,
+    )
+  const q = visible || rivals[0] || p,
     a = direction(p, q),
     d = distance(p, q)
   if (m.game === 'orbit') {
@@ -156,7 +159,11 @@ function botInput(m, p, k) {
     i.fire = q !== p && d < 26
     i.dash = Math.sin(t) > 0.989
   } else {
-    const pad = pads[(Math.floor(t / 6) + k) % 8]
+    const { pads } = arenas[m.mapId]
+    const pad =
+      m.mapId === 'bridge' && p.y >= 5.99 && k % 3
+        ? [p.x > 0 ? -18 : 18, 0]
+        : pads[(Math.floor(t / 6) + k) % 8]
     i.yaw = a + Math.sin(t * 2.64) * 0.072
     i.pitch = Math.atan2(q.y - p.y - 0.4, d || 1) + Math.cos(t * 2.1) * 0.055
     const go = direction(p, { x: pad[0], z: pad[1] })
@@ -171,6 +178,7 @@ function botInput(m, p, k) {
 
 function raceTick(m, p, prev) {
   if (p.finish) return
+  const trackLength = circuits[m.mapId].length
   const elapsed = m.tick * dt
   if (prev < 0 && p.s >= 0) p.lapStart = elapsed
   if (p.score > 0 && Math.floor(prev / trackLength) < p.score) {
@@ -208,7 +216,7 @@ export function step(m, inputs) {
       if (m.game === 'orbit')
         for (const [k, c] of m.cores.entries())
           if (distance(p, c) < 1.65) {
-            m.cores[k] = core(m.cores)
+            m.cores[k] = core(m.cores, fields[m.mapId].rocks)
             p.score++
             m.events.push({ type: 'core', id: p.id, x: c.x, z: c.z })
           }
@@ -229,7 +237,7 @@ export function step(m, inputs) {
         b.life <= 0 ||
         Math.abs(b.x) > 32 ||
         Math.abs(b.z) > 20 ||
-        rocks.some(([x, z, r]) => distance(b, { x, z }) < r)
+        fields[m.mapId].rocks.some(([x, z, r]) => distance(b, { x, z }) < r)
       )
         return false
       const q = active.find((p) => p.id !== b.id && !p.dead && distance(p, b) < 1.1)

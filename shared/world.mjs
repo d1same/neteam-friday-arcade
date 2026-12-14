@@ -1,3 +1,5 @@
+import { arenas, fields, circuits } from './maps.mjs'
+export { blocks, pads, strips, rocks } from './maps.mjs'
 export const games = {
   pulse: {
     name: 'Pulse Arena',
@@ -22,7 +24,7 @@ export const games = {
     duration: 240,
     goal: 3,
     description:
-      'Race three laps of the coastal circuit. Steer into bends, hit the blue speed strips and save your nitro for the straights.',
+      'Race three laps. Steer into bends, hit the blue speed strips and save your nitro for the straights.',
     controls: [
       ['W / ↑', 'Accelerate'],
       ['S / ↓', 'Brake'],
@@ -71,36 +73,15 @@ export const reduce = (p, k) => {
 export const lapTime = (t) => (t ? Math.floor(t / 60) + ':' + (t % 60).toFixed(2).padStart(5, '0') : '—')
 
 // World coordinates in metres. Positive yaw turns towards +x from +z.
-export const pads = [
-  [-21, -21],
-  [21, 21],
-  [-21, 21],
-  [21, -21],
-  [0, -25.5],
-  [0, 25.5],
-  [-25.5, 0],
-  [25.5, 0],
-]
-export const blocks = [
-  [0, 0, 8, 8, 2.8],
-  [-14, 0, 3, 10, 5.4],
-  [14, 0, 3, 10, 5.4],
-  [0, 14, 10, 3, 5.4],
-  [0, -14, 10, 3, 5.4],
-  ...[-1, 1].flatMap((i) =>
-    [-1, 1].flatMap((j) => [
-      [10 * i, 10 * j, 4, 4, 2],
-      [22 * i, 11 * j, 6, 3, 3.8],
-      [11 * i, 22 * j, 3, 6, 3.8],
-    ]),
-  ),
-]
-export const floorAt = (x, z, r = 0) =>
-  blocks.reduce(
-    (h, [a, b, w, d, y]) => (Math.abs(x - a) < w / 2 + r && Math.abs(z - b) < d / 2 + r ? Math.max(h, y) : h),
-    0,
-  )
+const overlap = (x, z, r, [a, b, w, d]) => Math.abs(x - a) < w / 2 + r && Math.abs(z - b) < d / 2 + r
+export function floorAt(x, z, r = 0, mapId = 'plaza', feet = Infinity) {
+  let h = 0
+  for (const block of (arenas[mapId] || arenas.plaza).blocks)
+    if (block[4] <= feet + 0.002 && block[4] > h && overlap(x, z, r, block)) h = block[4]
+  return h
+}
 export function walk(p, i) {
+  const { blocks, pads } = arenas[p.mapId] || arenas.plaza
   p.yaw = i.yaw
   p.pitch = i.pitch
   reduce(p, 'cool')
@@ -111,7 +92,7 @@ export function walk(p, i) {
     l = Math.max(1, Math.hypot(i.x, i.z))
   const x = (s * i.z - c * i.x) / l,
     z = (c * i.z + s * i.x) / l
-  const grounded = p.y <= floorAt(p.x, p.z, 0.38) + 0.002 && p.vy <= 0
+  const grounded = p.y <= floorAt(p.x, p.z, 0.38, p.mapId, p.y) + 0.002 && p.vy <= 0
   const accel = grounded ? 0.29 : p.launch > 0 ? 0.0019 : 0.05
   p.vx += (x * 11 - p.vx) * accel
   p.vz += (z * 11 - p.vz) * accel
@@ -130,79 +111,68 @@ export function walk(p, i) {
         p.vx = (-a / d) * 31
         p.vz = (-b / d) * 31
         p.vy = a && b ? 24 : 28
-        p.launch = 1.72
+        if (p.mapId === 'bridge') {
+          const roof = Math.abs(a) > 10
+          p.vx = ((roof ? Math.sign(a) * 18 : 0) - p.x) / 1.4
+          p.vz = -p.z / 1.4
+          p.vy = roof ? 28 : 25
+        }
+        p.launch = 1.82
       }
     }
   for (const k of ['x', 'z']) {
     const prev = p[k]
     p[k] = clamp(prev + p['v' + k] * dt, -27.6, 27.6)
-    if (floorAt(p.x, p.z, 0.38) > p.y + 0.01) {
-      p[k] = prev
-      p['v' + k] = 0
+    let step = p.y
+    for (const block of blocks) {
+      const [, , , , top, bottom = 0, kind] = block
+      if (top <= p.y + 0.001 || p.y + 1.93 <= bottom + 0.001 || !overlap(p.x, p.z, 0.38, block)) continue
+      if (grounded && (kind === 'step' || kind === 'base') && top <= p.y + 0.505) step = Math.max(step, top)
+      else {
+        p[k] = prev
+        p['v' + k] = 0
+        step = p.y
+        break
+      }
+    }
+    p.y = step
+  }
+  const f = floorAt(p.x, p.z, 0.38, p.mapId, p.y)
+  p.vy -= 27 * dt
+  const old = p.y
+  p.y += p.vy * dt
+  if (p.vy > 0) {
+    for (const block of blocks) {
+      const ceiling = block[5] - 1.93
+      if (old <= ceiling && p.y > ceiling && overlap(p.x, p.z, 0.38, block)) {
+        p.y = ceiling
+        p.vy = 0
+      }
     }
   }
-  p.vy -= 27 * dt
-  p.y += p.vy * dt
-  const f = floorAt(p.x, p.z, 0.38)
   if (p.y <= f) {
     p.y = f
     p.vy = 0
   }
 }
 
-// Periodic centre line, sampled at near-uniform distances for physics, rendering and minimap.
-const path = []
-let length = 0
-for (let j = 0; j <= 2048; j++) {
-  const a = (j / 2048) * tau
-  const x = 170 * Math.sin(a) + 30 * Math.sin(3 * a),
-    z = 132 * Math.cos(a) + 29 * Math.cos(2 * a + 0.7)
-  if (j) length += Math.hypot(x - path[j - 1].x, z - path[j - 1].z)
-  path.push({ x, z, s: length })
-}
-export const trackLength = length
-export function road(s, lane = 0) {
-  const at = mod(s, length)
-  let lo = 0,
-    hi = 2048
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1
-    if (path[mid].s < at) lo = mid
-    else hi = mid
-  }
-  const a = path[lo],
-    b = path[hi],
-    t = (at - a.s) / (b.s - a.s)
-  const angle = Math.atan2(b.x - a.x, b.z - a.z)
-  return {
-    x: a.x + (b.x - a.x) * t - lane * Math.cos(angle),
-    z: a.z + (b.z - a.z) * t + lane * Math.sin(angle),
-    angle,
-  }
-}
-export function bend(s) {
-  const a = road(s + 9).angle - road(s - 9).angle
-  return Math.atan2(Math.sin(a), Math.cos(a)) / 18
-}
-export const strips = [
-  [0.07, 3.7],
-  [0.25, -3.7],
-  [0.44, 0],
-  [0.57, -3.7],
-  [0.77, 3.7],
-  [0.9, 0],
-]
+export const { length: trackLength, road, bend } = circuits.coast
 export function drive(p, i) {
+  const { length, bend, strips, gates, slicks } = circuits[p.mapId] || circuits.coast
   if (p.finish) return
   reduce(p, 'boost')
   reduce(p, 'bump')
   const s = mod(p.s, length),
     curve = bend(p.s)
+  for (const k of ['ice', 'clean', 'miss']) p[k] = Math.max(0, (p[k] || 0) - dt)
+  for (const [q, x] of slicks) if (Math.abs(s - q * length) < 6 && Math.abs(p.lane - x) < 2.55) p.ice = 0.78
   for (const [q, x] of strips)
     if (Math.abs(s - q * length) < 3.5 && Math.abs(p.lane - x) < 2.45) p.boost = 0.88
   const gas = i.z > 0,
     brake = i.z < 0,
     drift = i.jump && p.speed > 14
+  p.brake = brake
+  p.drift = drift
   const nitro = gas && i.dash && p.fuel > 0.01
   p.fuel = clamp(p.fuel + (nitro ? -0.33 : drift ? 0.21 : 0.055) * dt, 0, 1)
   p.turbo = +!!(nitro || p.boost)
@@ -218,7 +188,7 @@ export function drive(p, i) {
   // Assisted heading with centrifugal slip and room for overtaking on both sides.
   const turn = Math.min(1, p.speed / 12) * i.x * (drift ? 21 : 15)
   const slip = clamp(curve * p.speed * p.speed * (drift ? 0.095 : 0.175), -20, 20)
-  p.side += (turn + slip - p.side) * (drift ? 0.06 : 0.13)
+  p.side += (turn + slip - p.side) * (p.ice ? 0.016 : drift ? 0.06 : 0.13)
   p.lane += p.side * dt
   if (Math.abs(p.lane) > 7.6) {
     p.lane = clamp(p.lane, -7.6, 7.6)
@@ -228,22 +198,29 @@ export function drive(p, i) {
     }
     p.side = 0
   }
-  p.s += (p.speed * dt) / (1 + clamp(curve * p.lane, -0.18, 0.18))
+  const travel = (p.speed * dt) / (1 + clamp(curve * p.lane, -0.18, 0.18))
+  for (const [fraction, center] of gates) {
+    const line = fraction * length
+    if (s < line && s + travel >= line) {
+      if (Math.abs(p.lane - center) <= 3.55) {
+        p.fuel = Math.min(1, p.fuel + 0.3)
+        p.clean = 0.85
+        p.miss = 0
+      } else {
+        p.boost = 0
+        p.speed *= 0.47
+        p.bump = 0.37
+        p.miss = 1
+        p.clean = 0
+      }
+    }
+  }
+  p.s += travel
   p.score = clamp(Math.floor(p.s / length), 0, 3)
 }
 
-export const rocks = [
-  [-18, -11, 3],
-  [18, 11, 3],
-  [0, -13, 2.4],
-  [0, 13, 2.4],
-  [-22, 4, 2.6],
-  [22, -4, 2.6],
-  [-8, -2, 2.3],
-  [8, 2, 2.3],
-  [0, 0, 2],
-]
 export function fly(p, i) {
+  const { rocks } = fields[p.mapId] || fields.belt
   p.yaw = i.yaw
   reduce(p, 'dash')
   reduce(p, 'cool')

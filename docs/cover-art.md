@@ -1,6 +1,6 @@
 # Artwork and game environments
 
-Generated with the built-in imagegen tool. The first three illustrations appear on the game tiles and in the waiting rooms. City, Coast and Galaxy provide the distant environments. The last four textures cover the 3D models. Gameplay renders in real time.
+Generated with the built-in imagegen tool. The first three illustrations appear on the game tiles and in the waiting rooms. City, Coast, Galaxy, Midnight and Ridge provide the distant environments. Paving, Alloy, Tarmac and Basalt cover the 3D models. Gameplay renders in real time.
 
 ## public/pulse.png
 
@@ -41,3 +41,11 @@ Use case: photorealistic-natural. Square seamless perfectly tileable albedo PBR 
 ## public/basalt.png
 
 Use case: photorealistic-natural. Perfectly seamless tileable square diffuse PBR albedo game texture of one craggy rough volcanic windswept rocky cliff face. Edge to edge dark gray gnarled weathered fractured rock, subtle variegated mineral gray color, natural uneven roughly horizontal fissures and sedimentary outcroppings with fine details and rough jagged edges, strong detailing with wide variety of sizes. Straight-on orthographic surface, no shadows other than some ambient occlusion, no ground, no water, no moss, no plants, no sky, no scenery. Rock texture only.
+
+## public/midnight.png
+
+Use case: stylized-concept. Ultra-wide 2:1 lat-long equirectangular 360-degree panoramic environment sky texture for use wrapped around a real time 3D game. Very high resolution. Horizon exactly halfway up from bottom all the way across the frame. The center horizontal third holds all important details. Photorealistic AAA cinematic, intense contrast, beautiful subtle atmospheric light, extraordinary intricate detail. No foreground objects, no roads or ground surface, no people, no UI, no borders or text. Neo Tokyo by night, looking from a rooftop across a sprawling ultra modern cyberpunk megalopolis. Dark midnight blue violet sky with hints of mauve and indigo cloud and stars, and violet/pink city glow on the horizon. Spectacular soaring towers rising above clouds of mist and dense building lights. Bright glowing luminous electric cyan and magenta neon accents on skyscrapers and antenna needle stacks. Futuristic, spectacular, cinematic neon night skyline of a coastal metropolis packed with lights. The base of buildings fades into inky blue fog at the bottom.
+
+## public/ridge.png
+
+Use case: stylized-concept. Ultra-wide 2:1 lat-long equirectangular 360-degree panoramic environment sky texture for use wrapped around a real time 3D game. Very high resolution. Horizon exactly halfway up from bottom all the way across the frame. The center horizontal third holds all important details. Photorealistic AAA cinematic, intense contrast, beautiful subtle atmospheric light, extraordinary intricate detail. No foreground objects, no roads or ground surface, no people, no UI, no borders or text. Stunning photorealistic panorama as seen from a high Alpine mountain pass in the Swiss Alps, looking out at a majestic line of craggy, jagged snow-covered mountains in the middle distance, forested slopes and a lake far below. Patches of sunlight break through big dramatic bright cumulus clouds, blue glacier atmosphere, snow glimmering, bright crisp clear blue sky. Landscape travel photography, afternoon sun hitting the face of mountain peaks. Immersive 360 skydome.

@@ -1,4 +1,5 @@
 import './style.css'
+import { mouseControls, bindMouseControls } from './mouse.js'
 import {
   Gamepad2,
   Trophy,
@@ -25,6 +26,8 @@ import {
   Minus,
   Timer,
 } from 'lucide'
+import { maps } from '../shared/maps.mjs'
+import { mapPicker, courseFilter } from './levels.js'
 import { colors, games, lapTime } from '../shared/world.mjs'
 import { config, save, unlock, tone } from './audio.js'
 import { play } from './play.js'
@@ -60,6 +63,7 @@ let id,
   url,
   results,
   filter = '',
+  mapFilter = '',
   week = false,
   practice = false,
   scores = { board: [], history: [] }
@@ -122,7 +126,8 @@ function room() {
   <article class="poster brief"><div class="art"></div><div class="caption">${label(k)}<h2>${g.name}</h2><p>${g.description}</p></div></article>
   <div class="panel">
     <div class="row"><h3>Ready room <small>${joined.members.length}/9</small></h3>${invite()}</div>
-    <div class="roster">${joined.members.map((p, i) => `<div class="row">${profile(p)}${i === 0 ? `<span class="host">${icon(Crown, 15)} Host</span>` : ''}</div>`).join('')}</div>
+    ${mapPicker(joined, host)}
+    <div class="roster ${joined.members.length > 3 ? 'compact' : ''}">${joined.members.map((p, i) => `<div class="row">${profile(p)}${i === 0 ? `<span class="host">${icon(Crown, 15)} Host</span>` : ''}</div>`).join('')}</div>
     <div class="row botrow"><strong>Computer rivals</strong><div class="counter">
     <button class="square" data-act="minus" aria-label="Remove bot" ${!host || !joined.bots ? 'disabled' : ''}>${icon(Minus)}</button>${joined.bots}<button class="square" data-act="plus" aria-label="Add bot" ${!host || joined.members.length + joined.bots >= 9 ? 'disabled' : ''}>${icon(Plus)}</button></div></div>
     <h4>Controls</h4>${controls(k)}
@@ -136,7 +141,7 @@ function resultRows(rows, k) {
 }
 function resultPage() {
   const { rows, game } = results
-  return `<section class="panel results" style="${theme(game)}">${label(game)}${title('Match results')}<p>${games[game].name} · ${rows.filter((p) => !p.bot).length > 1 ? 'LAN match' : 'Practice'}</p>${resultRows(rows, game)}
+  return `<section class="panel results" style="${theme(game)}">${label(game)}${title('Match results')}<p>${games[game].name} · ${maps[game][results.mapId].name} · ${rows.filter((p) => !p.bot).length > 1 ? 'LAN match' : 'Practice'}</p>${resultRows(rows, game)}
     <div class="row endnav">${action('Lobby', ChevronLeft, 'leave')}${action('Play again', Play, 'again', 'btn primary')}</div></section>`
 }
 function stats() {
@@ -151,19 +156,19 @@ function stats() {
       .map(([k, g]) => `<option value="${k}" ${filter === k ? 'selected' : ''}>${g.name}</option>`)
       .join(
         '',
-      )}</select>${segment('LAN matches', 'Practice', practice, 'practice')}${segment('All time', 'Last 7 days', week, 'week')}</div>
+      )}</select>${courseFilter(filter, mapFilter)}${segment('LAN matches', 'Practice', practice, 'practice')}${segment('All time', 'Last 7 days', week, 'week')}</div>
     ${rows.length ? (list ? board(rows) : historyList(rows)) : `<div class="panel blank">${icon(pages[page], 44)}<h3>No ${practice ? 'practice' : 'LAN'} matches yet</h3><p>${practice ? 'Finish a solo round to see your results here.' : 'Finish a round with two or more players to earn a place here.'}</p><button class="btn primary" data-page="Lobby">Go to lobby ${icon(ArrowRight)}</button></div>`}
     <p class="hint">${list ? 'Earn 10 XP per match, 25 per win and 2 per point or 10 per lap. Bots never enter the leaderboard.' : 'Showing the latest 40 matches. Select a match to see the full results.'}</p>`
 }
 function board(rows) {
-  return `<div class="panel board"><table><thead><tr><th>Rank</th><th>Player</th><th>Played</th><th>Wins</th>${filter === 'apex' ? '<th>Best lap</th>' : filter ? '<th>Points</th><th>Streak</th><th>Accuracy</th>' : ''}<th>XP</th></tr></thead>
-    <tbody>${rows.map((p, n) => `<tr><td>${n ? n + 1 : icon(Trophy, 20)}</td><td>${profile(p)}</td><td>${p.played}</td><td>${p.wins}</td>${filter === 'apex' ? `<td>${lapTime(p.best)}</td>` : filter ? `<td>${p.score}</td><td>${p.streak}</td><td>${p.shots ? Math.round((p.hits * 100) / p.shots) + '%' : '—'}</td>` : ''}<td>${p.xp}</td></tr>`).join('')}</tbody></table></div>`
+  return `<div class="panel board"><table><thead><tr><th>Rank</th><th>Player</th><th>Played</th><th>Wins</th>${filter === 'apex' ? (mapFilter ? '<th>Best lap</th>' : '<th>Laps</th>') : filter ? '<th>Points</th><th>Streak</th><th>Accuracy</th>' : ''}<th>XP</th></tr></thead>
+    <tbody>${rows.map((p, n) => `<tr><td>${n ? n + 1 : icon(Trophy, 20)}</td><td>${profile(p)}</td><td>${p.played}</td><td>${p.wins}</td>${filter === 'apex' ? `<td>${mapFilter ? lapTime(p.best) : p.score}</td>` : filter ? `<td>${p.score}</td><td>${p.streak}</td><td>${p.shots ? Math.round((p.hits * 100) / p.shots) + '%' : '—'}</td>` : ''}<td>${p.xp}</td></tr>`).join('')}</tbody></table></div>`
 }
 function historyList(rows) {
   return rows
     .map(
-      ({ ended, game: k, results: r }) =>
-        `<details class="panel" style="${theme(k)}"><summary><span class="thumb"></span><strong>${games[k].name}</strong><span>${new Date(ended).toLocaleString()}</span><b>${r[0]?.win ? 'Winner · ' + r[0].name : 'Round complete'}</b>${icon(ChevronDown)}</summary>${resultRows(r, k)}</details>`,
+      ({ ended, game: k, mapId, results: r }) =>
+        `<details class="panel" style="${theme(k)}"><summary><span class="thumb"></span><strong>${games[k].name} · ${maps[k][mapId].name}</strong><span>${new Date(ended).toLocaleString()}</span><b>${r[0]?.win ? 'Winner · ' + r[0].name : 'Round complete'}</b>${icon(ChevronDown)}</summary>${resultRows(r, k)}</details>`,
     )
     .join('')
 }
@@ -178,7 +183,7 @@ function show(title, body) {
   modal.showModal()
 }
 function requestScores() {
-  send({ type: 'scores', game: filter, week, practice })
+  send({ type: 'scores', game: filter, mapId: mapFilter, week, practice })
 }
 function send(d) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(d))
@@ -275,8 +280,6 @@ function join(game) {
   window.scrollTo(0, 0)
   modal.close()
   send({ type: 'join', game })
-  const sky = new Image()
-  sky.src = '/' + { apex: 'coast', pulse: 'city', orbit: 'galaxy' }[game] + '.png'
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button')
@@ -294,6 +297,7 @@ document.addEventListener('click', async (e) => {
   }
   if (act === 'minus' || act === 'plus')
     send({ type: 'bots', count: joined.bots + (act === 'plus' ? 1 : -1) })
+  if (act === 'map') send({ type: 'map', mapId: b.dataset.map })
   if (act === 'start') send({ type: 'start' })
   if (act === 'sound') {
     config.sound = !config.sound
@@ -355,17 +359,13 @@ document.addEventListener('click', async (e) => {
   if (act === 'settings') {
     show(
       'Settings',
-      `<label>Graphics quality<select id="quality">${['High', 'Balanced', 'Performance'].map((q) => `<option ${q === config.quality ? 'selected' : ''}>${q}</option>`).join('')}</select></label><label>Mouse sensitivity <output>${config.sensitivity}×</output><input type="range" min=".2" max="3" step=".1" value="${config.sensitivity}"></label><p>Press F for fullscreen, M for sound and Tab for scores during a match. Use a keyboard and mouse to play.</p>${action('Done', Check, 'close', 'btn primary')}`,
+      `<label>Graphics quality<select id="quality">${['High', 'Balanced', 'Performance'].map((q) => `<option ${q === config.quality ? 'selected' : ''}>${q}</option>`).join('')}</select></label>${mouseControls()}<p>Press F for fullscreen, M for sound and Tab for scores during a match. Use a keyboard and mouse to play.</p>${action('Done', Check, 'close', 'btn primary')}`,
     )
     $('#quality').onchange = (e) => {
       config.quality = e.target.value
       save()
     }
-    $('input[type=range]').oninput = (e) => {
-      config.sensitivity = +e.target.value
-      $('output').textContent = config.sensitivity + '×'
-      save()
-    }
+    bindMouseControls(modal)
   }
   if (act?.startsWith('practice')) {
     practice = act.endsWith('1')
@@ -378,7 +378,11 @@ document.addEventListener('click', async (e) => {
 })
 document.addEventListener('change', (e) => {
   if (e.target.id === 'gamefilter') {
+    mapFilter = ''
     filter = e.target.value
+    requestScores()
+  } else if (e.target.id === 'mapfilter') {
+    mapFilter = e.target.value
     requestScores()
   }
 })

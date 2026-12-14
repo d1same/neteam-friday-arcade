@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
+import { legacyMap } from '../shared/maps.mjs'
 export class Scores {
   constructor(file) {
     this.db = new DatabaseSync(file)
@@ -13,15 +14,26 @@ export class Scores {
       );
       CREATE INDEX IF NOT EXISTS scores_match ON scores(match);
     `)
+    if (
+      !this.db
+        .prepare('PRAGMA table_info(matches)')
+        .all()
+        .some((c) => c.name === 'mapId')
+    ) {
+      this.db.exec(`BEGIN;
+      ALTER TABLE matches ADD COLUMN mapId TEXT;
+      UPDATE matches SET mapId=CASE game WHEN 'pulse' THEN 'plaza' WHEN 'apex' THEN 'coast' ELSE 'belt' END;
+      COMMIT;`)
+    }
   }
-  save(game, rows, time = Date.now()) {
+  save(game, rows, time = Date.now(), mapId = legacyMap[game]) {
     const people = rows.filter((p) => !p.bot),
       ranked = +(people.length >= 2)
     this.db.exec('BEGIN')
     try {
       const id = this.db
-        .prepare('INSERT INTO matches(ended,game,ranked,results) VALUES(?,?,?,?)')
-        .run(time, game, ranked, JSON.stringify(rows)).lastInsertRowid
+        .prepare('INSERT INTO matches(ended,game,ranked,results,mapId) VALUES(?,?,?,?,?)')
+        .run(time, game, ranked, JSON.stringify(rows), mapId).lastInsertRowid
       const insert = this.db.prepare('INSERT INTO scores VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
       for (const p of people)
         insert.run(
@@ -44,9 +56,9 @@ export class Scores {
       throw error
     }
   }
-  read(game, week, practice) {
-    const args = [+!practice, week ? Date.now() - 7 * 86400000 : 0, game || '', game || '']
-    const filter = "WHERE m.ranked=? AND m.ended>=? AND (?='' OR m.game=?)"
+  read(game, week, practice, mapId = '') {
+    const args = [+!practice, week ? Date.now() - 7 * 86400000 : 0, game || '', game || '', mapId, mapId]
+    const filter = "WHERE m.ranked=? AND m.ended>=? AND (?='' OR m.game=?) AND (?='' OR m.mapId=?)"
     const board = this.db
       .prepare(
         `WITH recent AS (
@@ -59,7 +71,7 @@ export class Scores {
       )
       .all(...args)
     const history = this.db
-      .prepare('SELECT ended,game,results FROM matches m ' + filter + ' ORDER BY id DESC LIMIT 40')
+      .prepare('SELECT ended,game,mapId,results FROM matches m ' + filter + ' ORDER BY id DESC LIMIT 40')
       .all(...args)
       .map((m) => ({ ...m, results: JSON.parse(m.results) }))
     return { board, history }

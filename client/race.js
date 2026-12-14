@@ -13,8 +13,11 @@ import {
   textPlane,
   canvasMap,
   texture,
+  seeded,
+  ring,
 } from './graphics.js'
-import { road, bend, trackLength as L, strips, clamp } from '../shared/world.mjs'
+import { clamp } from '../shared/world.mjs'
+import { challenges, scenery } from './circuits.js'
 import { motor } from './audio.js'
 
 function bodywork(parent, mat, ribs) {
@@ -54,13 +57,19 @@ function car(scene, color) {
   const root = group(scene),
     body = group(root),
     parts = group(body)
-  const paint = surface(color, 0.57, 0.21),
+  const paint = new T.MeshPhysicalMaterial({
+      color,
+      metalness: 0.39,
+      roughness: 0.23,
+      clearcoat: 1,
+      clearcoatRoughness: 0.14,
+    }),
     black = surface(0x101016, 0.42, 0.36),
     glass = surface(0x111b2c, 0.77, 0.14)
   const chrome = surface(0x9899a5, 0.88, 0.23),
     rubber = surface(0x0d0d10, 0.04, 0.8),
-    red = light(0xff1625),
-    beam = light(0xfff4bc)
+    red = light(0xff1625, 3.4),
+    beam = light(0xfff4bc, 3.5)
   bodywork(body, paint, [
     [-2.18, 0.96, 0.29, 0.83, 0.92],
     [-2.02, 1.015, 0.2, 0.91, 0.91],
@@ -88,6 +97,15 @@ function car(scene, color) {
   box(parts, black, 0, 1.12, -1.98, 2.08, 0.066, 0.3, 0.02).rotation.x = 0.07
   box(parts, red, 0, 0.713, -2.218, 1.76, 0.028, 0.02)
   const jets = []
+  for (let i = 0; i < 6; i++) {
+    const z = -1.6 + i * 0.141
+    box(parts, black, 0, 1.019 + i * 0.046, z, 1.31, 0.043, 0.093, 0.013).rotation.x = -0.25
+  }
+  box(parts, black, 0, 1.386, -0.116, 0.21, 0.014, 0.76, 0.006)
+  box(parts, black, 0, 1.393, -0.33, 0.073, 0.091, 0.236, 0.032)
+  box(parts, red, 0, 1.015, -1.775, 0.31, 0.044, 0.058, 0.012)
+  for (let n = -3; n < 4; n++) box(parts, chrome, 0.094 * n, 0.331, -2.235, 0.023, 0.118, 0.074)
+  const tail = light(0xff8858, 2.45)
   for (const s of [-1, 1]) {
     box(parts, black, s * 0.63, 0.99, -1.93, 0.052, 0.32, 0.145).rotation.x = -0.38
     box(parts, paint, s * 1.029, 1.136, -1.98, 0.045, 0.18, 0.4, 0.02)
@@ -96,11 +114,17 @@ function car(scene, color) {
     box(parts, paint, s * 0.774, 1.028, 0.755, 0.069, 0.1, 1.096, 0.025).rotation.x = 0.54
     box(parts, paint, s * 1.034, 0.965, 0.55, 0.254, 0.117, 0.155, 0.045)
     box(parts, red, s * 0.681, 0.665, -2.218, 0.45, 0.05, 0.035).rotation.z = s * 0.117
-    box(parts, light(0xffd3ac), s * 0.66, 0.716, -2.232, 0.425, 0.019, 0.019)
+    for (let n = 0; n < 5; n++)
+      box(parts, red, s * (0.535 + n * 0.065), 0.586, -2.23, 0.034, 0.106, 0.035).rotation.z = -s * 0.41
+    box(parts, tail, s * 0.66, 0.716, -2.232, 0.425, 0.019, 0.019)
     box(parts, beam, s * 0.695, 0.526, 2.167, 0.43, 0.07, 0.12).rotation.y = -s * 0.27
     for (let j = 0; j < 5; j++) box(parts, black, s * (0.155 + j * 0.128), 0.26, -2.246, 0.035, 0.2, 0.25)
     cyl(parts, chrome, s * 0.718, 0.41, -2.225, 0.115, 0.115, 0.135).rotation.x = pi / 2
     cyl(parts, black, s * 0.718, 0.41, -2.245, 0.092, 0.092, 0.16).rotation.x = pi / 2
+    ring(parts, red, s * 0.718, 0.41, -2.319, 0.084, 0.007).rotation.x = 0
+    box(parts, chrome, s * 1.13, 0.923, 0.559, 0.012, 0.085, 0.092)
+    for (let n = 0; n < 3; n++)
+      box(parts, black, s * 1.023, 0.49, -0.975 + n * 0.121, 0.037, 0.284, 0.06).rotation.x = 0.31
     glow(body, 0xff1b19, s * 0.7, 0.69, -2.29, 0.89, 0.75)
     const jet = group(body, s * 0.718, 0.41, -2.31)
     jets.push(jet)
@@ -132,10 +156,14 @@ function car(scene, color) {
     0.056,
     0,
   ).rotation.x = -pi / 2
-  return { root, body, jets }
+  return { root, body, jets, red }
 }
-function circuit(scene) {
-  const stage = group(scene)
+function circuit(scene, track) {
+  const { length: L, bend, road, strips } = track
+  const stage = group(scene),
+    random = seeded(9117)
+  const night = track.sky === 'midnight',
+    alpine = track.sky === 'ridge'
   const asphalt = texture('tarmac', 4, 1)
   function band(a, b, y, h, mat, repeat = 1) {
     const pos = [],
@@ -158,12 +186,16 @@ function circuit(scene) {
     mat.side = T.DoubleSide
     mesh(stage, g, mat)
   }
-  const roadMat = surface(0xaaaabc, 0.15, 0.57, { map: asphalt, bumpMap: asphalt, bumpScale: 0.022 })
+  const roadMat = surface(night ? 0x8082ab : 0xaaaabc, night ? 0.32 : 0.15, night ? 0.43 : 0.67, {
+    map: asphalt,
+    bumpMap: asphalt,
+    bumpScale: 0.013,
+  })
   const silver = surface(0xa7a6aa, 0.65, 0.35),
     black = surface(0x21212e),
     white = surface(0xfbf1d6),
     orange = light(0xff671f),
-    blue = light(0x37eaff)
+    blue = light(0x37eaff, 2.3)
   const curb = surface(0xffffff, 0.1, 0.6, {
     map: canvasMap(64, 128, (c) => {
       c.fillStyle = '#fbebdb'
@@ -222,6 +254,12 @@ function circuit(scene) {
         for (let j = 0; j < 3; j++)
           box(arch, (k + j) % 2 ? black : white, k * 0.5 - 7.75, 0.02, j * 0.48, 0.5, 0.03, 0.48)
   }
+  challenges(track, at, { black, white, silver })
+  scenery(stage, track, band, at, black, silver)
+  if (night) {
+    batch(stage)
+    return
+  }
   const leafMap = canvasMap(128, 512, (c) => {
     c.fillStyle = '#e9fff1'
     c.fillRect(61, 0, 6, 512)
@@ -230,7 +268,7 @@ function circuit(scene) {
         c.fillStyle = n % 3 ? '#deeda9' : '#bac58f'
         c.beginPath()
         c.moveTo(64, n * 8)
-        c.lineTo(64 + i * (50 + Math.random() * 15), n * 8 + 30)
+        c.lineTo(64 + i * (50 + random() * 15), n * 8 + 30)
         c.lineTo(64, n * 8 + 11)
         c.fill()
       }
@@ -238,17 +276,22 @@ function circuit(scene) {
   const stone = texture('basalt', 6, 3)
   const palm = surface(0x455134, 0.02, 0.85, { side: T.DoubleSide, map: leafMap, alphaTest: 0.44 }),
     bark = surface(0x614235),
-    rock = surface(0xd7ae91, 0.08, 0.92, { flatShading: true, map: stone, bumpMap: stone, bumpScale: 0.23 })
+    rock = surface(alpine ? 0xabbccf : 0xd7ae91, 0.08, 0.92, {
+      flatShading: true,
+      map: stone,
+      bumpMap: stone,
+      bumpScale: 0.23,
+    })
   // Palms on the seaward side and layered, faceted cliffs on the inland side.
   for (let n = 0; n < 108; n++) {
     const s = (n * L) / 108
-    const cliff = at(s, -(29 + Math.random() * 9))
+    const cliff = at(s, -(29 + random() * 9))
     const b = mesh(cliff, new T.DodecahedronGeometry(1, 1), rock, 0, -6, 0)
-    b.scale.set(13 + Math.random() * 3, 7 + Math.sin(n * 0.22) * 7 + Math.random() * 15, 13)
+    b.scale.set(13 + random() * 3, 7 + Math.sin(n * 0.22) * 7 + random() * 15, 13)
     b.rotation.y = n
-    if (n % 7 === 0 || Math.abs(bend(s)) > 0.021) continue
+    if (alpine || n % 7 === 0 || Math.abs(bend(s)) > 0.021) continue
     const tree = at(s, n % 3 ? 12.5 : -12.7),
-      h = 5 + Math.random() * 8
+      h = 5 + random() * 8
     cyl(tree, bark, 0, h * 0.5 - 1, 0, 0.14, 0.38, h + 2, 7).rotation.z = 0.11
     for (let j = 0; j < 12; j++) {
       const leaf = group(tree, -h * 0.057, h - 0.15, 0)
@@ -271,17 +314,27 @@ function circuit(scene) {
   }
   batch(stage)
 }
-export function race({ scene, camera, burst }, id) {
-  circuit(scene)
+export function race({ scene, camera, burst }, id, track) {
+  const { road } = track
+  circuit(scene, track)
   const cars = new Map()
   return (state, p, now, delta) => {
     for (const q of state.players) {
       if (!cars.has(q.id)) cars.set(q.id, car(scene, q.id === id ? 0xff5a06 : q.color))
-      const { root, body, jets } = cars.get(q.id),
+      const { root, body, jets, red } = cars.get(q.id),
         a = road(q.s, q.lane)
       root.visible = !q.left
       root.position.set(a.x, 0, a.z)
       root.rotation.y = a.angle
+      red.color.setHex(0xff1625).multiplyScalar(q.brake ? 8 : 2.75)
+      if (q.ice && !q.finish) {
+        const rear = road(q.s - 2, q.lane)
+        burst(rear.x, 0.19, rear.z, 0x45b7fc, 1, 2)
+      }
+      if (q.drift && Math.abs(q.side) > 8 && !q.finish) {
+        const rear = road(q.s - 2, q.lane + Math.sign(q.side) * 0.8)
+        burst(rear.x, 0.14, rear.z, 0xff7a19, 1, 2)
+      }
       body.rotation.y = -q.side * 0.012
       body.rotation.z = q.side * 0.0025
       jets.forEach((j) => {

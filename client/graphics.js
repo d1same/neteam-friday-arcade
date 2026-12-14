@@ -2,6 +2,7 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { config } from './audio.js'
+import { finish } from './finish.js'
 export { T }
 export const pi = Math.PI
 export function group(parent, x = 0, y = 0, z = 0) {
@@ -13,7 +14,35 @@ export function group(parent, x = 0, y = 0, z = 0) {
 export function surface(color, metalness = 0.25, roughness = 0.53, options = {}) {
   return new T.MeshStandardMaterial({ color, metalness, roughness, ...options })
 }
-export const light = (color) => new T.MeshBasicMaterial({ color })
+export const light = (color, power = 1) =>
+  new T.MeshBasicMaterial({ color: new T.Color(color).multiplyScalar(power) })
+export function seeded(seed) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+}
+export function shadow(parent, x, y, z, w, d, opacity = 0.7) {
+  const map = canvasMap(128, 128, (c) => {
+    const g = c.createRadialGradient(64, 64, 0, 64, 64, 64)
+    g.addColorStop(0, '#000')
+    g.addColorStop(0.42, '#000c')
+    g.addColorStop(0.72, '#0005')
+    g.addColorStop(1, '#0000')
+    c.fillStyle = g
+    c.fillRect(0, 0, 128, 128)
+  })
+  const m = mesh(
+    parent,
+    new T.PlaneGeometry(w, d),
+    new T.MeshBasicMaterial({ map, opacity, transparent: true, depthWrite: false }),
+    x,
+    y,
+    z,
+  )
+  m.rotation.x = -Math.PI / 2
+  return m
+}
 export function mesh(parent, geo, mat, x = 0, y = 0, z = 0) {
   const m = new T.Mesh(geo, mat)
   m.position.set(x, y, z)
@@ -119,12 +148,13 @@ export function textPlane(parent, txt, x, y, z, w, h, fg = '#ffffff', bg = '#101
     z,
   )
 }
-export function world(canvas, key) {
+export function world(canvas, key, level) {
   const renderer = new T.WebGLRenderer({
     canvas,
     antialias: config.quality !== 'Performance',
     powerPreference: 'high-performance',
   })
+  const post = config.quality === 'High' ? finish(renderer, key) : null
   const scene = new T.Scene(),
     space = key === 'orbit',
     race = key === 'apex'
@@ -133,7 +163,9 @@ export function world(canvas, key) {
     : new T.PerspectiveCamera(race ? 63 : 79, 1, 0.045, 1100)
   scene.add(camera)
   const loader = new T.TextureLoader()
-  const sky = loader.load('/' + (space ? 'galaxy' : race ? 'coast' : 'city') + '.png')
+  const night = level.sky === 'midnight',
+    alpine = level.sky === 'ridge'
+  const sky = loader.load('/' + level.sky + '.png')
   sky.colorSpace = T.SRGBColorSpace
   if (space) scene.background = sky
   if (!space) {
@@ -146,25 +178,28 @@ export function world(canvas, key) {
     // Keep the backdrop independent of reflection filtering on integrated GPUs.
     scene.userData.dome = dome
     if (config.quality !== 'Performance') {
-      const env = loader.load('/' + (race ? 'coast' : 'city') + '.png')
+      const env = loader.load('/' + level.sky + '.png')
       env.colorSpace = T.SRGBColorSpace
       env.mapping = T.EquirectangularReflectionMapping
       scene.environment = env
     }
-    scene.environmentIntensity = race ? 1.16 : 0.78
+    scene.environmentIntensity = night ? 1.8 : race ? 1.16 : 0.78
     scene.environmentRotation.y = race ? 1.95 : 0.4
-    scene.fog = new T.FogExp2(race ? 0xffbd98 : 0x85d9ee, race ? 0.0044 : 0.007)
+    scene.fog = new T.FogExp2(
+      night ? 0x4a3f80 : alpine ? 0xbddfff : race ? 0xffbd98 : 0x85d9ee,
+      race ? 0.0044 : 0.007,
+    )
   }
   scene.add(
     new T.HemisphereLight(
-      space ? 0xbacbff : race ? 0xffedde : 0xd9fbff,
+      space ? 0xbacbff : night ? 0x89aaff : alpine ? 0xe8fbff : race ? 0xffedde : 0xd9fbff,
       space ? 0x8e39ed : race ? 0x50344c : 0x415573,
-      space ? 1.3 : 1.03,
+      space ? 1.3 : night ? 1.68 : 1.03,
     ),
   )
   const sun = new T.DirectionalLight(
-    space ? 0xffe1ff : race ? 0xffcb85 : 0xfff1d8,
-    space ? 3.1 : race ? 2.75 : 2.3,
+    space ? 0xffe1ff : night ? 0xaacaff : alpine ? 0xfff8ee : race ? 0xffcb85 : 0xfff1d8,
+    space ? 3.1 : night ? 1.7 : race ? 2.75 : 2.3,
   )
   const sunPos = race ? new T.Vector3(50, 23, -34) : new T.Vector3(-22, 34, -16)
   sun.position.copy(sunPos)
@@ -179,16 +214,24 @@ export function world(canvas, key) {
     sun.shadow.normalBias = 0.028
     sun.shadow.bias = -0.00018
   }
+  // A single reusable instance buffer for impacts and sparks, even in a full room.
   const particles = [],
-    spark = new T.OctahedronGeometry(0.06)
+    pool = new T.InstancedMesh(new T.OctahedronGeometry(1), light(0xffffff), 512)
+  pool.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  pool.count = 0
+  pool.frustumCulled = false
+  scene.add(pool)
+  const transform = new T.Object3D(),
+    up = new T.Vector3(0, 1, 0),
+    heading = new T.Vector3()
   function burst(x, y, z, color, n = 22, v = 8) {
-    const mat = light(color)
-    for (let j = 0; j < n; j++) {
-      const m = mesh(scene, spark, mat, x, y, z)
-      m.scale.setScalar(1 + Math.random() * 2)
+    const tint = new T.Color(color).multiplyScalar(3.6)
+    for (let j = 0; j < n && particles.length < pool.instanceMatrix.count; j++) {
       particles.push({
-        m,
-        life: Math.random() * 0.46 + 0.15,
+        position: new T.Vector3(x, y, z),
+        tint,
+        size: (space ? 0.067 : 0.034) * (0.55 + Math.random()),
+        life: Math.random() * 0.42 + 0.18,
         velocity: new T.Vector3(
           Math.random() - 0.5,
           space ? 0 : Math.random() - 0.25,
@@ -206,6 +249,7 @@ export function world(canvas, key) {
       ),
     )
     renderer.setSize(innerWidth, innerHeight, false)
+    post?.resize()
     if (space) {
       const half = Math.max(34, 24 * aspect)
       Object.assign(camera, { left: -half, right: half, top: half / aspect, bottom: -half / aspect })
@@ -214,17 +258,27 @@ export function world(canvas, key) {
   }
   resize()
   function draw(delta) {
+    pool.count = 0
     for (let n = particles.length - 1; n >= 0; n--) {
       const e = particles[n]
-      e.m.position.addScaledVector(e.velocity, delta)
-      e.m.visible = space || e.m.position.distanceToSquared(camera.position) > 1.6
+      e.position.addScaledVector(e.velocity, delta)
       if (!space) e.velocity.y -= 13 * delta
-      e.m.scale.multiplyScalar(Math.exp(-delta * 3))
-      if ((e.life -= delta) < 0) {
-        e.m.removeFromParent()
-        e.m.material.dispose()
+      if ((e.life -= delta) <= 0) {
         particles.splice(n, 1)
+        continue
       }
+      if (!space && e.position.distanceToSquared(camera.position) < 1.6) continue
+      const size = e.size * Math.min(1, e.life * 3.8)
+      transform.position.copy(e.position)
+      transform.quaternion.setFromUnitVectors(up, heading.copy(e.velocity).normalize())
+      transform.scale.set(size, size * (1 + e.velocity.length() * 0.38), size)
+      transform.updateMatrix()
+      pool.setMatrixAt(pool.count, transform.matrix)
+      pool.setColorAt(pool.count++, e.tint)
+    }
+    if (pool.count) {
+      pool.instanceMatrix.needsUpdate = true
+      pool.instanceColor.needsUpdate = true
     }
     if (race) {
       sun.position.copy(camera.position).add(sunPos)
@@ -237,7 +291,8 @@ export function world(canvas, key) {
         .invert()
         .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), race ? 1.65 : -0.4))
     }
-    renderer.render(scene, camera)
+    if (post) post.draw(scene, camera)
+    else renderer.render(scene, camera)
   }
   function dispose() {
     scene.traverse((o) => {
@@ -248,7 +303,8 @@ export function world(canvas, key) {
     scene.environment?.dispose()
     sky.dispose()
     sun.shadow.dispose()
-    spark.dispose()
+    post?.dispose()
+    pool.dispose()
     renderer.dispose()
     renderer.forceContextLoss()
   }
