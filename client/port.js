@@ -1,21 +1,7 @@
-import {
-  T,
-  group,
-  mesh,
-  pi,
-  light,
-  surface,
-  box,
-  cyl,
-  texture,
-  textPlane,
-  canvasMap,
-  seeded,
-  shadow,
-} from './graphics.js'
+import { T, group, mesh, pi, light, surface, box, cyl, texture, canvasMap, seeded } from './graphics.js'
 import { radius } from '../shared/maps.mjs'
 
-export function shipyard(scene, stage, level) {
+export function shipyard(scene, stage, level, textPlane) {
   const rng = seeded(4781)
   const paint = (color, map, rough = 0.74) =>
     surface(color, 0.13, rough, { map, bumpMap: map, bumpScale: 0.12 })
@@ -31,6 +17,7 @@ export function shipyard(scene, stage, level) {
   const orange = surface(0xf4601b, 0.34, 0.62),
     yellow = surface(0xf3af30, 0.17, 0.65),
     white = light(0xfff5e3, 1.35)
+  const safety = light(0xff5622, 3.7)
   const stripes = new T.MeshBasicMaterial({
     map: canvasMap(512, 64, (c) => {
       c.fillStyle = '#272520'
@@ -56,7 +43,6 @@ export function shipyard(scene, stage, level) {
       L = Math.max(w, d),
       D = Math.min(w, d)
     if (!wide) b.rotation.y = pi / 2
-    shadow(scene, x, 0.023, z, w * 1.67 + 2, d * 1.67 + 2, 0.61)
     if (kind === 'warehouse') {
       box(b, concrete, 0, h / 2, 0, L, h, D)
       box(b, black, 0, h - 0.14, 0, L + 0.29, 0.21, D + 0.34)
@@ -77,7 +63,15 @@ export function shipyard(scene, stage, level) {
         for (const s of [-1, 1]) {
           box(side, yellow, s * 2.35, 1.67, 0.166, 0.13, 3.34, 0.19)
           box(side, metal, s * (L / 2 - 0.28), h / 2, 0.095, 0.16, h - 0.43, 0.15)
+          // Stencilled approach boxes and drainage covers sit flush with the pavement.
+          box(side, yellow, s * 2.48, 0.014, 1.72, 0.11, 0.012, 3.44)
+          for (let j = 0; j < 4; j++)
+            box(side, yellow, s * 2.75, 0.014, 0.65 + j * 0.72, 0.52, 0.012, 0.13).rotation.y = s * 0.58
+          box(side, black, s * 2.27, 3.64, 0.145, 0.16, 0.29, 0.14)
+          box(side, safety, s * 2.27, 3.64, 0.231, 0.1, 0.19, 0.069)
         }
+        box(side, black, 0, 0.014, 0.7, 4.73, 0.012, 0.3)
+        for (let j = -7; j <= 7; j++) box(side, metal, j * 0.309, 0.022, 0.7, 0.089, 0.006, 0.3)
         box(side, black, 0, 3.66, 0.21, 3, 0.14, 0.52)
         box(side, white, 0, 3.59, 0.46, 2.58, 0.08, 0.06)
         if (h >= 5.5) textPlane(side, 'NETEAM   /   PIER  09', 0, 4.19, 0.12, 5.7, 0.83, '#fff7e7', '#17343e')
@@ -141,6 +135,31 @@ export function shipyard(scene, stage, level) {
       }
     }
     if (n % 2 === 0) {
+      // A berthed freighter, beyond the rail. Staggered container stacks
+      // reveal the wheelhouse and frame the crane without blocking the yard.
+      const boat = group(side, -17, 0, -71)
+      box(boat, navy, 0, 0.56, 0, 63, 6.3, 13)
+      box(boat, red, 0, -2.7, 0, 62, 2.5, 12.6)
+      box(boat, metal, 0, 3.8, 0, 63.3, 0.32, 13.4)
+      for (let j = -2; j <= 2; j++) {
+        const stacks = 1 + ((j + n + 2) % 3)
+        for (let i = 0; i < stacks; i++) {
+          const unit = group(boat, j * 9.12 + 5, 5.45 + i * 3.04, 0)
+          const coat = [teal, orange, navy, red][(j + i + n + 2) % 4]
+          box(unit, coat, 0, 0, 0, 9, 2.91, 6)
+          for (const s of [-1, 1]) box(unit, black, s * 4.4, 0, 3.04, 0.13, 2.96, 0.12)
+          box(unit, i % 2 ? yellow : white, 0, 0, 3.03, 2.9, 0.21, 0.1)
+        }
+      }
+      const house = group(boat, -24, 4, 0)
+      box(house, concrete, 0, 4.3, 0, 8.7, 8.6, 9)
+      box(house, white, 0, 9, 0, 10, 0.78, 12)
+      box(house, glass, 0, 10, 0, 9.72, 1.59, 11.66)
+      for (let i = -4; i <= 4; i++) box(house, white, i * 1.1, 10, 5.88, 0.096, 1.59, 0.13)
+      box(house, concrete, 0, 11.18, 0, 10.2, 0.71, 12.2)
+      cyl(house, metal, 0, 14.5, 0, 0.09, 0.22, 6, 8)
+      box(house, white, 0, 16, 0, 4.1, 0.15, 0.5)
+      box(house, safety, 0, 17.5, 0, 0.22, 0.49, 0.22)
       const crane = group(side, 19, 0, -57)
       for (const s of [-1, 1])
         for (const t of [-1, 1]) {
@@ -153,10 +172,21 @@ export function shipyard(scene, stage, level) {
       box(crane, orange, 0, 26, 0, 3, 10, 3)
       box(crane, orange, -8, 28, 0, 44, 1.2, 2.64)
       box(crane, black, -8, 29.6, 0, 44, 0.19, 1.22)
+      for (const side of [-1, 1]) {
+        box(crane, safety, -29.8, 29.8, side, 0.3, 0.43, 0.3)
+        box(crane, black, 0, 33, side, 0.21, 8, 0.34)
+        for (const d of [-28, -15, 12])
+          box(crane, black, d / 2, 33.2, side, 0.08, Math.hypot(d, 7.6), 0.09).rotation.z = Math.atan2(d, 7.6)
+      }
       for (let j = -29; j < 14; j++)
         box(crane, orange, j, 28.86, 0, 0.12, 1.83, 0.15).rotation.z = j % 2 ? 0.57 : -0.57
       for (const j of [-20, -19]) box(crane, black, j, 21.4, 0, 0.068, 12.4, 0.072)
       box(crane, orange, -19.5, 15.3, 0, 4, 0.42, 0.55)
+      box(crane, teal, -19.5, 13.65, 0, 8.4, 2.86, 3.2)
+      for (const s of [-1, 1]) {
+        box(crane, black, -19.5 + s * 4, 13.65, 1.63, 0.18, 2.92, 0.27)
+        box(crane, stripes, -19.5, 13.65 + s * 1.38, 1.64, 8.24, 0.21, 0.23)
+      }
     }
   }
 }

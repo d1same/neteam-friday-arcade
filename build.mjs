@@ -1,7 +1,9 @@
 import { build } from 'esbuild'
-import { cpSync, copyFileSync, mkdirSync } from 'node:fs'
+import { cpSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 mkdirSync('dist', { recursive: true })
-cpSync('public', 'dist', { recursive: true })
+// Keep original artwork available to artists, ship only full-resolution WebP.
+cpSync('public', 'dist', { recursive: true, filter: src => !src.endsWith('.png') })
 for (const [src, dest] of Object.entries({
   '@fontsource-variable/inter/files/inter-latin-wght-normal': 'inter',
   '@fontsource/barlow-condensed/files/barlow-condensed-latin-800-italic': 'condensed',
@@ -10,7 +12,7 @@ for (const [src, dest] of Object.entries({
   copyFileSync('node_modules/' + src + '.woff2', 'dist/' + dest + '.woff2')
 await build({
   entryPoints: ['client/main.js'],
-  external:['/*.woff2','/*.png'],
+  external: ['/*.woff2', '/*.webp'],
   outdir: 'dist',
   minify: true,
   bundle: true,
@@ -18,3 +20,8 @@ await build({
   target: 'es2022',
   logLevel: 'info',
 })
+// Plain HTTP on LAN supports gzip. Compress once rather than per request.
+for (const name of ['main.js', 'main.css', 'index.html']) {
+  const path = 'dist/' + name
+  writeFileSync(path + '.gz', gzipSync(readFileSync(path), { level: 9 }))
+}

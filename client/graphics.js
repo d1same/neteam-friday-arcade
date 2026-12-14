@@ -1,6 +1,5 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { config } from './audio.js'
 import { finish } from './finish.js'
 export { T }
@@ -74,16 +73,59 @@ export function canvasMap(w, h, draw) {
   draw(c.getContext('2d'), w, h)
   const t = new T.CanvasTexture(c)
   t.colorSpace = T.SRGBColorSpace
-  t.anisotropy = 8
+  t.anisotropy = config.quality === 'High' ? 8 : 2
   t.wrapS = t.wrapT = T.RepeatWrapping
   return t
 }
+const signs = new Map(),
+  maps = new Map(),
+  decoded = new Map()
+function imageAsset(name) {
+  if (!decoded.has(name)) {
+    const img = new Image()
+    img.src = '/' + name + '.webp'
+    decoded.set(name, img)
+  }
+  return decoded.get(name)
+}
+// Decode just the selected map as teammates assemble. Spectators and
+// mid-round arrivals use the same path if there was no time to preload.
+export function warmMap(game, level) {
+  const names = [level.sky]
+  if (game === 'orbit') names.push('basalt')
+  else if (game === 'apex') names.push('tarmac', 'basalt')
+  else if (level.sky === 'harbor') names.push('alloy', 'cement', 'tarmac', 'freight')
+  else if (level.gap) names.push('alloy', 'cement')
+  else names.push('alloy', 'paving')
+  for (const key of decoded.keys()) if (!names.includes(key)) decoded.delete(key)
+  for (const name of names)
+    if (!decoded.has(name))
+      imageAsset(name)
+        .decode()
+        .catch(() => decoded.delete(name))
+}
 export function texture(name, x = 1, y = 1) {
-  const t = new T.TextureLoader().load('/' + name + '.png')
+  let record = maps.get(name)
+  if (!record) {
+    const pending = []
+    const img = imageAsset(name)
+    const source = new T.Texture()
+    const ready = () => {
+      source.image = img
+      for (const t of pending) t.needsUpdate = true
+      pending.length = 0
+    }
+    if (img.naturalWidth && img.complete) ready()
+    else img.addEventListener('load', ready, { once: true })
+    record = { source, pending }
+    maps.set(name, record)
+  }
+  const t = record.source.clone()
+  if (!record.source.image) record.pending.push(t)
   t.wrapS = t.wrapT = T.RepeatWrapping
   t.repeat.set(x, y)
   t.colorSpace = T.SRGBColorSpace
-  t.anisotropy = 4
+  t.anisotropy = config.quality === 'Performance' ? 1 : 4
   return t
 }
 let glowTex
@@ -112,24 +154,137 @@ export function glow(parent, color, x, y, z, size, alpha = 0.65) {
   parent.add(s)
   return s
 }
-// Combine static parts with the same finish into one draw call.
+// Write one indexed buffer per compatible finish. Parts may share source
+// geometry, so apply their transforms while copying rather than mutating them.
+function pack(parts, tint) {
+  let count = 0,
+    indices = 0
+  for (const { geometry: g } of parts) {
+    count += g.attributes.position.count
+    indices += g.index?.count ?? g.attributes.position.count
+  }
+  const first = parts[0].geometry.attributes
+  const out = new T.BufferGeometry()
+  for (const [key, attr] of Object.entries(first))
+    out.setAttribute(
+      key,
+      new T.BufferAttribute(
+        new attr.array.constructor(count * attr.itemSize),
+        attr.itemSize,
+        attr.normalized,
+      ),
+    )
+  if (tint) out.setAttribute('color', new T.BufferAttribute(new Float32Array(count * 3), 3))
+  const index = count > 65535 ? new Uint32Array(indices) : new Uint16Array(indices)
+  const v = new T.Vector3(),
+    normal = new T.Matrix3()
+  let base = 0,
+    offset = 0
+  for (const { geometry: g, matrix, color } of parts) {
+    const src = g.attributes,
+      dest = out.attributes,
+      n = src.position.count
+    normal.getNormalMatrix(matrix)
+    for (let j = 0; j < n; j++) {
+      v.fromBufferAttribute(src.position, j).applyMatrix4(matrix)
+      dest.position.setXYZ(base + j, v.x, v.y, v.z)
+      if (src.normal) {
+        v.fromBufferAttribute(src.normal, j).applyNormalMatrix(normal)
+        dest.normal.setXYZ(base + j, v.x, v.y, v.z)
+      }
+      if (tint) dest.color.setXYZ(base + j, color.r, color.g, color.b)
+    }
+    for (const key in src)
+      if (key !== 'position' && key !== 'normal')
+        dest[key].array.set(src[key].array, base * src[key].itemSize)
+    const reverse = matrix.determinant() < 0
+    for (let j = 0, m = g.index?.count ?? n; j < m; j++) {
+      const k = reverse ? j + (1 - (j % 3)) * 2 : j
+      index[offset++] = base + (g.index ? g.index.array[k] : k)
+    }
+    base += n
+  }
+  out.setIndex(new T.BufferAttribute(index, 1))
+  return out
+}
+
 export function batch(parent) {
   parent.updateWorldMatrix(true, true)
   const inv = parent.matrixWorld.clone().invert(),
-    mats = new Map()
+    groups = new Map()
   parent.traverse((o) => {
     if (!o.isMesh) return
-    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()
-    g.applyMatrix4(new T.Matrix4().multiplyMatrices(inv, o.matrixWorld))
-    if (!mats.has(o.material)) mats.set(o.material, [])
-    mats.get(o.material).push(g)
-    o.geometry.dispose()
+    const { material: m, geometry } = o
+    // A name opts a panel out of tint baking, e.g. animated brake lights.
+    const paint =
+      !m.name &&
+      !m.transparent &&
+      !m.vertexColors &&
+      !geometry.attributes.color &&
+      (m.isMeshBasicMaterial || m.isMeshStandardMaterial) &&
+      !m.map &&
+      !m.normalMap &&
+      !m.bumpMap &&
+      !m.roughnessMap &&
+      !m.metalnessMap &&
+      !m.alphaMap &&
+      !m.emissiveMap &&
+      !m.envMap &&
+      !m.aoMap &&
+      !m.polygonOffset &&
+      !m.wireframe &&
+      !m.isMeshPhysicalMaterial
+    const finish = paint
+      ? [
+          m.type,
+          m.roughness,
+          m.metalness,
+          m.emissive?.getHex(),
+          m.emissiveIntensity,
+          m.side,
+          m.flatShading,
+          m.fog,
+          m.depthWrite,
+          m.depthTest,
+          m.toneMapped,
+          m.blending,
+          m.envMapIntensity,
+        ].join('/')
+      : m.uuid
+    const key = [
+      finish,
+      o.castShadow,
+      o.receiveShadow,
+      o.renderOrder,
+      Object.keys(geometry.attributes).sort(),
+    ].join('|')
+    if (!groups.has(key)) groups.set(key, { parts: [], material: m, source: o, colors: false })
+    const entry = groups.get(key)
+    if (paint && !entry.material.color.equals(m.color)) entry.colors = true
+    entry.parts.push({
+      geometry,
+      color: m.color,
+      matrix: new T.Matrix4().multiplyMatrices(inv, o.matrixWorld),
+    })
   })
   parent.clear()
-  for (const [mat, geos] of mats) mesh(parent, mergeGeometries(geos), mat)
+  for (const { material, parts, source, colors } of groups.values()) {
+    const mat = colors ? material.clone() : material
+    if (colors) {
+      mat.vertexColors = true
+      mat.color.set(0xffffff)
+    }
+    const obj = mesh(parent, pack(parts, colors), mat)
+    obj.castShadow = source.castShadow
+    obj.receiveShadow = source.receiveShadow
+    obj.renderOrder = source.renderOrder
+    obj.matrixAutoUpdate = false
+  }
   return parent
 }
 export function textPlane(parent, txt, x, y, z, w, h, fg = '#ffffff', bg = '#10131c') {
+  const key = JSON.stringify([txt, fg, bg])
+  if (signs.has(key)) return mesh(parent, new T.PlaneGeometry(w, h), signs.get(key), x, y, z)
   const t = canvasMap(1024, 192, (c) => {
     c.fillStyle = bg
     c.fillRect(0, 0, 1024, 192)
@@ -139,19 +294,16 @@ export function textPlane(parent, txt, x, y, z, w, h, fg = '#ffffff', bg = '#101
     c.textBaseline = 'middle'
     c.fillText(txt, 512, 94, 972)
   })
-  return mesh(
-    parent,
-    new T.PlaneGeometry(w, h),
-    new T.MeshBasicMaterial({ map: t, side: T.DoubleSide }),
-    x,
-    y,
-    z,
-  )
+  const mat = new T.MeshBasicMaterial({ map: t, side: T.DoubleSide })
+  signs.set(key, mat)
+  return mesh(parent, new T.PlaneGeometry(w, h), mat, x, y, z)
 }
 export function world(canvas, key, level) {
   const renderer = new T.WebGLRenderer({
     canvas,
-    antialias: config.quality !== 'Performance',
+    // High already multisamples the HDR target. A second multisampled
+    // backbuffer would only smooth the edge of a fullscreen rectangle.
+    antialias: config.quality === 'Balanced',
     powerPreference: 'high-performance',
   })
   const post = config.quality === 'High' ? finish(renderer, key) : null
@@ -160,12 +312,18 @@ export function world(canvas, key, level) {
     race = key === 'apex'
   const camera = space
     ? new T.OrthographicCamera(-32, 32, 20, -20, 0.1, 200)
-    : new T.PerspectiveCamera(race ? 63 : 79, 1, 0.045, 1100)
+    : new T.PerspectiveCamera(race ? 63 : 79, 1, race ? 0.26 : 0.045, 1100)
   scene.add(camera)
-  const loader = new T.TextureLoader()
+  const backdrop = imageAsset(level.sky)
   const night = level.sky === 'midnight',
     alpine = level.sky === 'ridge'
-  const sky = loader.load('/' + level.sky + '.png')
+  const sky = new T.Texture()
+  const uploadSky = () => {
+    sky.image = backdrop
+    sky.needsUpdate = true
+  }
+  if (backdrop.complete && backdrop.naturalWidth) uploadSky()
+  else backdrop.addEventListener('load', uploadSky, { once: true })
   sky.colorSpace = T.SRGBColorSpace
   if (space) scene.background = sky
   if (!space) {
@@ -174,14 +332,25 @@ export function world(canvas, key, level) {
       new T.SphereGeometry(780, 64, 32),
       new T.MeshBasicMaterial({ map: sky, side: T.BackSide, fog: false, depthWrite: false }),
     )
-    dome.renderOrder = -1000
+    dome.renderOrder = 10000
     // Keep the backdrop independent of reflection filtering on integrated GPUs.
     scene.userData.dome = dome
     if (config.quality !== 'Performance') {
-      const env = loader.load('/' + level.sky + '.png')
-      env.colorSpace = T.SRGBColorSpace
-      env.mapping = T.EquirectangularReflectionMapping
-      scene.environment = env
+      // The roughness-filtered reflection probe needs much less detail
+      // than the backdrop. Reuse the same decoded image.
+      const probe = document.createElement('canvas')
+      probe.width = config.quality === 'High' ? 768 : 512
+      probe.height = probe.width / 2
+      const reflect = () => {
+        if (scene.environment || !sky.image) return
+        probe.getContext('2d').drawImage(sky.image, 0, 0, probe.width, probe.height)
+        const env = new T.CanvasTexture(probe)
+        env.colorSpace = T.SRGBColorSpace
+        env.mapping = T.EquirectangularReflectionMapping
+        scene.environment = env
+      }
+      if (sky.image) reflect()
+      else backdrop.addEventListener('load', reflect, { once: true })
     }
     scene.environmentIntensity = night ? 1.8 : race ? 1.16 : 0.78
     scene.environmentRotation.y = race ? 1.95 : 0.4
@@ -221,6 +390,7 @@ export function world(canvas, key, level) {
   pool.count = 0
   pool.frustumCulled = false
   scene.add(pool)
+  const skyRotation = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), race ? 1.65 : -0.4)
   const transform = new T.Object3D(),
     up = new T.Vector3(0, 1, 0),
     heading = new T.Vector3()
@@ -259,8 +429,10 @@ export function world(canvas, key, level) {
   }
   function resize() {
     const aspect = innerWidth / innerHeight
+    const maxPixels = config.quality === 'High' ? 3840000 : config.quality === 'Balanced' ? 2304000 : 1296000
     renderer.setPixelRatio(
       Math.min(
+        Math.sqrt(maxPixels / (innerWidth * innerHeight)),
         devicePixelRatio,
         config.quality === 'High' ? 1.7 : config.quality === 'Balanced' ? 1.1 : 0.78,
       ) * renderScale,
@@ -303,10 +475,7 @@ export function world(canvas, key, level) {
     }
     if (!space) {
       const dome = scene.userData.dome
-      dome.quaternion
-        .copy(camera.quaternion)
-        .invert()
-        .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), race ? 1.65 : -0.4))
+      dome.quaternion.copy(camera.quaternion).invert().multiply(skyRotation)
     }
     if (post && !disableBloom) post.draw(scene, camera)
     else renderer.render(scene, camera)
@@ -317,6 +486,9 @@ export function world(canvas, key, level) {
       o.material?.map?.dispose()
       o.material?.dispose()
     })
+    signs.clear()
+    maps.clear()
+    decoded.clear()
     scene.environment?.dispose()
     sky.dispose()
     sun.shadow.dispose()

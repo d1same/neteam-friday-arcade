@@ -1,6 +1,6 @@
-import { T, pi, group, box, mesh, surface, canvasMap, textPlane, texture } from './graphics.js'
+import { T, pi, group, box, mesh, surface, canvasMap, texture } from './graphics.js'
 
-export function buildSpan(stage, level, { ice, steel, black, cyan, amber, white }) {
+export function buildSpan(stage, level, { ice, steel, black, cyan, amber, white }, textPlane) {
   if (!level.blocks.some((b) => b[6] === 'bridge')) return
   const tread = texture('paving', 6, 3),
     deck = surface(0x7894b9, 0.43, 0.4, { map: tread, bumpMap: tread, bumpScale: 0.075 })

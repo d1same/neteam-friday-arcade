@@ -36,6 +36,23 @@ body.playing {
 .orbit .scene {
   cursor: crosshair;
 }
+.heading-arrow {
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  filter: drop-shadow(0 1px 2px #030519);
+}
+.heading-arrow:before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: -7px;
+  width: 14px;
+  height: 10px;
+  background: #fff;
+  clip-path: polygon(50% 0, 100% 100%, 50% 70%, 0 100%);
+}
 .vignette {
   background:
     radial-gradient(ellipse, transparent 42%, rgba(255, 25, 45, var(--hit)) 97%),
@@ -197,11 +214,61 @@ body.playing {
   color: #d0d2de;
 }
 .hp {
-  font-size: 19px;
-  letter-spacing: 5px;
+  margin: -2px 0 13px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   color: var(--accent);
-  margin: -8px 0 8px;
 }
+.hp span {
+  color: #e9eafb;
+  font-size: 10px;
+  letter-spacing: 1.45px;
+  text-transform: uppercase;
+  font-weight: 740;
+  margin-right: 4px;
+}
+.hp i {
+  height: 9px;
+  transform: skew(-15deg);
+  flex: 1;
+  background: currentColor;
+  box-shadow: 0 0 10px color-mix(in srgb, currentColor 35%, transparent);
+}
+.hp i.lost {
+  background: #ffffff22;
+  box-shadow: none;
+}
+.hp[data-hp='1'] {
+  color: #ff625f;
+}
+.apex .readout.turbo {
+  --accent: #67eeff;
+}
+#stage .readout,
+#stage .clock,
+#stage .standing,
+#stage .gamebuttons button,
+#stage .lock,
+#stage .feed div {
+  backdrop-filter: none;
+  background-color: #060916d6;
+}
+#stage .names {
+  contain: strict;
+}
+#stage .standing,
+#stage .readout {
+  contain: layout style;
+}
+#stage .clock {
+  font-variant-numeric: tabular-nums;
+}
+#stage .clock.ending {
+  border-color: #ff685a;
+  color: #ff9d82;
+}
+
 .meter {
   height: 5px;
   background: #ffffff30;
@@ -209,6 +276,7 @@ body.playing {
   border-radius: 2px;
 }
 .meter div {
+  transform-origin: left center;
   height: 100%;
   background: var(--accent);
   box-shadow: 0 0 10px var(--accent);
@@ -277,6 +345,8 @@ body.playing {
   font-weight: 600;
 }
 .names span {
+  top: 0;
+  left: 0;
   position: absolute;
   transform: translate(-50%, -100%);
   background: #070915c7;

@@ -1,6 +1,8 @@
 # Artwork and game environments
 
-Generated with the built-in imagegen tool. The first three illustrations appear on the game tiles and in the waiting rooms. City, Coast, Galaxy, Midnight, Harbor and Ridge provide the distant environments. Paving, Alloy, Tarmac, Basalt, Cement and Freight cover the 3D models. Gameplay renders in real time.
+The built-in imagegen tool generated the original illustrations, including the first three lobby covers. City, Coast, Galaxy, Midnight, Harbor and Ridge provide the distant environments. Paving, Alloy, Tarmac, Basalt, Cement and Freight cover the 3D models. The originals are preserved as PNG files. The build serves full-resolution WebP versions encoded at quality 89.
+
+The waiting room and match history use game renders from `test/photo.js`. Run `node test/covers.mjs` after building to capture the eleven maps into `reports/`. Review them before copying the selected `map-*.webp` files to `public/`.
 
 ## public/pulse.png
 

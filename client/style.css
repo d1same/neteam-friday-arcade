@@ -494,7 +494,7 @@ footer .server {
   display: none;
 }
 footer:after {
-  content: 'LAN Arcade  /  v1.3';
+  content: 'LAN Arcade  /  v1.4';
 }
 dialog,
 .panel {
@@ -574,8 +574,59 @@ input:not([type='radio'], [type='range']) {
   min-height: 530px;
 }
 .brief .art:after {
-  background: linear-gradient(0deg, #090b12 1%, #090b12de 27%, transparent 70%);
+  background: linear-gradient(
+    0deg,
+    #060913 1%,
+    #080a14f2 14%,
+    #090d17ab 24%,
+    transparent 49%,
+    transparent 78%,
+    #060913b5
+  );
 }
+.brief .art {
+  background-position: 50% 42%;
+}
+.brief .location {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  position: absolute;
+  top: 20px;
+  left: 22px;
+  right: 22px;
+  font-size: 12px;
+  font-weight: 720;
+  gap: 8px;
+}
+.location span {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  background: #060914de;
+  padding: 8px 12px;
+  min-height: 36px;
+  border-radius: 8px;
+  border: 1px solid #ffffff30;
+}
+.location svg {
+  color: var(--accent);
+}
+.brief .caption {
+  text-shadow: 0 2px 9px #020310bf;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brief .art {
+    animation: focus-map 0.52s ease-out both;
+  }
+}
+@keyframes focus-map {
+  from {
+    transform: scale(1.04);
+    opacity: 0.8;
+  }
+}
+
 .brief h2 {
   margin-bottom: 10px;
 }
@@ -1165,6 +1216,9 @@ summary span {
   .waiting .mode-picker {
     margin-top: 8px;
   }
+  .waiting .hint {
+    line-height: 1.35;
+  }
   .waiting .mode-picker button {
     height: 30px;
   }
@@ -1198,7 +1252,8 @@ summary span {
 }
 .mode-picker {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   gap: 5px;
   background: #0a0c14;
   border: 1px solid #303341;
@@ -1223,6 +1278,16 @@ summary span {
 .mode-picker button:hover:not(:disabled) {
   color: var(--accent);
 }
+.mode-picker.pulse button {
+  padding: 0 2px;
+  font-size: clamp(11px, 1vw, 13px);
+}
+@media (max-width: 970px) {
+  .mode-picker.pulse {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .courses.pulse {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
@@ -1232,7 +1297,7 @@ summary span {
   }
 }
 .portrait {
-  background-image: url(/crew.png);
+  background-image: url(/crew.webp);
   background-size: 300% 300%;
   background-origin: border-box;
   border: 2px solid color-mix(in srgb, var(--hue) 78%, #101320);

@@ -1,4 +1,6 @@
-import { T, group, cyl, box, ball, mesh, pi, ring, surface, light, batch, seeded } from './graphics.js'
+import { T, group, cyl, box, ball, mesh, pi, ring, surface, light, seeded } from './graphics.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { config } from './audio.js'
 
 // Skin, hair, workwear and trousers follow the portrait sheet (row major).
 const fabrics = [
@@ -13,20 +15,95 @@ const fabrics = [
   [0xffc2a3, 0x9d371a, 0xe02e4e, 0x2a2732],
 ]
 
-// Bake the clothing colors into vertices to keep detailed figures inexpensive.
-function finish(g) {
-  const cloth = surface(0xffffff, 0.055, 0.64, { vertexColors: true })
-  g.traverse((o) => {
-    if (!o.isMesh || o.material.isMeshBasicMaterial) return
-    const geom = o.geometry
-    const color = o.material.color
-    const v = geom.attributes.position
-    const attr = new T.Float32BufferAttribute(new Float32Array(v.count * 3), 3)
-    for (let j = 0; j < v.count; j++) attr.setXYZ(j, color.r, color.g, color.b)
-    geom.setAttribute('color', attr)
-    o.material = cloth
+function joint(parent, x = 0, y = 0, z = 0) {
+  const bone = new T.Bone()
+  parent.add(bone)
+  bone.position.set(x, y, z)
+  return bone
+}
+
+// Each part follows one joint. Bake its color, weights and rest pose once
+// so the moving figure costs two draws (cloth plus luminous team bands).
+function finish(root, joints, accent) {
+  const high = [],
+    low = [],
+    lights = [],
+    pieces = []
+  root.updateWorldMatrix(true, true)
+  const inverse = root.matrixWorld.clone().invert()
+  root.traverse((o) => {
+    if (o.isMesh) pieces.push(o)
   })
-  batch(g)
+  for (const o of pieces) {
+    let bone = o.parent
+    while (!bone.isBone) bone = bone.parent
+    const jointIndex = joints.indexOf(bone)
+    const transform = new T.Matrix4().multiplyMatrices(inverse, o.matrixWorld)
+    const source = o.geometry
+    const assemble = (geometry) => {
+      geometry.applyMatrix4(transform)
+      const count = geometry.attributes.position.count
+      const indices = new Uint8Array(count * 4),
+        weights = new Uint8Array(count * 4)
+      const colors = new Float32Array(count * 3)
+      const c = o.material.color
+      for (let i = 0; i < count; i++) {
+        indices[i * 4] = jointIndex
+        weights[i * 4] = 255
+        colors[i * 3] = c.r
+        colors[i * 3 + 1] = c.g
+        colors[i * 3 + 2] = c.b
+      }
+      geometry.deleteAttribute('uv')
+      geometry.setAttribute('skinIndex', new T.BufferAttribute(indices, 4))
+      geometry.setAttribute('skinWeight', new T.BufferAttribute(weights, 4, true))
+      geometry.setAttribute('color', new T.BufferAttribute(colors, 3))
+      if (!geometry.index) geometry.setIndex(Array.from({ length: count }, (_, i) => i))
+      return geometry
+    }
+    if (o.material === accent) {
+      lights.push(assemble(source))
+    } else {
+      const p = source.parameters
+      const sphere = source.type === 'SphereGeometry'
+      const size = Math.max(o.scale.x, o.scale.y, o.scale.z)
+      // Curly hair, fingertips and lenses don't need 288 triangles each.
+      const close = assemble(sphere && size < 0.105 ? new T.SphereGeometry(1, 9, 6) : source)
+      high.push(close)
+      // Distant models keep the same silhouette and moving joints. Details
+      // narrower than a few screen pixels only appear in the close mesh.
+      if (sphere) {
+        if (size >= 0.061) low.push(assemble(new T.SphereGeometry(1, 7, 5)))
+      } else if (source.type === 'CylinderGeometry') {
+        if (Math.max(p.radiusTop, p.radiusBottom) > 0.054)
+          low.push(assemble(new T.CylinderGeometry(p.radiusTop, p.radiusBottom, p.height, 7)))
+      } else if (p?.width && Math.max(p.width, p.height, p.depth) > 0.106) {
+        low.push(assemble(new T.BoxGeometry(p.width, p.height, p.depth)))
+      }
+    }
+    o.removeFromParent()
+  }
+  const skeleton = new T.Skeleton(joints)
+  const cloth = surface(0xffffff, 0.055, 0.64, { vertexColors: true })
+  function rig(parts, material) {
+    const geometry = mergeGeometries(parts)
+    const model = new T.SkinnedMesh(geometry, material)
+    root.add(model)
+    model.bind(skeleton, new T.Matrix4())
+    model.castShadow = model.receiveShadow = material === cloth
+    model.boundingSphere = new T.Sphere(new T.Vector3(0, 1, 0), 1.4)
+    return model
+  }
+  const detailed = rig(high, cloth),
+    distant = rig(low, cloth)
+  const markers = rig(lights, new T.MeshBasicMaterial({ vertexColors: true }))
+  markers.geometry.addEventListener('dispose', () => skeleton.dispose())
+  const threshold = config.quality === 'High' ? 22 : config.quality === 'Balanced' ? 16 : 11
+  return (distanceSq) => {
+    const limit = threshold + (distant.visible ? -1 : 1)
+    detailed.visible = distanceSq < limit * limit
+    distant.visible = !detailed.visible
+  }
 }
 function cord(g, mat, points, r = 0.006) {
   const spline = new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p)))
@@ -42,11 +119,11 @@ export function colleague(scene, color, id = 0) {
     hood = id === 0 || id === 4,
     suit = [3, 6, 8].includes(id)
   const root = group(scene),
-    body = group(root),
+    body = joint(root),
     legs = [],
     knees = [],
     arms = [],
-    head = group(root, 0, 1.662, 0)
+    head = joint(root, 0, 1.662, 0)
   const slim = [1, 3, 4, 6, 8].includes(id)
   const rand = seeded(937 + id),
     w = slim ? 0.219 : id === 2 ? 0.277 : 0.248
@@ -224,7 +301,7 @@ export function colleague(scene, color, id = 0) {
       ],
       0.009,
     )
-    const arm = group(root, s * (w + 0.036), 1.347, 0)
+    const arm = joint(root, s * (w + 0.036), 1.347, 0)
     arms.push(arm)
     ball(arm, shirt, 0, 0, 0, 0.092, 0.099, 0.099)
     cyl(arm, shirt, 0, -0.102, 0.042, 0.093, 0.077, 0.244, 16).rotation.x = -0.39
@@ -252,28 +329,23 @@ export function colleague(scene, color, id = 0) {
       cyl(sleeve, dark, 0, 0.43, -0.086, 0.05, 0.055, 0.014)
       cyl(sleeve, accent, 0, 0.44, -0.086, 0.039, 0.043, 0.012)
     }
-    finish(arm)
-    const leg = group(root, s * 0.113, 0.883, 0)
+    const leg = joint(root, s * 0.113, 0.883, 0)
     legs.push(leg)
     cyl(leg, pants, 0, -0.199, 0.015, 0.12, 0.088, 0.407, 16)
     ball(leg, pants, 0, -0.387, 0.024, 0.093, 0.115, 0.096)
-    const knee = new T.Group()
+    const knee = joint(leg)
     knees.push(knee)
     knee.position.set(0, -0.387, 0.024)
     cyl(knee, pants, 0, -0.187, -0.016, 0.092, 0.076, 0.37, 16).rotation.x = 0.068
     if (id === 2) box(leg, pants, s * 0.082, -0.233, 0, 0.063, 0.174, 0.157, 0.021)
     box(knee, dark, 0, -0.378, 0.027, 0.181, 0.16, 0.309, 0.052)
     box(knee, hood || id === 2 ? white : dark, 0, -0.466, 0.032, 0.19, 0.05, 0.328, 0.022)
-    finish(knee)
-    finish(leg)
-    leg.add(knee)
   }
   box(body, white, 0.016, 1.074, 0.192, 0.117, 0.136, 0.017, 0.008)
   box(body, trim, 0.016, 1.115, 0.203, 0.113, 0.038, 0.006)
   box(body, dark, 0.016, 1.064, 0.204, 0.067, 0.013, 0.008)
   box(body, accent, 0, 1.27, -0.169, 0.29, 0.044, 0.021, 0.009)
-  finish(body)
-  finish(head)
+  const detail = finish(root, [body, head, ...arms, ...legs, ...knees], accent)
   const shield = ball(
     root,
     new T.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.115 }),
@@ -286,7 +358,8 @@ export function colleague(scene, color, id = 0) {
   )
   // Independent shoulders, knees and neck keep the pose readable on the move.
   let phase = id * 1.7
-  function pose(q, delta, now) {
+  function pose(q, delta, now, distanceSq = 0) {
+    detail(distanceSq)
     const speed = Math.hypot(q.vx, q.vz)
     const stride = Math.min(1, speed * 0.114),
       air = Math.min(1, Math.abs(q.vy) * 0.26)

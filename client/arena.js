@@ -5,17 +5,16 @@ import {
   group,
   mesh,
   box,
-  ball,
   cyl,
   ring,
   light,
   surface,
   glow,
   batch,
-  textPlane,
   texture,
 } from './graphics.js'
 import { velocity } from './velocity.js'
+import { arenaSigns, accentPools, contactShadows } from './arenaDetail.js'
 import { airgap, grapples } from './airgap.js'
 import { gauntlet } from './gauntlet.js'
 import { radius, sites } from '../shared/maps.mjs'
@@ -24,23 +23,105 @@ import { stadium } from './stadium.js'
 import { buildSpan } from './bridge.js'
 
 import { colleague } from './crew.js'
+
+// Update a bounded set of reusable tracer meshes. Each shell shares one
+// geometry and material, even when every player fires on the same frame.
+function beams(scene) {
+  const pool = [],
+    limit = 32
+  const origin = new T.Vector3(),
+    end = new T.Vector3(),
+    direction = new T.Vector3(),
+    up = new T.Vector3(0, 1, 0)
+  const transform = new T.Object3D()
+  const shells = [
+    [0.035, 1],
+    [0.12, 0.45],
+    [0.28, 0.12],
+  ]
+  const layers = [false, true].map((local) =>
+    shells.map(([width, opacity], i) => {
+      const mat = new T.MeshBasicMaterial({
+        color: i === 0 ? 0xffffff : local ? 0x22ffff : 0xff376e,
+        blending: T.AdditiveBlending,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+      })
+      const layer = new T.InstancedMesh(
+        new T.CylinderGeometry(width * 0.54, width * (local ? 0.063 : 0.54), 1, 8, 1, true),
+        mat,
+        limit,
+      )
+      layer.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      layer.frustumCulled = false
+      layer.visible = false
+      scene.add(layer)
+      return layer
+    }),
+  )
+  let slot = 0
+  return {
+    add(local, from, to) {
+      const ray = (pool[slot] ??= { position: new T.Vector3(), rotation: new T.Quaternion() })
+      slot = (slot + 1) % limit
+      if (local) origin.copy(from)
+      else origin.fromArray(from)
+      end.fromArray(to)
+      direction.subVectors(end, origin)
+      ray.length = direction.length()
+      ray.position.lerpVectors(origin, end, 0.5)
+      ray.rotation.setFromUnitVectors(up, direction.normalize())
+      ray.life = 0.165
+      ray.local = local
+    },
+    draw(delta) {
+      for (const bank of layers) for (const m of bank) m.count = 0
+      for (const ray of pool) {
+        if (ray.life <= 0 || (ray.life -= delta) <= 0) continue
+        const scale = ray.life * 6
+        transform.position.copy(ray.position)
+        transform.quaternion.copy(ray.rotation)
+        transform.scale.set(scale, ray.length, scale)
+        transform.updateMatrix()
+        for (const m of layers[+ray.local]) m.setMatrixAt(m.count++, transform.matrix)
+      }
+      for (const bank of layers)
+        for (const m of bank) {
+          m.visible = m.count > 0
+          if (m.visible) m.instanceMatrix.needsUpdate = true
+        }
+    },
+  }
+}
+
 export function arena({ scene, camera, burst }, me, level) {
   const { pads } = level,
     blocks = level.blocks.filter((b) => !b[6])
+  const textPlane = arenaSigns()
+  const polar = level.sky === 'ridge',
+    night = level.sky === 'midnight'
   const stage = group(scene),
-    steel = surface(0x34414e, 0.72, 0.32),
-    ice = surface(0xd7e5ea, 0.37, 0.38)
+    steel = surface(night ? 0x303553 : polar ? 0x325671 : 0x34414e, 0.72, 0.32),
+    ice = surface(polar ? 0xf1faff : 0xd7e5ea, polar ? 0.04 : 0.37, polar ? 0.79 : 0.38)
   const black = surface(0x101b28, 0.65, 0.32),
-    cyan = light(0x20ddff, 3.4),
-    amber = light(0xff741c, 2.8),
+    cyan = light(polar ? 0x44aaff : 0x20ddff, 3.4),
+    amber = light(polar ? 0xff5011 : 0xff741c, 2.8),
     white = light(0xdffaff, 4.2)
   const halos = []
   let animateStadium = () => {}
-  if (level.gap) airgap(scene, stage, level, halos)
-  else if (level.sky === 'harbor') shipyard(scene, stage, level)
+  contactShadows(scene, level)
+  accentPools(scene, level)
+  if (level.gap) airgap(scene, stage, level, halos, textPlane)
+  else if (level.sky === 'harbor') shipyard(scene, stage, level, textPlane)
   else {
     const tiles = texture('paving', 16, 16)
-    const floor = surface(0xb7d2e4, 0.38, 0.4, { map: tiles, bumpMap: tiles, bumpScale: 0.08 })
+    const floor = surface(polar ? 0xc5ebff : night ? 0x7680ac : 0xb7d2e4, 0.38, night ? 0.21 : 0.4, {
+      map: tiles,
+      bumpMap: tiles,
+      bumpScale: 0.08,
+      emissive: polar ? 0x11283c : 0,
+    })
     box(stage, floor, 0, -0.23, 0, radius * 2, 0.46, radius * 2)
     for (const s of [-1, 1])
       for (const i of [5, 18, 26]) {
@@ -52,7 +133,11 @@ export function arena({ scene, camera, burst }, me, level) {
         }
       }
     const panelMap = texture('alloy'),
-      wall = surface(0x98adc1, 0.37, 0.44, { map: panelMap, bumpMap: panelMap, bumpScale: 0.19 })
+      wall = surface(polar ? 0xc3e7f9 : night ? 0x59628c : 0x98adc1, 0.37, 0.44, {
+        map: panelMap,
+        bumpMap: panelMap,
+        bumpScale: 0.19,
+      })
     for (const [x, z, w, d, h] of blocks) {
       const a = group(stage, x, 0, z)
       if (h > 6) {
@@ -123,7 +208,7 @@ export function arena({ scene, camera, burst }, me, level) {
         for (let j = -1; j < 2; j++) box(side, amber, i * 26 + j * 0.8, 3, -27.46, 0.44, 4, 0.08)
       }
       box(side, black, 0, 6, -30.1, 13, 2.4, 0.5)
-      textPlane(side, n % 2 ? 'NETEAM  //  09' : 'PULSE  ARENA', 0, 6, -29.83, 12.8, 2.3, '#69ffff')
+      textPlane(side, n % 2 ? 'NETEAM  //  09' : level.name.toUpperCase(), 0, 6, -29.83, 12.8, 2.3, '#69ffff')
       box(side, steel, 0, 7.28, -30, 32, 0.4, 0.6)
       box(side, white, 0, 7.2, -29.65, 30, 0.1, 0.08)
     }
@@ -140,14 +225,14 @@ export function arena({ scene, camera, burst }, me, level) {
       for (const s of [-1, 1])
         for (const j of [-1, 0, 1])
           box(p, cyan, s * 0.52, 0.19, j * 0.81, 1.29, 0.06, 0.33).rotation.y = s * 0.51
-      halos.push(ring(scene, cyan, x, 0.5, z, 1.98, 0.026))
+      halos.push({ x, z, color: cyan.color })
       glow(scene, 0x0bdeff, x, 0.28, z, 5, 0.48)
     }
     ring(stage, steel, 0, 20, 0, (34 * radius) / 28, 0.75)
     ring(stage, cyan, 0, 19.4, 0, (33.7 * radius) / 28, 0.18)
     const palette = { steel, ice, black, cyan, amber, white }
-    buildSpan(stage, level, palette)
-    animateStadium = stadium(scene, stage, palette, blocks, pads, radius * 2)
+    buildSpan(stage, level, palette, textPlane)
+    animateStadium = stadium(scene, stage, palette, blocks, pads, radius * 2, level.sky)
   }
   if (level.mode === 'relay') {
     for (const [i, { x, z, name }] of (level.sites || sites).entries()) {
@@ -172,11 +257,22 @@ export function arena({ scene, camera, burst }, me, level) {
     }
   }
   batch(stage)
+  const beacons = halos.length
+    ? new T.InstancedMesh(new T.TorusGeometry(1.97, 0.026, 5, 40), light(0xffffff), halos.length)
+    : null
+  const marker = new T.Object3D()
+  if (beacons) {
+    marker.rotation.x = pi / 2
+    beacons.frustumCulled = false
+    beacons.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    halos.forEach(({ color }, i) => beacons.setColorAt(i, color))
+    scene.add(beacons)
+  }
   const glove = gauntlet(camera)
   const updateHooks = grapples(scene, glove)
   const rush = velocity(camera, 0x80faff)
   const models = new Map(),
-    rays = []
+    rays = beams(scene)
   let kick = 0
   return (state, p, now, delta, events) => {
     retireModels(models, state.players)
@@ -190,9 +286,12 @@ export function arena({ scene, camera, burst }, me, level) {
     kick = Math.max(0, kick - delta * 8)
     for (const [n, h] of halos.entries()) {
       const phase = (1 + Math.sin(now * 3 + n * 0.26)) * 0.5
-      h.position.y = 0.25 + 0.49 * phase
-      h.scale.setScalar(0.94 + phase * 0.096)
+      marker.position.set(h.x, 0.25 + 0.49 * phase, h.z)
+      marker.scale.setScalar(0.94 + phase * 0.096)
+      marker.updateMatrix()
+      beacons.setMatrixAt(n, marker.matrix)
     }
+    if (beacons) beacons.instanceMatrix.needsUpdate = true
     for (const q of state.players) {
       if (q.id === me) continue
       if (!models.has(q.id)) models.set(q.id, colleague(scene, q.color, q.avatar))
@@ -201,48 +300,17 @@ export function arena({ scene, camera, burst }, me, level) {
       root.position.set(q.x, q.y, q.z)
       root.rotation.y = q.yaw
       shield.visible = q.shield > 0
-      if (root.visible) pose(q, delta, now)
+      if (root.visible) pose(q, delta, now, root.position.distanceToSquared(camera.position))
     }
     for (const e of events) {
       if (e.type === 'ray') {
         const mine = e.id === eye.id
         if (mine && !state.kick) kick = 0.64
-        const a = mine ? glove.origin() : new T.Vector3(...e.from)
-        const b = new T.Vector3(...e.to),
-          ray = group(scene)
-        ray.position.copy(a)
-        ray.lookAt(b)
-        const d = a.distanceTo(b)
-        for (const [w, c, opacity] of [
-          [0.035, 0xffffff, 1],
-          [0.12, mine ? 0x22ffff : 0xff376e, 0.45],
-          [0.28, mine ? 0x22ffff : 0xff3777, 0.12],
-        ]) {
-          const m = new T.MeshBasicMaterial({
-            color: c,
-            blending: T.AdditiveBlending,
-            transparent: true,
-            opacity,
-            depthWrite: false,
-          })
-          cyl(ray, m, 0, 0, d / 2, w * 0.54, mine ? w * 0.063 : w * 0.54, d, 8).rotation.x = pi / 2
-        }
+        rays.add(mine, mine ? glove.origin() : e.from, e.to)
         burst(...e.to, mine ? 0x44ffff : 0xff4070, 10, 5)
-        rays.push({ ray, life: 0.165 })
       }
       if (e.type === 'tag') burst(e.x, e.y + 1, e.z, 0x55ffff, 42)
     }
-    for (const r of [...rays]) {
-      r.life -= delta
-      r.ray.scale.x = r.ray.scale.y = Math.max(0.02, r.life * 6)
-      if (r.life < 0) {
-        r.ray.removeFromParent()
-        r.ray.children.forEach((o) => {
-          o.geometry.dispose()
-          o.material.dispose()
-        })
-        rays.splice(rays.indexOf(r), 1)
-      }
-    }
+    rays.draw(delta)
   }
 }

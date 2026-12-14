@@ -1,4 +1,5 @@
 import { prepareTeams, teamSpawn, resetRound, teamStep, relayGoal } from './teams.mjs'
+import { flagGoal } from './flags.mjs'
 import { replayView } from '../shared/view.mjs'
 import { trace } from '../shared/trace.mjs'
 import {
@@ -128,11 +129,12 @@ export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo'
     spawn(p, game, n)
     m.players.push(p)
   }
-  if (game === 'pulse') {
+  if (game === 'pulse' || (game === 'orbit' && mode === 'ctf')) {
     prepareTeams(m, mode)
     for (const p of m.players) teamSpawn(m, p)
   }
-  if (game === 'orbit') for (let n = 0; n < m.field.coreCount; n++) m.cores.push(core(m.cores, m.field))
+  if (game === 'orbit' && mode !== 'ctf')
+    for (let n = 0; n < m.field.coreCount; n++) m.cores.push(core(m.cores, m.field))
   return m
 }
 
@@ -152,7 +154,15 @@ export function joinLive(m, user) {
       (a, b) =>
         live.filter((q) => q.team === a && !q.bot).length - live.filter((q) => q.team === b && !q.bot).length,
     )[0]
-  const priority = (p) => (p.left ? 1 : 0) + (p.team === side ? 2 : 0) + (p.dead || p.finish ? -4 : 0)
+  const priority = (p) => {
+    if (mode === 'ctf') {
+      // Fill vacated seats before replacing bots. Prefer the side with fewer
+      // humans even when that side's bots are waiting to respawn.
+      const delivering = m.team.flags.some((f) => f.carrier === p.id)
+      return (p.left ? 8 : 0) + (p.team === side ? 4 : 0) - (delivering ? 2 : 0) + (p.dead ? 1 : 0)
+    }
+    return (p.left ? 1 : 0) + (p.team === side ? 2 : 0) + (p.dead || p.finish ? -4 : 0)
+  }
   const old = replaceable.sort((a, b) => priority(b) - priority(a) || (a.s || 0) - (b.s || 0))[0]
   if (!old && players.length === 9) return null
   const n = old ? players.indexOf(old) : players.length
@@ -194,7 +204,7 @@ export function joinLive(m, user) {
       }
     }
   }
-  if (game === 'orbit') {
+  if (game === 'orbit' && mode !== 'ctf') {
     // Keep the original field and select the clearest spot around its edge.
     let best = -Infinity
     const f = m.field
@@ -348,24 +358,27 @@ function botInput(m, p, k) {
     a = direction(p, q),
     d = distance(p, q)
   if (m.game === 'orbit') {
-    const goal = [...m.cores].sort((a, b) => distance(p, a) - distance(p, b))[0]
-    const angle = direction(p, goal) + Math.sin(t * 1.8) * 0.95
-    const pace = 0.45 + skill * 0.29
+    const ctf = m.mode === 'ctf'
+    const goal = ctf ? flagGoal(m, p) : [...m.cores].sort((a, b) => distance(p, a) - distance(p, b))[0]
+    const angle = direction(p, goal) + (ctf ? 0 : Math.sin(t * 1.8) * 0.95)
+    const pace = ctf ? (goal === p ? 0 : 0.58 + skill * 0.29) : 0.45 + skill * 0.29
     i.x = pace * Math.sin(angle)
     i.z = pace * Math.cos(angle)
     i.yaw =
       direction(p, { x: q.x + q.vx * d * 0.019 * skill, z: q.z + q.vz * d * 0.019 * skill }) +
       Math.sin(t * 4.7) * (0.31 - skill * 0.16)
     i.fire = q !== p && d < 15 + skill * 11 && Math.sin(t * 1.2) > -0.57
-    i.dash = Math.sin(t) > 0.989
+    i.dash = !ctf && Math.sin(t) > 0.989
   } else {
     const { pads } = arenas[m.mapId]
     const goal =
-      m.mapId === 'gap'
-        ? gapGoal(m, p, k)
-        : m.mode === 'relay' || m.mapId === 'port'
-          ? relayGoal(m, p, k)
-          : null
+      m.mode === 'ctf'
+        ? flagGoal(m, p)
+        : m.mapId === 'gap'
+          ? gapGoal(m, p, k)
+          : m.mode === 'relay' || m.mapId === 'port'
+            ? relayGoal(m, p, k)
+            : null
     const pad = goal
       ? [goal.x, goal.z]
       : !pads.length
@@ -483,16 +496,17 @@ export function step(m, inputs) {
         m.field.rocks.some(([x, z, r]) => distance(b, { x, z }) < r)
       )
         return false
+      const shooter = m.players.find((p) => p.id === b.id)
+      if (!shooter || shooter.left) return false
       const q = active.find(
-        (p) => p.id !== b.id && !p.dead && distance(p, b) < 1.1 + ((b.power || 1) - 1) * 0.13,
+        (p) =>
+          p.id !== b.id &&
+          !p.dead &&
+          (!m.team || p.team !== shooter.team) &&
+          distance(p, b) < 1.1 + ((b.power || 1) - 1) * 0.13,
       )
       if (!q) return true
-      damage(
-        m,
-        m.players.find((p) => p.id === b.id),
-        q,
-        b.power,
-      )
+      damage(m, shooter, q, b.power)
       return false
     })
   } else {

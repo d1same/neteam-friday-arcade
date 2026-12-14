@@ -10,12 +10,58 @@ import {
   glow,
   pi,
   cyl,
-  textPlane,
+  canvasMap,
+  seeded,
+  mesh,
   ball,
 } from './graphics.js'
 
+// A single strip of varied offices tiles down the wall. Glass reflections
+// stay in the material, while interior luminance is independent of the sun.
+function floorplate() {
+  const random = seeded(312)
+  const map = canvasMap(1024, 512, (c) => {
+    for (let i = 0; i < 8; i++)
+      for (let j = 0; j < 4; j++) {
+        c.save()
+        c.translate(i * 128, j * 128)
+        const hue = random()
+        const sky = c.createLinearGradient(0, 0, 0, 128)
+        sky.addColorStop(0, hue > 0.82 ? '#ffc690' : hue > 0.45 ? '#7cbed6' : '#376986')
+        sky.addColorStop(0.8, '#0b223f')
+        c.fillStyle = sky
+        c.fillRect(0, 0, 128, 128)
+        c.fillStyle = hue > 0.82 ? '#fff6d6' : '#bcf7ff'
+        c.fillRect(12, 12, 104, 4)
+        c.fillRect(35, 26, 58, 2)
+        c.fillStyle = '#08172d'
+        c.fillRect(0, 95, 128, 33)
+        c.fillRect(0, 81, 128, 4)
+        for (let n = 0; n < 3; n++) {
+          const x = 11 + 38 * n
+          c.fillRect(x, 59, 30, 19)
+          c.fillRect(x + 12, 77, 5, 20)
+          c.fillStyle = random() > 0.43 ? '#62d5ff' : '#163450'
+          c.fillRect(x + 3, 62, 24, 12)
+          c.fillStyle = '#08172d'
+        }
+        if (hue < 0.5) {
+          c.fillStyle = '#193049bc'
+          for (let k = 0; k < 5 + 10 * hue; k++) c.fillRect(0, k * 7, 128, 5)
+        }
+        c.fillStyle = '#0e223c'
+        c.fillRect(0, 0, 128, 6)
+        c.fillRect(0, 0, 6, 128)
+        c.restore()
+      }
+  })
+  map.repeat.set(5.5, 4.5)
+  return surface(0xb5dfff, 0.46, 0.18, { map, emissiveMap: map, emissive: 0xa3a7ae })
+}
+
 // The two roof groups face each other. Nothing spans the gulf, even at street level.
-export function airgap(scene, stage, level, halos) {
+export function airgap(scene, stage, level, halos, textPlane) {
+  const facade = floorplate()
   const concrete = texture('cement', 12, 4)
   const plates = texture('alloy', 4, 2)
   const roof = surface(0x8c99a8, 0.28, 0.64, { map: concrete, bumpMap: concrete, bumpScale: 0.12 })
@@ -34,6 +80,30 @@ export function airgap(scene, stage, level, halos) {
     const fg = s < 0 ? '#58ebff' : '#ff993f'
     box(side, roof, 0, -0.32, -29, 88, 0.64, 30)
     box(side, glass, 0, -38, -29, 88, 75, 29.8)
+    mesh(side, new T.PlaneGeometry(88, 72), facade, 0, -37, -14.07)
+    // Outer towers provide parallax when crossing the gap. Their silhouettes
+    // stay beyond both roof edges and clear of every grapple target.
+    for (const [x, z, h] of [
+      [-60, -39, 18],
+      [74, -42, 31],
+      [57, -29, 9],
+    ]) {
+      const tower = group(side, x, h, z)
+      tower.rotation.y = (x < 0 ? 1 : -1) * 1.23
+      box(tower, glass, 0, -36, 0, 15, 72, 14)
+      mesh(tower, new T.PlaneGeometry(15, 72), facade, 0, -36, 7.04)
+      for (let k = 0; k < 9; k++) {
+        box(tower, ink, 0, -k * 8, 0, 15.6, 0.69, 14.56)
+        if (!(k % 3)) box(tower, neon, 0, -k * 8 - 0.33, 0, 15.64, 0.085, 14.66)
+      }
+      for (const edge of [-1, 1]) {
+        box(tower, panel, edge * 7.4, -35, 7, 0.75, 74, 0.75)
+        box(tower, frame, edge * 6, -35, 7.14, 0.18, 74, 0.28)
+      }
+      box(tower, frame, 0, 1, 0, 9, 2, 6)
+      cyl(tower, frame, 0, 6, 0, 0.083, 0.39, 8, 8)
+      cyl(tower, neon, 0, 10, 0, 0.16, 0.16, 0.46, 8)
+    }
     for (let i = 0; i < 18; i++) {
       box(side, ink, 0, -1 - i * 4, -14, 88, 0.52, 0.48)
       if (i % 3 === 0) box(side, neon, 0, -1.4 - i * 4, -13.96, 88, 0.075, 0.17)
@@ -80,7 +150,7 @@ export function airgap(scene, stage, level, halos) {
         for (let k = 0; k < rows; k++) {
           const height = (h - 1.6) / rows
           const y = 0.83 + (k + 0.5) * height
-          box(g, glass, cx, y, front, w / bays - 0.105, height - 0.15, 0.07)
+          if (kind !== 'office') box(g, glass, cx, y, front, w / bays - 0.105, height - 0.15, 0.07)
           box(
             g,
             (j + 2 * k) % 4 === 0 ? warm : frame,
@@ -95,6 +165,12 @@ export function airgap(scene, stage, level, halos) {
         if (j % 5 === 0) box(g, paint, cx, h * 0.5, front + 0.05, 0.157, h - 1.1, 0.22)
       }
       if (kind === 'office') {
+        // Inset windows share the same illuminated skyline atlas. Crop the UVs
+        // to the three occupied floors and keep posts and sight marks in front.
+        const sheet = new T.PlaneGeometry(w, h - 1.58)
+        const uv = sheet.getAttribute('uv')
+        for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) / 6)
+        mesh(g, sheet, facade, 0, h / 2 + 0.06, front + 0.032)
         const brand = s < 0 ? 'N   /   CLOUD  OPERATIONS' : 'N   /   NETWORK  SERVICES'
         box(g, ink, 0, 6.2, front + 0.15, 21, 3.2, 0.33)
         textPlane(g, brand, 0, 6.2, front + 0.34, 20, 2.93, fg)
@@ -152,7 +228,7 @@ export function airgap(scene, stage, level, halos) {
       const number = '0' + (x / 28 + 2)
       textPlane(pad, 'LAUNCH   //   ' + number, 0, 0.044, -12.43, 4.51, 0.84, fg).rotation.set(-pi / 2, 0, pi)
       textPlane(pad, number, 0, -2.6, 4.45, 3.4, 1.49, fg)
-      halos.push(ring(scene, neon, x, 0.4, z * -s, 1.97, 0.026))
+      halos.push({ x, z: z * -s, color: neon.color })
       glow(scene, hue, x, 0.26, z * -s, 5, 0.4)
     }
   }

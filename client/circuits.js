@@ -1,4 +1,5 @@
-import { T, box, cyl, mesh, light, canvasMap, texture, surface, seeded, pi, textPlane } from './graphics.js'
+import { T, cyl, mesh, light, canvasMap, texture, surface, seeded, pi, textPlane } from './graphics.js'
+import { box } from './trackside.js'
 
 // A lane is positive to the driver's right. The local +X of a forward-facing
 // road segment points left when viewed from the chase camera.
@@ -66,7 +67,7 @@ export function scenery(stage, track, band, at, black, silver) {
   const white = light(0xdaefff, 3.4),
     pink = light(0xf637bb, 2.6),
     blue = light(0x17ceff, 2.37)
-  const grass = surface(track.sky === 'ridge' ? 0xe8f2ff : 0x797445, 0.03, 0.81)
+  const grass = surface(track.sky === 'ridge' ? 0xe8f2ff : 0x8a714e, 0.03, 0.81)
   for (const i of [-1, 1]) {
     band(i * 9.27, i * 16, -0.076, -0.28, night ? black : grass)
     band(i * 9.05, i * 9.05, 0.83, 0.925, night ? (i === 1 ? pink : blue) : silver)
@@ -109,10 +110,18 @@ export function scenery(stage, track, band, at, black, silver) {
     }
   }
   if (track.sky !== 'ridge') return
+  // Small banks break the hard strip at the roadside and anchor the trees.
+  const bank = new T.IcosahedronGeometry(1)
+  const drift = surface(0xdeeefe, 0.03, 0.81, { flatShading: true })
+  for (let i = 0; i < 260; i++) {
+    const mound = at((track.length * i) / 260, (i % 2 ? -1 : 1) * (12.3 + rng() * 2))
+    const m = mesh(mound, bank, drift, 0, -0.43, 0)
+    m.scale.set(2.5, 0.76 + rng() * 1.12, 5 + rng() * 4)
+  }
   // Crossed layers of procedurally painted spruce boughs. The cutouts
   // use depth testing so the snow can overlap freely as the camera turns.
   const bark = surface(0x352930)
-  const sprites = Array.from({ length: 4 }, (_, variant) => {
+  const sprites = Array.from({ length: 3 }, (_, variant) => {
     const map = canvasMap(384, 768, (c) => {
       const stroke = (x1, y1, x2, y2, color, w) => {
         c.strokeStyle = color
@@ -134,8 +143,8 @@ export function scenery(stage, track, band, at, black, silver) {
         const dense = rng() > 0.41 ? 1 : 0
         const lift = side > 0 ? 1 : 0.7
         stroke(192, start, 192 + reach * side, start + fall, '#182934', 5)
-        for (let k = 0; k < 45; k++) {
-          const u = k / 45,
+        for (let k = 0; k < 30; k++) {
+          const u = k / 30,
             x = 192 + u * side * reach,
             y = start + fall * (1.2 * u - 0.24 * u * u)
           const l = (0.43 + rng() * 0.82) * (1.32 - u * 0.75) * (9 + size * 0.16)
@@ -159,7 +168,14 @@ export function scenery(stage, track, band, at, black, silver) {
       h = 4 + rng() * 7
     cyl(tree, bark, 0, 1, 0, 0.083, 0.164, 3.1, 6)
     for (let j = 0; j < 3; j++) {
-      const layer = mesh(tree, new T.PlaneGeometry(h * 0.55, h), sprites[(i + j) % 4], 0, h * 0.49, 0)
+      const layer = mesh(
+        tree,
+        new T.PlaneGeometry(h * 0.55, h),
+        sprites[(i + j) % sprites.length],
+        0,
+        h * 0.49,
+        0,
+      )
       layer.rotation.y = i * 1.748 + (j * pi) / 3
     }
   }

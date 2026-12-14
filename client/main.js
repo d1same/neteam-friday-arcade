@@ -27,10 +27,11 @@ import {
   Timer,
   Eye,
 } from 'lucide'
-import { maps, modes, teamNames } from '../shared/maps.mjs'
+import { maps, gameModes, teamNames } from '../shared/maps.mjs'
 import { mapPicker, courseFilter } from './levels.js'
 import { colors, games, lapTime } from '../shared/world.mjs'
 import { config, save, unlock, tone } from './audio.js'
+import { warmMap } from './graphics.js'
 import { play } from './play.js'
 const $ = (s) => document.querySelector(s)
 const main = $('main'),
@@ -95,7 +96,7 @@ const profile = (p) =>
 const action = (label, i, op, cls = 'btn') =>
   `<button class="${cls}" data-act="${op}" title="${label}" aria-label="${label}">${icon(i)}${cls.includes('square') ? '' : label}</button>`
 const label = (k) => `<span class="genre">${icon(symbols[k], 17)}${games[k].genre}</span>`
-const theme = (k) => `--accent:${games[k].color};--art:url(/${k}.png${k === 'pulse' ? '?v=2' : ''})`
+const theme = (k) => `--accent:${games[k].color};--art:url(/${k}.webp)`
 const invite = () => action('Invite players', UserPlus, 'invite', 'btn invite')
 const title = (t) => `<h1>${t}<span class="slashes"><i></i><i></i><i></i></span></h1>`
 const controls = (k, mode) =>
@@ -121,14 +122,14 @@ function lobby() {
       const r = rooms.find((r) => r.game === k),
         n = r?.members.length || 0
       const detail =
-        k === 'pulse' ? '5 arenas · 3 modes' : k === 'apex' ? '3 circuits · 3 laps' : '3 sectors · 60 points'
+        k === 'pulse' ? '5 arenas · 4 modes' : k === 'apex' ? '3 circuits · 3 laps' : '3 sectors · 2 modes'
       const busy = n === 9
       const live = r?.playing
       return `<article style="${theme(k)}" class="poster ${live ? 'is-live' : ''}">
       <div class="art"></div>
       <div class="poster-top"><span class="capacity">${live ? `<b class="on-air">Live</b>${icon(Eye, 16)} ${r.audience} watching` : icon(Users, 16) + (n ? `${n} / 9` : '1–9 players')}</span>
       <button class="square" aria-label="How to play ${g.name}" data-act="info" data-game="${k}">${icon(Info, 18)}</button></div>
-      <div class="caption">${live ? `<span class="genre">${icon(symbols[k], 17)}${maps[k][r.mapId].name}${k === 'pulse' ? ' · ' + modes[r.mode].name : ''}</span>` : label(k)}<h2>${g.name}</h2><div class="game-detail">${live ? `${n} / 9 players${r.waiting.length ? ' · ' + r.waiting.length + ' waiting' : ''}` : n ? `Waiting room · ${maps[k][r.mapId].name}` : detail}</div>
+      <div class="caption">${live ? `<span class="genre">${icon(symbols[k], 17)}${maps[k][r.mapId].name}${k !== 'apex' ? ' · ' + gameModes[k][r.mode].name : ''}</span>` : label(k)}<h2>${g.name}</h2><div class="game-detail">${live ? `${n} / 9 players${r.waiting.length ? ' · ' + r.waiting.length + ' waiting' : ''}` : n ? `Waiting room · ${maps[k][r.mapId].name}` : detail}</div>
       ${live ? `${busy ? '' : `<button class="launch enter-live" data-act="join" data-game="${k}" aria-label="Join ${g.name} live">Join live ${icon(ArrowRight)}</button>`}<div class="live-actions"><button class="launch" data-act="watch" data-game="${k}" aria-label="Watch ${g.name} live">${icon(Eye, 19)}Watch live</button><button class="btn" data-act="queue" data-game="${k}" aria-label="Join next ${g.name} match">${icon(Timer, 17)}Join next</button></div>` : `<button class="launch" data-act="${busy ? 'queue' : 'join'}" data-game="${k}" aria-label="${busy ? 'Wait for' : n ? 'Join' : 'Play'} ${g.name}" ${!connected ? 'disabled' : ''}>${busy ? 'Join waitlist' : n ? 'Join room' : 'Play now'}${icon(busy ? Timer : ArrowRight, 21)}</button>`}</div>
     </article>`
     })
@@ -156,9 +157,13 @@ function room() {
   const k = joined.game,
     g = games[k],
     host = joined.members[0]?.id === id
+  warmMap(k, maps[k][joined.mapId])
   return `<button class="back" data-act="leave">${icon(ChevronLeft, 17)} Back to lobby</button>
   <section class="waiting" style="${theme(k)}">
-  <article class="poster brief"><div class="art"></div><div class="caption">${label(k)}<h2>${g.name}</h2><p>${host ? 'Invite your coworkers, then start when everyone has joined. Bots give up their seats as people join.' : 'You’re in. The host will start the match when everyone has joined.'}${joined.waiting.length ? ' · ' + joined.waiting.length + ' waiting for a seat' : ''}</p></div></article>
+  <article class="poster brief" style="--art:url(/map-${joined.mapId}.webp)">
+    <div class="art"></div>
+    <div class="location"><span>${icon(symbols[k], 18)}${g.name}</span><span>${k === 'apex' ? '3 laps' : gameModes[k][joined.mode].name}</span></div>
+    <div class="caption"><span class="genre">${icon(Flag, 16)}${k === 'apex' ? 'Circuit' : k === 'orbit' ? 'Sector' : 'Arena'} 0${Object.keys(maps[k]).indexOf(joined.mapId) + 1}</span><h2>${maps[k][joined.mapId].name}</h2><p>${host ? 'Start when your team is ready. Late arrivals can take a bot’s place or watch live.' : 'You’re in. The host will start the match when everyone has joined.'}${joined.waiting.length ? ' · ' + joined.waiting.length + ' waiting for a seat' : ''}</p></div></article>
   <div class="panel">
     <div class="row"><h3>Waiting room <small>${joined.members.length}/9</small></h3>${invite()}</div>
     ${mapPicker(joined, host)}
@@ -181,11 +186,11 @@ function room() {
 }
 const format = (n, s) => `${n} ${s}${n !== 1 ? 's' : ''}`
 function resultRows(rows, k, mode) {
-  return `<div class="scorelist">${rows.map((p) => `<div class="row"><div class="place">${p.win ? icon(Trophy, 16) : '#' + p.place}</div>${profile(p)}<span>${p.team != null ? teamNames[p.team] + ' · ' : ''}${k === 'apex' ? (p.finish ? lapTime(p.finish) : format(p.score, 'lap')) : format(p.score, k === 'pulse' && mode !== 'relay' ? 'tag' : 'pt')}</span><b>${p.bot ? '' : `+${p.xp} XP`}</b></div>`).join('')}</div>`
+  return `<div class="scorelist">${rows.map((p) => `<div class="row"><div class="place">${p.win ? icon(Trophy, 16) : '#' + p.place}</div>${profile(p)}<span>${p.team != null ? teamNames[p.team] + ' · ' : ''}${k === 'apex' ? (p.finish ? lapTime(p.finish) : format(p.score, 'lap')) : format(p.score, k === 'pulse' && (mode === 'solo' || mode === 'teams') ? 'tag' : 'pt')}</span><b>${p.bot ? '' : `+${p.xp} XP`}</b></div>`).join('')}</div>`
 }
 function resultPage() {
   const { rows, game } = results
-  return `<section class="panel results" style="${theme(game)}">${label(game)}${title('Match results')}<p>${games[game].name} · ${maps[game][results.mapId].name} · ${game === 'pulse' ? modes[results.mode].name + ' · ' : ''}${rows.filter((p) => !p.bot).length > 1 ? 'LAN match' : 'Practice'}</p>${rows[0]?.team != null ? `<h3>${rows[0].win ? teamNames[rows[0].team] + ' wins' : 'Draw'} · ${rows[0].teamPoints} – ${rows.at(-1).teamPoints}</h3>` : ''}${resultRows(rows, game, results.mode)}
+  return `<section class="panel results" style="${theme(game)}">${label(game)}${title('Match results')}<p>${games[game].name} · ${maps[game][results.mapId].name} · ${game !== 'apex' ? gameModes[game][results.mode].name + ' · ' : ''}${rows.filter((p) => !p.bot).length > 1 ? 'LAN match' : 'Practice'}</p>${rows[0]?.team != null ? `<h3>${rows[0].win ? teamNames[rows[0].team] + ' wins' : 'Draw'} · ${rows[0].teamPoints} – ${rows.at(-1).teamPoints}</h3>` : ''}${resultRows(rows, game, results.mode)}
     <div class="row endnav">${action('Lobby', ChevronLeft, 'leave')}${results.spectating ? '' : action('Play again', Play, 'again', 'btn primary')}</div></section>`
 }
 function stats() {
@@ -199,9 +204,9 @@ function stats() {
     )
       .map(([k, g]) => `<option value="${k}" ${filter === k ? 'selected' : ''}>${g.name}</option>`)
       .join('')}</select>${courseFilter(filter, mapFilter)}${
-      filter === 'pulse'
+      filter && filter !== 'apex'
         ? `<select id="modefilter" aria-label="Mode"><option value="">All modes</option>${Object.entries(
-            modes,
+            gameModes[filter],
           )
             .map(
               ([key, m]) =>
@@ -221,7 +226,7 @@ function historyList(rows) {
   return rows
     .map(
       ({ ended, game: k, mapId, mode, results: r }) =>
-        `<details class="panel" style="${theme(k)}"><summary><span class="thumb"></span><strong>${games[k].name} · ${maps[k][mapId].name}${k === 'pulse' ? ' · ' + modes[mode].name : ''}</strong><span>${new Date(ended).toLocaleString()}</span><b>${r[0]?.win ? 'Winner · ' + (r[0].team == null ? r[0].name : teamNames[r[0].team]) : 'Round complete'}</b>${icon(ChevronDown)}</summary>${resultRows(r, k, mode)}</details>`,
+        `<details class="panel" style="${theme(k)}"><summary><span class="thumb" style="--art:url(/map-${mapId}.webp)"></span><strong>${games[k].name} · ${maps[k][mapId].name}${k !== 'apex' ? ' · ' + gameModes[k][mode].name : ''}</strong><span>${new Date(ended).toLocaleString()}</span><b>${r[0]?.win ? 'Winner · ' + (r[0].team == null ? r[0].name : teamNames[r[0].team]) : 'Round complete'}</b>${icon(ChevronDown)}</summary>${resultRows(r, k, mode)}</details>`,
     )
     .join('')
 }

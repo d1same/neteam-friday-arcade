@@ -9,7 +9,7 @@ import { Scores } from '../server/scores.mjs'
 
 const roster = Array.from({ length: 9 }, (_, n) => ({ id: 'p' + n, name: 'Office ' + n, avatar: n }))
 const duel = () => createMatch('pulse', roster.slice(0, 2), 'bridge')
-function shotScenario(delay, mix) {
+function shotScenario(delay, mix, fraction = 0) {
   const m = duel(),
     [p, q] = m.players
   m.tick = 0
@@ -21,9 +21,12 @@ function shotScenario(delay, mix) {
   ])
   // Reproduce a player's displayed camera and a rival between two network snapshots.
   for (let k = 0; k < 4; k++) step(m, controls)
-  const view = { start: 2, end: 4, t: mix, steps: 1, x: 1, z: 0, yaw: 0 }
+  const view = { start: 2, end: 4, t: mix, steps: 1 + fraction, x: 1, z: 0, yaw: 0 }
   const eye = { ...p }
   walk(eye, controls.get(p.id))
+  const next = { ...eye }
+  walk(next, controls.get(p.id))
+  for (const k of ['x', 'y', 'z']) eye[k] += (next[k] - eye[k]) * fraction
   const target = { ...q }
   for (const k of ['x', 'y', 'z']) target[k] = m.history[1].positions[1][k] * (1 - mix) + mix * q[k]
   const click = {
@@ -51,6 +54,14 @@ test('a quick click keeps its rendered view, including a moving camera and a riv
       if (!raw) uncorrected++
     }
   assert.ok(uncorrected > 0)
+})
+test('a partial simulation tick on a high refresh display uses the same camera during rewind', () => {
+  for (const fraction of [0.05, 0.42, 0.77, 0.999]) {
+    const { p, eye, ray } = shotScenario(5, 0.32, fraction)
+    assert.equal(ray.rewound, true)
+    assert.equal(p.hits, 1)
+    assert.ok(Math.abs(ray.from[0] - eye.x) < 1e-9)
+  }
 })
 test('stale views and invalid predictions fall back to live positions', () => {
   const { p, m, ray } = shotScenario(13, 0.5)

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { games, clamp, empty } from '../shared/world.mjs'
 import { createMatch, step, standings, joinLive } from './match.mjs'
-import { maps, modes } from '../shared/maps.mjs'
+import { maps, gameModes } from '../shared/maps.mjs'
 import { Scores } from './scores.mjs'
 
 const dir = process.env.DATA_DIR || 'data'
@@ -15,7 +15,7 @@ const types = {
   '.html': 'text/html',
   '.js': 'text/javascript',
   '.css': 'text/css',
-  '.png': 'image/png',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
 }
@@ -24,20 +24,32 @@ const server = http.createServer((req, res) => {
   if (url === '/health') return res.end('ok')
   const file = url === '/' ? 'index.html' : url.slice(1)
   const mime = types[extname(file)]
-  if (
-    !mime ||
-    !/^[a-zA-Z0-9_.-]+$/.test(file) ||
-    !statSync('dist/' + file, { throwIfNoEntry: false })?.isFile()
-  ) {
+  if (!mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
     res.writeHead(404)
     return res.end()
   }
-  res.writeHead(200, {
-    'Content-Type': mime,
-    'Cache-Control':
-      mime.startsWith('image') || mime.startsWith('font') ? 'public,max-age=86400' : 'no-cache',
-  })
-  createReadStream('dist/' + file)
+  const gzip =
+    mime.startsWith('text/') &&
+    /(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers['accept-encoding'] || '') &&
+    statSync('dist/' + file + '.gz', { throwIfNoEntry: false })?.isFile()
+  const path = 'dist/' + file + (gzip ? '.gz' : '')
+  const info = statSync(path, { throwIfNoEntry: false })
+  if (!info?.isFile()) {
+    res.writeHead(404)
+    return res.end()
+  }
+  const etag = 'W/"' + info.size + '-' + info.mtimeMs + '"'
+  res.setHeader('Vary', 'Accept-Encoding')
+  res.setHeader('ETag', etag)
+  res.setHeader('Cache-Control', mime.startsWith('text/') ? 'no-cache' : 'public,max-age=86400')
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304)
+    return res.end()
+  }
+  if (gzip) res.setHeader('Content-Encoding', 'gzip')
+  res.writeHead(200, { 'Content-Type': mime, 'Content-Length': info.size })
+  if (req.method === 'HEAD') return res.end()
+  createReadStream(path)
     .on('error', () => res.destroy())
     .pipe(res)
 })
@@ -153,10 +165,8 @@ function leave(u) {
       if (!r.waiting.length) {
         r.bots = 3
         r.difficulty = 'mixed'
-        if (r.game === 'pulse') {
-          r.mapId = 'gap'
-          r.mode = 'solo'
-        }
+        r.mode = 'solo'
+        if (r.game === 'pulse') r.mapId = 'gap'
       }
     }
     u.game = null
@@ -300,11 +310,10 @@ wss.on('connection', (ws) => {
     }
     if (
       d.type === 'mode' &&
-      r.game === 'pulse' &&
       !r.match &&
       r.members[0] === u &&
       typeof d.mode === 'string' &&
-      Object.hasOwn(modes, d.mode)
+      Object.hasOwn(gameModes[r.game], d.mode)
     ) {
       r.mode = d.mode
       if (d.mode === 'relay') r.mapId = 'port'

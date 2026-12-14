@@ -1,4 +1,4 @@
-import { maps, flightField, modes, radius } from '../shared/maps.mjs'
+import { maps, flightField, gameModes, radius } from '../shared/maps.mjs'
 function preview(game, level) {
   const dot = ([x, z, r = 1.87]) => `<circle cx="${x}" cy="${z}" r="${r}"/>`
   const shape =
@@ -22,14 +22,15 @@ function preview(game, level) {
   return `<svg aria-hidden="true" viewBox="${game === 'apex' ? '-218 -195 436 390' : game === 'orbit' ? [-level.halfX, -level.halfZ, level.halfX * 2, level.halfZ * 2].join(' ') : [-radius, -radius, 2 * radius, 2 * radius].join(' ')}" fill="currentColor">${shape}</svg>`
 }
 export function mapPicker({ game, mapId, members, bots, mode }, host) {
+  const modes = gameModes[game]
   const selection =
     game === 'orbit'
       ? Object.fromEntries(Object.keys(maps.orbit).map((k) => [k, flightField(k, members.length + bots)]))
       : maps[game]
   const level = selection[mapId]
   const picker =
-    game === 'pulse'
-      ? `<div class="mode-picker">${Object.entries(modes)
+    game !== 'apex'
+      ? `<div class="mode-picker ${game}">${Object.entries(modes)
           .map(
             ([key, rules]) =>
               `<button data-act="mode" data-mode="${key}" aria-pressed="${mode === key}" ${host ? '' : 'disabled'}>${rules.name}</button>`,
@@ -41,10 +42,10 @@ export function mapPicker({ game, mapId, members, bots, mode }, host) {
   )
     .map(
       ([key, level]) =>
-        `<button data-act="map" data-map="${key}" aria-pressed="${mapId === key}" ${host ? '' : 'disabled'} style="--sky:url(/${level.sky}.png)">${preview(game, level)}<span>${level.name}</span></button>`,
+        `<button data-act="map" data-map="${key}" aria-pressed="${mapId === key}" ${host ? '' : 'disabled'} style="--sky:url(/map-${key}.webp)">${preview(game, level)}<span>${level.name}</span></button>`,
     )
     .join('')}</div>
-  <p class="hint course-tip">${game === 'orbit' ? `${level.halfX * 2} × ${level.halfZ * 2} m · ${level.coreCount} cores · ` : ''}${game === 'pulse' ? '88 × 88 m · ' : ''}${level.hint}</p>`
+  <p class="hint course-tip">${game === 'orbit' ? `${level.halfX * 2} × ${level.halfZ * 2} m · ${mode === 'ctf' ? 'Two bases' : level.coreCount + ' cores'} · ` : ''}${game === 'pulse' ? '88 × 88 m · ' : ''}${level.hint}</p>`
 }
 export function courseFilter(game, current) {
   if (!game) return ''

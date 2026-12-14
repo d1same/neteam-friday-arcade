@@ -26,6 +26,7 @@ export function gauntlet(camera) {
     neon = light(0x13edff, 2.4),
     core = light(0xbdffff, 5),
     charge = light(0x10deff)
+  charge.name = 'animated capacitor'
   const fingerJoints = []
   // Overlapping ceramic plates on the upper arm with an inset energy channel.
   const cuff = (mat, z, r, length, flare = 0) => {
@@ -117,6 +118,9 @@ export function gauntlet(camera) {
       cyl(spine, alloy, 0, 0.093, 0.014, 0.006, 0.006, 0.004, 6)
     }
     for (let j = 0; j < 3; j++) box(spine, carbon, 0, 0.078, -0.124 - j * 0.012, 0.027, 0.008, 0.006)
+    // The polished tip catches sky reflections around the recessed light.
+    box(spine, pearl, 0, 0.069, -0.143, 0.031, 0.014, 0.042, 0.004)
+    box(spine, charge, 0, 0.078, -0.147, 0.012, 0.003, 0.026)
   }
   cyl(socket, carbon, 0, 0, 0, 0.122, 0.132, 0.077, 8)
   cyl(socket, pearl, 0, 0.043, 0, 0.113, 0.119, 0.024, 12)
@@ -130,19 +134,32 @@ export function gauntlet(camera) {
   const dial = group(hand, 0, 0.118, -0.118)
   dial.rotation.x = 0.11
   dial.scale.setScalar(0.76)
-  const halo = group(dial),
-    ticks = []
+  const halo = group(dial)
+  const ticks = new T.InstancedMesh(new T.BoxGeometry(0.027, 0.005, 0.008), neon, 12)
+  dial.add(ticks)
   for (let n = 0; n < 12; n++) {
-    const pivot = group(dial)
-    pivot.rotation.y = (n * pi) / 6
-    ticks.push(box(pivot, neon, 0, 0.077, 0.079, 0.027, 0.005, 0.008))
+    const angle = (n * pi) / 6
+    const marker = new T.Matrix4().makeRotationY(angle)
+    marker.setPosition(Math.sin(angle) * 0.079, 0.077, Math.cos(angle) * 0.079)
+    ticks.setMatrixAt(n, marker)
     const pin = group(socket)
-    pin.rotation.y = (n * pi) / 6
+    pin.rotation.y = angle
+    box(pin, alloy, 0, 0.075, 0.079, 0.031, 0.005, 0.012)
     cyl(pin, carbon, 0, 0.057, 0.108, 0.004, 0.004, 0.009, 6)
+    for (let i = 0; i < 3; i++) {
+      const mark = group(pin)
+      mark.rotation.y = (i - 1) * 0.098
+      box(mark, i === 1 ? pearl : alloy, 0, 0.068, 0.097, 0.004, 0.005, i === 1 ? 0.01 : 0.006)
+    }
   }
+  ticks.computeBoundingSphere()
   for (let n = 0; n < 3; n++) {
     const arc = mesh(halo, new T.TorusGeometry(0.047, 0.004, 8, 32, pi * 0.51), charge, 0, 0.099, 0)
     arc.rotation.set(-pi / 2, 0, (n * pi * 2) / 3)
+  }
+  batch(halo)
+  for (let i = -5; i <= 5; i++) {
+    box(shell, alloy, i * 0.008, 0.152, 0.013, 0.003, 0.003, 0.007)
   }
   textPlane(shell, 'N  /  09', 0, 0.152, 0.04, 0.12, 0.038, '#c9f8ff', '#131c26').rotation.x = -pi / 2
   batch(shell)
@@ -154,6 +171,7 @@ export function gauntlet(camera) {
   const flare = glow(hand, 0x29cfff, 0, 0.19, -0.417, 0.26, 0.5)
   const scale = 0.24
   hand.scale.setScalar(scale)
+  const tipPosition = new T.Vector3()
   function animate(p, time, kick) {
     const speed = Math.min(1, Math.hypot(p.vx, p.vz) / 11)
     const energy = Math.max(0, 1 - p.cool / 0.57)
@@ -170,13 +188,11 @@ export function gauntlet(camera) {
       fingerJoints[i].rotation.x = (i === 4 ? 0.02 : 0.19 - i * 0.06) + kick * 0.29 - (1 - energy) * 0.23
     halo.rotation.y = time * 2 + energy * pi
     charge.color.setHex(0x12eaff).multiplyScalar(0.28 + energy * 1.95)
-    ticks.forEach((o, n) => {
-      o.material = n < Math.floor(energy * 12) ? neon : alloy
-    })
+    ticks.count = Math.floor(energy * 12)
     flash.material.opacity = 0.08 + energy * 0.13 + kick * 0.65 + Math.sin(time * 7) * 0.055
     flash.scale.setScalar(0.235 + kick * 0.45)
     flare.material.opacity = 0.14 + energy * 0.25 + kick
     flare.scale.setScalar(0.205 + kick * 0.74)
   }
-  return { animate, origin: () => source.getWorldPosition(new T.Vector3()) }
+  return { animate, origin: () => source.getWorldPosition(tipPosition) }
 }

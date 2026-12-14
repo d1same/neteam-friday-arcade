@@ -14,21 +14,81 @@ import {
   glow,
   seeded,
 } from './graphics.js'
+import { config } from './audio.js'
 
-// The floor markings and contact shadows are a single transparent draw.
+function stands(stage, sky, { ice, steel, black, white, cyan, amber }) {
+  // All backdrop structures sit beyond the collision wall.
+  const random = seeded(482)
+  const cool = light(0x7c71ff, 2)
+  for (let k = 0; k < 4; k++) {
+    const edge = group(stage)
+    edge.rotation.y = (k * pi) / 2
+    if (sky === 'ridge') {
+      // Weather station with tracking dishes and insulated instrument pods.
+      const dish = group(edge, k % 2 ? 17 : -17, 0, -58)
+      box(dish, steel, 0, 4, 0, 7, 8, 7)
+      box(dish, ice, 0, 8, 0, 7.7, 0.72, 7.7)
+      cyl(dish, black, 0, 11, 0, 0.62, 1.26, 6, 8)
+      const reflector = group(dish, 0, 14, 0)
+      reflector.rotation.set(0.92, 0.45, k % 2 ? 0.41 : -0.41)
+      cyl(reflector, ice, 0, 0, 0, 4.9, 1.4, 1.5, 28)
+      cyl(reflector, steel, 0, 0.78, 0, 4.25, 4.31, 0.14, 28)
+      for (const s of [-1, 1]) {
+        box(reflector, ice, s * 1.65, 2.4, 0, 0.15, 4.9, 0.17).rotation.z = s * 0.79
+        box(reflector, ice, 0, 2.4, s * 1.65, 0.17, 4.9, 0.15).rotation.x = -s * 0.79
+      }
+      cyl(reflector, amber, 0, 4.15, 0, 0.4, 0.58, 0.66, 10)
+      for (let n = -5; n <= 5; n++) {
+        const h = random() * 5 + 4
+        box(edge, steel, n * 6, h / 2, -65, 5.93, h, 9)
+        box(edge, ice, n * 6, h, -65, 6, 0.52, 9.5)
+        box(edge, amber, n * 6, h - 1.4, -60.43, 4.9, 0.44, 0.11)
+      }
+    } else if (sky === 'midnight') {
+      // Stepped, edge-lit high-rises behind the two bridge approaches.
+      for (let i = -3; i <= 3; i++) {
+        const h = 12 + random() * 24
+        const tower = group(edge, i * 13, h, -70 - random() * 16)
+        const trim = i % 2 ? cool : k % 2 ? amber : cyan
+        box(tower, black, 0, -h / 2, 0, 10, h, 10)
+        box(tower, steel, 0, 1.5, 0, 7, 3, 7)
+        box(tower, trim, 0, 3, 0, 7.3, 0.14, 7.3)
+        for (const s of [-1, 1]) box(tower, trim, s * 4.74, -h / 2, 5.1, 0.13, h, 0.18)
+        for (let y = 2; y < h; y += 2) {
+          box(tower, steel, 0, -y, 5.04, 8, 0.7, 0.11)
+          box(tower, random() > 0.51 ? trim : white, random() * 5 - 2.5, -y, 5.12, 2.1, 0.26, 0.1)
+        }
+      }
+    } else {
+      // Sloping grandstands behind the plaza. Tiny colored light panels
+      // retain the rhythm of the seat rows at distance.
+      for (let row = 0; row < 6; row++) {
+        const bank = group(edge, 0, 6.5 + row * 1.13, -52 - row * 1.68)
+        box(bank, steel, 0, -1, 0, 68, 2, 1.75)
+        for (let n = -17; n <= 17; n++) {
+          const panel = n % 6 ? ((n + row) % 8 ? black : ice) : n < 0 ? amber : cyan
+          box(bank, panel, n * 1.88, 0.38, 0, 1.65, 0.78, 0.58).rotation.x = -0.18
+        }
+      }
+      for (const s of [-1, 1]) {
+        const stand = group(edge, 17.3 * s, 14, -59)
+        stand.rotation.x = -0.12
+        box(stand, ice, 0, 0, 0, 32, 0.5, 11)
+        box(stand, black, 0, -0.34, 5.56, 32, 0.99, 0.74)
+        box(stand, s < 0 ? cyan : amber, 0, -0.47, 5.99, 31.7, 0.16, 0.13)
+        for (let i = -2; i <= 2; i++) box(stand, steel, 7 * i, -6, -4, 0.41, 12, 0.6).rotation.x = 0.26
+      }
+    }
+  }
+}
+
+// The floor markings are a single transparent draw.
 function floorDecals(scene, blocks, pads, sizeM) {
   const map = canvasMap(2048, 2048, (c, size) => {
     const scale = size / sizeM
     c.translate(size / 2, size / 2)
     c.scale(scale, scale)
     for (const [x, z, w, d] of blocks) {
-      c.shadowColor = '#000813'
-      for (const blur of [12, 46, 72]) {
-        c.shadowBlur = blur
-        c.fillStyle = '#000813ef'
-        c.fillRect(x - w / 2, z - d / 2, w, d)
-      }
-      c.shadowBlur = 0
       c.strokeStyle = '#a8ecff6b'
       c.lineWidth = 0.05
       c.strokeRect(x - w / 2 - 0.42, z - d / 2 - 0.42, w + 0.84, d + 0.84)
@@ -100,7 +160,9 @@ function panelBanner(n) {
   })
 }
 
-export function stadium(scene, stage, { steel, ice, black, cyan, amber, white }, blocks, pads, sizeM) {
+export function stadium(scene, stage, { steel, ice, black, cyan, amber, white }, blocks, pads, sizeM, sky) {
+  const polar = sky === 'ridge'
+  stands(stage, sky, { steel, ice, black, white, cyan, amber })
   const random = seeded(713)
   const accent = surface(0xe76016, 0.54, 0.35)
   const grating = canvasMap(256, 256, (c) => {
@@ -141,7 +203,7 @@ export function stadium(scene, stage, { steel, ice, black, cyan, amber, white },
   floorDecals(scene, blocks, pads, sizeM)
   for (const [x, z, w, d, h] of blocks) {
     const top = group(stage, x, h, z)
-    box(top, grille, 0, 0.008, 0, w - 0.25, 0.025, d - 0.25)
+    box(top, polar ? ice : grille, 0, 0.008, 0, w - 0.25, 0.025, d - 0.25)
     if (x === 0 && z === 0) {
       cyl(top, steel, 0, 0.036, 0, 3.36, 3.48, 0.05, 56)
       mesh(top, new T.CircleGeometry(3.29, 56), logo, 0, 0.064, 0).rotation.x = -pi / 2
@@ -159,7 +221,8 @@ export function stadium(scene, stage, { steel, ice, black, cyan, amber, white },
       for (const s of [-1, 1]) {
         box(g, steel, s * (length / 2 - 0.39), -h / 2, half + 0.033, 0.2, h - 0.37, 0.117)
         box(g, trim, s * (length / 2 - 0.38), -0.76, half + 0.1, 0.087, 0.47, 0.018)
-        box(g, accent, s * (length / 2 - 0.38), 0.015, half - 0.4, 0.6, 0.08, 0.61, 0.045)
+        if (n % 2) continue // Adjacent faces share the same corner.
+        box(g, accent, s * (length / 2 - 0.38), 0.015, half - 0.4, 0.6, 0.08, 0.61)
         for (let j = 0; j < 3; j++)
           box(g, ice, s * (length / 2 - 0.59 + j * 0.17), 0.065, half - 0.39, 0.07, 0.017, 0.37).rotation.y =
             -0.4
@@ -240,23 +303,49 @@ export function stadium(scene, stage, { steel, ice, black, cyan, amber, white },
   }
   batch(crown)
   const positions = []
-  for (let j = 0; j < 350; j++)
-    positions.push((random() - 0.5) * sizeM, random() * 13, (random() - 0.5) * sizeM)
+  const count = polar ? (config.quality === 'Performance' ? 530 : 1700) : 350
+  for (let j = 0; j < count; j++)
+    positions.push((random() - 0.5) * sizeM, random() * (polar ? 23 : 13), (random() - 0.5) * sizeM)
   const dust = new T.BufferGeometry()
   dust.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   const motes = new T.Points(
     dust,
     new T.PointsMaterial({
-      color: 0xa6faff,
-      size: 0.052,
+      color: polar ? 0xf0faff : 0xa6faff,
+      size: polar ? 0.069 : 0.052,
+      map: canvasMap(32, 32, (c) => {
+        const g = c.createRadialGradient(16, 16, 0, 16, 16, 16)
+        g.addColorStop(0, '#fff')
+        g.addColorStop(0.4, '#ffffffda')
+        g.addColorStop(1, '#ffffff00')
+        c.fillStyle = g
+        c.fillRect(0, 0, 32, 32)
+      }),
       transparent: true,
       opacity: 0.58,
       depthWrite: false,
     }),
   )
   scene.add(motes)
+  const moving = !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const p = dust.attributes.position
+  if (polar) p.setUsage(T.DynamicDrawUsage)
+  let last = 0
   return (now) => {
+    if (!moving) return
     crown.rotation.y = now * 0.021
+    if (polar) {
+      if (now - last < 1 / 30) return
+      const dt = Math.min(0.1, now - last)
+      last = now
+      for (let i = 0; i < count; i++) {
+        const y = p.getY(i) - dt * (1.3 + (i % 13) * 0.11)
+        p.setY(i, y < 0 ? y + 23 : y)
+      }
+      p.needsUpdate = true
+      motes.position.x = Math.sin(now * 0.49) * 1.75
+      return
+    }
     motes.rotation.y = now * 0.028
     motes.position.y = Math.sin(now * 0.45) * 0.75
   }

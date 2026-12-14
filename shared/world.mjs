@@ -10,7 +10,7 @@ export const games = {
     duration: 150,
     goal: 20,
     description:
-      'One laser hit scores a tag. Play free for all, team up in Team tag or fight for two upload sites in Relay siege.',
+      'One laser hit scores a tag. Play solo, team up for tags, steal the enemy flag in Capture the flag or fight for upload sites in Relay siege.',
     controls: [
       ['WASD', 'Move'],
       ['Mouse', 'Aim'],
@@ -43,12 +43,13 @@ export const games = {
     duration: 150,
     goal: 60,
     description:
-      'Cores earn one point and knockouts earn three. Hold Space for 1.2s to charge. Find green repairs, blue shields and pink overcharge near the center. First to 60 wins.',
+      'Point with the mouse and hold W to fly toward it. S reverses and A/D strafe. Charge with Space. Collect cores in Core rush or steal the enemy flag in Capture the flag. Find power-ups at midfield.',
     controls: [
-      ['WASD', 'Fly'],
+      ['W / S', 'Thrust / reverse'],
+      ['A / D', 'Strafe'],
       ['Mouse', 'Aim'],
       ['Click', 'Fire'],
-      ['Space / RMB', 'Hold to charge · release to fire'],
+      ['Space / RMB', 'Charge · release'],
       ['Shift', 'Dash'],
     ],
   },

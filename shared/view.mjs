@@ -7,7 +7,15 @@ export function interpolate(a, b, t) {
 }
 export function predictPlayer(snapshot, input, steps) {
   const p = { ...snapshot }
-  for (let n = 0; n < steps; n++) walk(p, input)
+  const whole = Math.floor(steps),
+    fraction = steps - whole
+  for (let n = 0; n < whole; n++) walk(p, input)
+  if (fraction) {
+    const next = { ...p }
+    walk(next, input)
+    // Never blend through the gap when the server recovers a falling player.
+    if (Math.abs(next.y - p.y) < 3) for (const k of ['x', 'y', 'z']) p[k] += (next[k] - p[k]) * fraction
+  }
   return p
 }
 // The client supplies timing and controls only. All positions, collisions,
@@ -30,7 +38,7 @@ export function replayView(m, p, input) {
     !Number.isFinite(v.t) ||
     v.t < 0 ||
     v.t > 1 ||
-    !Number.isInteger(v.steps) ||
+    !Number.isFinite(v.steps) ||
     v.steps < 0 ||
     v.steps > 5 ||
     !Number.isFinite(v.x) ||

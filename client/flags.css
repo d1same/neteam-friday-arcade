@@ -1,0 +1,222 @@
+.flag-game .mission {
+  display: grid;
+  grid-template-columns: minmax(94px, 1fr) auto minmax(94px, 1fr);
+  gap: 10px;
+  width: min(326px, 92vw);
+  top: 92px;
+  padding: 6px 11px 8px;
+  line-height: 1.1;
+  background: linear-gradient(105deg, #102939ed 0%, #080d18ed 43%, #080d18ed 58%, #351e17ed 100%);
+  border-color: #c9dcff3d;
+  border-radius: 11px;
+}
+.flag-game .mission > span {
+  font-size: 11px;
+  letter-spacing: 1.4px;
+  text-align: center;
+}
+.flag-game .mission section {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 7px;
+  padding: 0 2px 4px;
+  font-size: 11px;
+  color: var(--team);
+  font-weight: 800;
+}
+.flag-game .mission section:last-child {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+.flag-game .mission small {
+  display: block;
+  font-size: 9px;
+  color: #e6eefc;
+  letter-spacing: 0.6px;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+.flag-game .mission > span small {
+  color: #b6c6de;
+}
+.flag-game .mission section b {
+  font:
+    italic 800 27px/1 Display,
+    Inter;
+  color: var(--team);
+}
+.flag-game .mission section div {
+  display: flex;
+  gap: 4px;
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  width: 100%;
+}
+.flag-game .mission section:last-child div {
+  flex-direction: row-reverse;
+}
+.flag-game .mission section i {
+  flex: 1;
+  height: 3px;
+  background: var(--team);
+  border-radius: 1px;
+  opacity: 0.2;
+}
+.flag-game .mission section .lit {
+  opacity: 1;
+  box-shadow: 0 0 8px var(--team);
+}
+.flag-game .markers > div {
+  left: 0;
+  top: 0;
+  line-height: 1.1;
+  padding: 6px 8px;
+  color: var(--zone);
+  gap: 5px;
+  text-transform: uppercase;
+  font-size: 10px;
+  font-weight: 820;
+  letter-spacing: 0.45px;
+  white-space: nowrap;
+  background: #060c17e6;
+  border-radius: 6px;
+  border-color: color-mix(in srgb, var(--zone) 78%, transparent);
+}
+.flag-game .markers small {
+  font-size: 10px;
+  color: white;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.flag-game .markers i {
+  width: 11px;
+  height: 11px;
+  background: var(--zone);
+  clip-path: polygon(0 0, 100% 50%, 0% 100%, 25% 50%);
+}
+.flag-game .site-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  bottom: 27px;
+  gap: 9px;
+  max-width: min(54vw, 465px);
+  background: #07101def;
+  font-size: 12px;
+  letter-spacing: 0.15px;
+  line-height: 1.32;
+  border-radius: 8px;
+}
+.flag-game .site-prompt::before {
+  content: '';
+  flex: 0 0 13px;
+  height: 15px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0%, 78% 30%, 100% 61%, 14% 61%, 14% 100%, 0% 100%);
+}
+.flag-game .site-prompt[data-mood='alert'] {
+  color: #ffb28b;
+  border-color: #ff906d96;
+}
+.flag-game .site-prompt[data-mood='carrying'] {
+  color: #aeffd8;
+  border-color: #70ffc196;
+}
+.flag-game.watching .site-prompt {
+  bottom: 100px;
+}
+.flag-game .bindings {
+  display: none;
+}
+@media (max-width: 970px) {
+  .flag-game .site-prompt {
+    font-size: 11px;
+    max-width: 40vw;
+    padding: 8px 10px;
+  }
+  .flag-game .mission {
+    width: 272px;
+    gap: 6px;
+  }
+  .flag-game.watching .site-prompt {
+    bottom: 76px;
+  }
+}
+@media (max-width: 680px) {
+  .flag-game .mission {
+    top: 74px;
+    width: 255px;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 5px;
+    padding: 4px 6px 6px;
+  }
+  .flag-game .mission section b {
+    font-size: 23px;
+  }
+  .flag-game .mission section {
+    font-size: 10px;
+  }
+  .flag-game .mission > span small {
+    display: none;
+  }
+  .flag-game .markers > div {
+    font-size: 9px;
+    padding: 5px;
+    gap: 4px;
+  }
+  .flag-game .markers small {
+    font-size: 9px;
+  }
+  .flag-game .site-prompt {
+    bottom: 6px;
+    max-width: 48vw;
+  }
+  .flag-game .site-prompt::before {
+    display: none;
+  }
+  .flag-game .standing:not(.expanded),
+  .flag-game .feed {
+    display: none;
+  }
+  .flag-game.watching .gamebuttons {
+    max-width: 52vw;
+    top: 8px;
+    right: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .flag-game.watching .performance {
+    display: none;
+  }
+}
+@media (max-width: 570px) {
+  .flag-game .mission {
+    top: 94px;
+  }
+  .flag-game .site-prompt,
+  .flag-game.watching .site-prompt {
+    top: 141px;
+    bottom: auto;
+    width: max-content;
+    max-width: 94vw;
+    padding: 4px 10px;
+  }
+}
+@media (max-height: 570px) and (min-width: 681px) {
+  .flag-game .mission {
+    top: 77px;
+  }
+  .flag-game .clock {
+    top: 8px;
+    padding: 3px 20px;
+  }
+  .flag-game .site-prompt {
+    bottom: 8px;
+  }
+  .flag-game.watching .site-prompt {
+    bottom: 72px;
+  }
+}

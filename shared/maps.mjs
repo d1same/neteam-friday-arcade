@@ -339,11 +339,20 @@ export function flightField(mapId, seats = 1) {
 export const modes = {
   solo: { name: 'Free for all', hint: 'First to 20 tags. Everyone is a rival.' },
   teams: { name: 'Team tag', hint: 'Cyan vs Amber. Respawn after each tag. First team to 35 wins.' },
+  ctf: {
+    name: 'Capture the flag',
+    hint: 'Take their flag to your base while yours is home. Touch your dropped flag to return it. First to 3 captures or most in 4 minutes wins.',
+  },
   relay: {
     name: 'Relay siege',
     hint: 'One life per round. Hold E at A or B for 3 seconds to upload. Defend by contesting the site. Switch sides each round. First to 3 wins.',
   },
 }
+const orbitModes = {
+  solo: { name: 'Core rush', hint: 'Collect gold cores and score knockouts. First to 60 points wins.' },
+  ctf: modes.ctf,
+}
+export const gameModes = { pulse: modes, orbit: orbitModes, apex: {} }
 export const teamColors = ['#46edff', '#ff994f']
 export const teamNames = ['Cyan', 'Amber']
 export const sites = [

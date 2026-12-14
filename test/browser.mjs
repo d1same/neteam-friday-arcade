@@ -21,11 +21,15 @@ const errors = []
 mkdirSync('reports', { recursive: true })
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
-  let pitch = 0
+  let pitch = 0,
+    sent
   page.on('websocket', (socket) =>
     socket.on('framesent', ({ payload }) => {
       const message = JSON.parse(payload)
-      if (message.type === 'input') pitch = message.pitch
+      if (message.type === 'input') {
+        pitch = message.pitch
+        sent = message
+      }
     }),
   )
   page.on('pageerror', (e) => {
@@ -145,7 +149,30 @@ try {
       await page.keyboard.down('Space')
       await page.keyboard.down('Enter')
     }
-    if (game === 'orbit') await page.mouse.down()
+    if (game === 'orbit') {
+      await page.locator('.heading-arrow').waitFor({ state: 'attached' })
+      const checkMotion = async (key, sign) => {
+        await page.keyboard.down(key)
+        for (let n = 0; n < 60; n++) {
+          const dot = sent.x * Math.sin(sent.yaw) + sent.z * Math.cos(sent.yaw)
+          if (dot * sign > 0.99) return
+          await page.waitForTimeout(15)
+        }
+        assert.fail('Ship thrust did not follow the mouse for ' + key)
+      }
+      await page.mouse.move(50, 360)
+      await checkMotion('w', 1)
+      await page.keyboard.up('w')
+      await checkMotion('s', -1)
+      await page.keyboard.up('s')
+      await page.mouse.move(350, 90)
+      await checkMotion('ArrowUp', 1)
+      await page.keyboard.up('ArrowUp')
+      await checkMotion('ArrowDown', -1)
+      await page.keyboard.up('ArrowDown')
+      await page.keyboard.down('w')
+      await page.mouse.down()
+    }
     await page.waitForTimeout(1400)
     if (game === 'apex' && process.env.CAPTURE_DRIVE) {
       for (const number of [1, 2, 3, 4, 5, 6]) {

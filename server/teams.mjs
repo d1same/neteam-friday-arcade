@@ -1,5 +1,6 @@
 import { arenas, sites, radius } from '../shared/maps.mjs'
 import { distance } from '../shared/world.mjs'
+import { setupFlags, flagStep } from './flags.mjs'
 
 export function prepareTeams(m, mode) {
   if (mode === 'solo') return
@@ -18,11 +19,19 @@ export function prepareTeams(m, mode) {
     p.slot = Math.floor(n / 2)
   })
   m.end = (mode === 'relay' ? 60 : 180) * 60
+  if (mode === 'ctf') setupFlags(m)
 }
 export function teamSpawn(m, p) {
   if (!m.team) return
   const side = p.team === m.team.attack ? -1 : 1
-  const x = [0, -5, 5, -10, 10][(p.slot + (m.mode === 'teams' ? p.deaths : 0)) % 5]
+  const slot = (p.slot + (m.mode === 'relay' ? 0 : p.deaths)) % 5
+  if (m.game === 'orbit') {
+    p.x = side * (m.field.halfX - 2)
+    p.z = [-4, 4, -8, 8, 0][slot]
+    p.yaw = (-side * Math.PI) / 2
+    return
+  }
+  const x = [0, -5, 5, -10, 10][slot]
   Object.assign(p, {
     x,
     z: side * (m.mapId === 'gap' ? 36 : radius - 5),
@@ -52,7 +61,9 @@ export function resetRound(m, spawn) {
 export function teamStep(m, inputs) {
   const team = m.team
   const active = m.players.filter((p) => !p.left)
-  if (!active.some((p) => p.team === 0) || !active.some((p) => p.team === 1)) return true
+  const emptySide = !active.some((p) => p.team === 0) || !active.some((p) => p.team === 1)
+  if (m.mode === 'ctf') return flagStep(m, active) || emptySide
+  if (emptySide) return true
   if (m.mode === 'teams') return m.tick >= m.end || Math.max(...team.points) >= 35
   const live = active.filter((p) => !p.dead)
   const defend = 1 - team.attack

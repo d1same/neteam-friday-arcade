@@ -1,4 +1,4 @@
-import { T, group, box, ring, light, mesh, batch, glow, canvasMap } from './graphics.js'
+import { T, group, box, light, mesh, batch, canvasMap } from './graphics.js'
 export const items = {
   repair: { symbol: '+', color: '#45ffa2', name: 'Repair +2 HP' },
   guard: { symbol: '⬡', color: '#38caff', name: 'Shield · 5s' },
@@ -9,10 +9,32 @@ export function stations(scene, placements) {
     const { color } = items[kind]
     const g = group(scene, x, 0.15, z)
     const bright = light(color, 2)
-    const disk = mesh(g, new T.CircleGeometry(1.48, 48), new T.MeshBasicMaterial({ color: 0x0b1529 }))
-    disk.rotation.x = -Math.PI / 2
+    const refill = mesh(
+      g,
+      new T.RingGeometry(1.33, 1.45, 64, 1, Math.PI / 2),
+      new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.52, depthWrite: false }),
+    )
+    refill.rotation.x = -Math.PI / 2
     const token = group(g)
-    const map = canvasMap(128, 128, (c) => {
+    // Bake the tinted lens, light spill and symbol into one transparent quad.
+    const map = canvasMap(256, 256, (c) => {
+      c.translate(64, 64)
+      const halo = c.createRadialGradient(64, 64, 0, 64, 64, 128)
+      halo.addColorStop(0, '#0e1d32')
+      halo.addColorStop(0.37, color + '45')
+      halo.addColorStop(0.57, color + '3a')
+      halo.addColorStop(1, color + '00')
+      c.fillStyle = halo
+      c.fillRect(-64, -64, 256, 256)
+      c.beginPath()
+      c.arc(64, 64, 76, 0, Math.PI * 2)
+      c.fillStyle = '#0b1529de'
+      c.fill()
+      c.fillStyle = halo
+      c.fill()
+      c.lineWidth = 5
+      c.strokeStyle = color
+      c.stroke()
       c.fillStyle = color
       c.strokeStyle = color
       c.lineWidth = 11
@@ -43,13 +65,12 @@ export function stations(scene, placements) {
     })
     mesh(
       token,
-      new T.PlaneGeometry(2.18, 2.18),
-      new T.MeshBasicMaterial({ map, transparent: true }),
+      new T.PlaneGeometry(4.92, 4.92),
+      new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }),
       0,
       0.2,
       0,
     ).rotation.x = -Math.PI / 2
-    ring(token, bright, 0, 0.06, 0, 1.47, 0.063)
     const outer = group(token)
     for (let j = 0; j < 12; j++) {
       const angle = (Math.PI * j) / 6
@@ -65,14 +86,19 @@ export function stations(scene, placements) {
       ).rotation.y = angle
     }
     batch(outer)
-    glow(token, color, 0, 0.03, 0, 5, 0.28)
-    return { outer, token, disk }
+    return { outer, token, refill }
   })
   return (now, state) => {
-    for (const [k, { outer, token, disk }] of docks.entries()) {
+    for (let k = 0; k < docks.length; k++) {
+      const { outer, token, refill } = docks[k]
       const remaining = state.respawns[k] - Math.max(0, state.tick)
       token.visible = remaining <= 0
-      disk.visible = token.visible || remaining < 150
+      refill.visible = !token.visible
+      if (refill.visible) {
+        const steps = Math.floor(64 * Math.max(0, 1 - remaining / (14 * 60)))
+        refill.geometry.setDrawRange(0, steps * 6)
+        continue
+      }
       outer.rotation.y = now * (0.9 + 0.18 * k)
       outer.scale.setScalar(0.98 + Math.sin(now * 4 + k) * 0.052)
     }

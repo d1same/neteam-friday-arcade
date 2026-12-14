@@ -1,4 +1,5 @@
-import { T, group, box, cyl, mesh, light, batch, surface, canvasMap, pi } from './graphics.js'
+import { T, group, cyl, light, batch, surface, canvasMap } from './graphics.js'
+import { box } from './trackside.js'
 import { obstacleLane } from '../shared/maps.mjs'
 
 export function roadworks(scene, track) {
