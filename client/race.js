@@ -1,5 +1,6 @@
 import {
   T,
+  retireModels,
   pi,
   group,
   mesh,
@@ -19,6 +20,7 @@ import {
 import { clamp } from '../shared/world.mjs'
 import { roadworks } from './roadworks.js'
 import { challenges, scenery } from './circuits.js'
+import { velocity } from './velocity.js'
 import { motor } from './audio.js'
 
 function bodywork(parent, mat, ribs) {
@@ -54,7 +56,7 @@ function bodywork(parent, mat, ribs) {
   g.computeVertexNormals()
   mesh(parent, g, mat)
 }
-function car(scene, color) {
+function car(scene, color, number) {
   const root = group(scene),
     body = group(root),
     parts = group(body)
@@ -97,7 +99,30 @@ function car(scene, color) {
   box(parts, black, 0, 0.2, -2.135, 1.99, 0.13, 0.26, 0.04)
   box(parts, black, 0, 1.12, -1.98, 2.08, 0.066, 0.3, 0.02).rotation.x = 0.07
   box(parts, red, 0, 0.713, -2.218, 1.76, 0.028, 0.02)
-  const jets = []
+  const jets = [],
+    rims = []
+  const stripe = light(0xf5f4ed, 1.18)
+  // Contrasting livery, wing fasteners and identification visible from behind.
+  for (const s of [-1, 1]) {
+    box(parts, stripe, 0.26 * s, 1.371, -0.26, 0.11, 0.018, 0.93).rotation.x = 0.02
+    box(parts, chrome, s * 0.86, 1.152, -1.978, 0.095, 0.01, 0.242)
+    box(parts, paint, s * 0.86, 1.124, -2.137, 0.286, 0.035, 0.017)
+    box(parts, paint, s * 0.98, 0.39, -2.128, 0.055, 0.27, 0.212, 0.016)
+    box(parts, chrome, s * 0.875, 0.248, -2.213, 0.079, 0.074, 0.038, 0.014)
+    for (let n = 0; n < 3; n++)
+      box(parts, stripe, s * (0.94 - n * 0.076), 1.16, -1.984, 0.031, 0.008, 0.298).rotation.y = -0.26
+  }
+  textPlane(
+    body,
+    'N  /  ' + String(number).padStart(2, '0'),
+    0,
+    1.131,
+    -2.143,
+    1.03,
+    0.102,
+    '#eefbff',
+    '#11131a',
+  ).rotation.y = pi
   for (let i = 0; i < 6; i++) {
     const z = -1.6 + i * 0.141
     box(parts, black, 0, 1.019 + i * 0.046, z, 1.31, 0.043, 0.093, 0.013).rotation.x = -0.25
@@ -135,8 +160,11 @@ function car(scene, color) {
       cyl(parts, rubber, s * 0.951, 0.365, z, 0.383, 0.383, 0.313, 32).rotation.z = pi / 2
       cyl(parts, black, s * 1.11, 0.365, z, 0.285, 0.285, 0.018).rotation.z = pi / 2
       cyl(parts, chrome, s * 1.123, 0.365, z, 0.094, 0.094, 0.023).rotation.z = pi / 2
-      for (let j = 0; j < 5; j++)
-        box(parts, chrome, s * 1.126, 0.365, z, 0.018, 0.5, 0.027).rotation.x = (j * pi) / 5
+      const rim = group(body, s * 1.126, 0.365, z)
+      ring(parts, chrome, s * 1.119, 0.365, z, 0.28, 0.013).rotation.z = pi / 2
+      for (let j = 0; j < 5; j++) box(rim, chrome, 0, 0, 0, 0.018, 0.54, 0.032).rotation.x = (j * pi) / 5
+      batch(rim)
+      rims.push(rim)
     }
   }
   batch(parts)
@@ -157,7 +185,7 @@ function car(scene, color) {
     0.056,
     0,
   ).rotation.x = -pi / 2
-  return { root, body, jets, red }
+  return { root, body, jets, red, rims, shadow: root.children.at(-1) }
 }
 function circuit(scene, track) {
   const { length: L, bend, road, strips } = track
@@ -318,17 +346,34 @@ function circuit(scene, track) {
 export function race({ scene, camera, burst }, id, track) {
   const { road } = track
   circuit(scene, track)
+  const rush = velocity(camera, 0x9cdeff)
   const cars = new Map(),
     updateRoadworks = roadworks(scene, track)
   return (state, p, now, delta) => {
+    retireModels(cars, state.players)
     updateRoadworks(state.renderTick)
-    for (const q of state.players) {
-      if (!cars.has(q.id)) cars.set(q.id, car(scene, q.id === id ? 0xff5a06 : q.color))
-      const { root, body, jets, red } = cars.get(q.id),
+    for (const [index, q] of state.players.entries()) {
+      if (!cars.has(q.id)) cars.set(q.id, car(scene, q.id === id ? 0xff5a06 : q.color, index + 1))
+      const { root, body, jets, red, rims, shadow } = cars.get(q.id),
         a = road(q.s, q.lane)
       root.visible = !q.left
       root.position.set(a.x, q.y, a.z)
-      body.rotation.x = q.flight ? Math.cos((Math.PI * q.flight) / 35) * 0.21 : 0
+      for (const rim of rims) rim.rotation.x = q.s / 0.383
+      shadow.position.y = 0.055 - q.y
+      shadow.material.opacity = 1 / (1 + q.y * 0.52)
+      shadow.scale.setScalar(1 + q.y * 0.14)
+      // Suspension response on braking, impacts and jumps.
+      body.rotation.x = q.flight
+        ? Math.cos((Math.PI * q.flight) / 35) * 0.21
+        : q.brake
+          ? 0.031
+          : q.turbo
+            ? -0.018
+            : 0
+      body.position.y =
+        q.bump > 0
+          ? 0.24 * q.bump * Math.sin(q.bump * 38)
+          : Math.min(0.009, q.speed * 0.00019) * Math.sin(q.s * 0.75)
       root.rotation.y = a.angle
       red.color.setHex(0xff1625).multiplyScalar(q.brake ? 8 : 2.75)
       if (q.ice && !q.finish) {
@@ -343,6 +388,7 @@ export function race({ scene, camera, burst }, id, track) {
       body.rotation.z = q.side * 0.0025
       jets.forEach((j) => {
         j.visible = !!q.turbo && !q.finish
+        j.scale.z = 1.28 + 0.34 * Math.sin(now * 37 + index) + 0.13 * Math.sin(now * 83)
         j.scale.z = 1 + Math.random() * 0.8
       })
       if (q.bump > 0.25) burst(a.x, 0.36, a.z, 0xffac35, 3, 4)
@@ -354,6 +400,7 @@ export function race({ scene, camera, burst }, id, track) {
     camera.rotateZ(clamp(-p.side * 0.0026, -0.045, 0.045))
     camera.fov += (58 + p.speed * 0.13 + (p.turbo ? 7 : 0) - camera.fov) * Math.min(1, delta * 5)
     camera.updateProjectionMatrix()
+    rush(now, p.finish ? 0 : p.turbo ? 0.89 : p.flight ? 0.6 : 0, delta)
     motor(p.finish ? 0 : p.speed, p.turbo)
   }
 }

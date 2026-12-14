@@ -4,7 +4,7 @@ import { extname, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { games, clamp, empty } from '../shared/world.mjs'
-import { createMatch, step, standings } from './match.mjs'
+import { createMatch, step, standings, joinLive } from './match.mjs'
 import { maps, modes } from '../shared/maps.mjs'
 import { Scores } from './scores.mjs'
 
@@ -51,7 +51,10 @@ const users = new Map(),
         mode: 'solo',
         mapId: Object.keys(maps[game])[0],
         members: [],
+        spectators: new Set(),
+        waiting: [],
         bots: 3,
+        difficulty: 'mixed',
         inputs: new Map(),
         match: null,
       },
@@ -63,18 +66,81 @@ const send = (u, data) => {
 const profile = ({ id, name, avatar, game }) => ({ id, name, avatar, game })
 const bots = ['Flux', 'Dash', 'Glitch', 'Bit', 'Echo', 'Nova', 'Switch', 'Pixel']
 function lobby() {
-  const online = [...users.values()].filter((u) => u.ws).map(profile)
+  const online = [...users.values()]
+    .filter((u) => u.ws)
+    .map((u) => ({ ...profile(u), watching: u.watching, queued: u.queued }))
   const info = [...rooms.values()].map((r) => ({
     game: r.game,
     mode: r.mode,
     mapId: r.mapId,
     playing: !!r.match,
+    audience: [...r.spectators].filter((u) => u.ws).length,
     bots: Math.min(9 - r.members.length, r.bots),
+    difficulty: r.difficulty,
     members: r.members.map(profile),
+    waiting: r.waiting.map(profile),
   }))
   for (const u of users.values()) send(u, { type: 'lobby', online, rooms: info })
 }
+// Spectators receive the existing broadcast, never a player, input slot or score.
+function sendStart(u, r) {
+  const match = r.match
+  send(u, {
+    type: 'start',
+    game: r.game,
+    seats: match.seats,
+    mode: match.mode,
+    mapId: match.mapId,
+    spectating: !!u.watching,
+    yaw: match.players.find((p) => p.id === u.id)?.yaw ?? 0,
+  })
+}
+function watch(u, game) {
+  if (u.game || u.watching || (u.queued && u.queued !== game)) return
+  const r = rooms.get(game)
+  if (!r?.match) return send(u, { type: 'error', message: 'This match is no longer live.' })
+  r.spectators.add(u)
+  u.watching = game
+  sendStart(u, r)
+  lobby()
+}
+function closeAudience(r, result) {
+  for (const u of r.spectators) {
+    u.watching = null
+    send(u, result ? { ...result, spectating: true } : { type: 'watchStopped' })
+  }
+  r.spectators.clear()
+}
+function admit(r) {
+  if (r.match) return
+  while (r.waiting.length && r.members.length < 9) {
+    const next = r.waiting.shift()
+    next.queued = null
+    next.game = r.game
+    r.members.push(next)
+  }
+}
+function queue(u, game) {
+  const r = rooms.get(game)
+  if (!r || u.game || u.queued || (u.watching && u.watching !== game)) return
+  u.queued = game
+  r.waiting.push(u)
+  admit(r)
+  lobby()
+}
+function unwatch(u) {
+  if (u.watching) {
+    rooms.get(u.watching).spectators.delete(u)
+    u.watching = null
+  }
+}
 function leave(u) {
+  unwatch(u)
+  if (u.queued) {
+    const room = rooms.get(u.queued)
+    room.waiting = room.waiting.filter((other) => other !== u)
+    u.queued = null
+  }
   const r = rooms.get(u.game)
   if (r) {
     r.members = r.members.filter((x) => x !== u)
@@ -82,16 +148,38 @@ function leave(u) {
     const p = r.match?.players.find((x) => x.id === u.id)
     if (p) p.left = true
     if (!r.members.length) {
+      closeAudience(r)
       r.match = null
-      r.bots = 3
+      if (!r.waiting.length) {
+        r.bots = 3
+        r.difficulty = 'mixed'
+        if (r.game === 'pulse') {
+          r.mapId = 'gap'
+          r.mode = 'solo'
+        }
+      }
     }
     u.game = null
+    admit(r)
   }
 }
 function enter(u, game) {
   const r = rooms.get(game)
-  if (!r || u.game) return
-  if (r.match || r.members.length >= 9)
+  if (!r || u.game || (u.watching && u.watching !== game) || (u.queued && u.queued !== game)) return
+  if (r.match && r.members.length < 9) {
+    const p = joinLive(r.match, profile(u))
+    if (!p) return send(u, { type: 'error', message: 'The last spot was taken. Try Join next.' })
+    leave(u)
+    r.members.push(u)
+    u.game = game
+    r.inputs.set(u.id, { ...empty(), yaw: p.yaw, pitch: p.pitch })
+    sendStart(u, r)
+    lobby()
+    return
+  }
+  if (u.queued || u.watching)
+    return send(u, { type: 'error', message: 'The room is full. Join next to wait for a seat.' })
+  if (r.members.length >= 9)
     return send(u, { type: 'error', message: 'This room is busy. Try again after the round.' })
   r.members.push(u)
   u.game = game
@@ -107,18 +195,11 @@ function start(r) {
       type: 'error',
       message: 'Add at least one bot or another player for a team match.',
     })
-  r.match = createMatch(r.game, roster, r.mapId, r.mode)
+  r.match = createMatch(r.game, roster, r.mapId, r.mode, r.difficulty)
   r.inputs.clear()
   for (const p of r.match.players) {
     r.inputs.set(p.id, { ...empty(), yaw: p.yaw })
-    send(users.get(p.id), {
-      type: 'start',
-      game: r.game,
-      seats: roster.length,
-      mode: r.mode,
-      mapId: r.mapId,
-      yaw: p.yaw,
-    })
+    if (!p.bot) sendStart(users.get(p.id), r)
   }
   lobby()
 }
@@ -162,7 +243,7 @@ wss.on('connection', (ws) => {
       clearTimeout(u.timeout)
       u.ws = ws
       users.set(id, u)
-      if (!u.game) {
+      if (!u.game && !u.watching) {
         update(u, d)
         if (d.auto) {
           const inUse = new Set(
@@ -172,16 +253,8 @@ wss.on('connection', (ws) => {
         }
       }
       send(u, { type: 'welcome', id, avatar: u.avatar, url: process.env.ARCADE_URL || '' })
-      const match = rooms.get(u.game)?.match
-      if (match)
-        send(u, {
-          type: 'start',
-          game: u.game,
-          seats: match.players.length,
-          mode: match.mode,
-          mapId: match.mapId,
-          yaw: match.players.find((p) => p.id === id).yaw,
-        })
+      const current = rooms.get(u.game || u.watching)
+      if (current?.match) sendStart(u, current)
       lobby()
       return
     }
@@ -190,6 +263,12 @@ wss.on('connection', (ws) => {
     if (d.type === 'ping') send(u, { type: 'pong', now: d.now })
     if (d.type === 'profile' && !r?.match) {
       update(u, d)
+      lobby()
+    }
+    if (d.type === 'watch') watch(u, d.game)
+    if (d.type === 'queue') queue(u, d.game)
+    if (d.type === 'unwatch') {
+      unwatch(u)
       lobby()
     }
     if (d.type === 'join') enter(u, d.game)
@@ -231,6 +310,15 @@ wss.on('connection', (ws) => {
       if (d.mode === 'relay') r.mapId = 'port'
       lobby()
     }
+    if (
+      d.type === 'difficulty' &&
+      r.members[0] === u &&
+      !r.match &&
+      ['casual', 'mixed', 'sharp'].includes(d.difficulty)
+    ) {
+      r.difficulty = d.difficulty
+      lobby()
+    }
     if (d.type === 'bots' && r.members[0] === u && !r.match) {
       r.bots = Math.round(number(d.count, 0, 8))
       lobby()
@@ -245,6 +333,9 @@ wss.on('connection', (ws) => {
         pitch: number(d.pitch, -1.54, 1.54),
         jump: !!d.jump,
         use: !!d.use,
+        hook: !!d.hook,
+        charge: !!d.charge,
+        cancelCharge: !!d.cancelCharge,
         dash: !!d.dash,
         fire: !!d.fire,
 
@@ -254,7 +345,9 @@ wss.on('connection', (ws) => {
       // Preserve the click's view even if pointerup and a mouse move
       // arrive before the next simulation tick.
       const tap = old?.tap || (sample.fire && !old?.fire ? { ...sample } : false)
-      r.inputs.set(u.id, { ...sample, tap })
+      const hookTap =
+        old?.hookTap || (sample.hook && !old?.hook ? { yaw: sample.yaw, pitch: sample.pitch } : false)
+      r.inputs.set(u.id, { ...sample, tap, hookTap })
     }
   })
   ws.on('close', () => {
@@ -267,7 +360,7 @@ wss.on('connection', (ws) => {
       users.delete(u.id)
       lobby()
     }
-    if (r?.match) {
+    if (r?.match || u.watching || u.queued) {
       u.timeout = setTimeout(drop, 12000)
       lobby()
     } else drop()
@@ -296,20 +389,32 @@ setInterval(() => {
       if (!m) continue
       for (const i of r.inputs.values())
         if (now - i.at > 450)
-          Object.assign(i, empty(), { yaw: i.yaw, pitch: i.pitch, tap: false, use: false })
+          Object.assign(i, empty(), {
+            yaw: i.yaw,
+            pitch: i.pitch,
+            tap: false,
+            hookTap: false,
+            use: false,
+            charge: false,
+            cancelCharge: true,
+          })
       if (step(m, r.inputs)) {
         const rows = standings(m)
         scores.save(r.game, rows, Date.now(), m.mapId, m.mode)
-        for (const u of r.members) send(u, { type: 'end', game: r.game, mapId: m.mapId, mode: m.mode, rows })
+        const result = { type: 'end', game: r.game, mapId: m.mapId, mode: m.mode, rows }
+        for (const u of r.members) send(u, result)
+        closeAudience(r, result)
         r.match = null
+        admit(r)
         lobby()
-      } else if (m.tick % (m.game === 'pulse' ? 2 : 3) === 0) {
+      } else if (m.tick % (m.game === 'apex' ? 3 : 2) === 0) {
         const { tick, end, players, events, cores, bolts } = m
         const msg = JSON.stringify(
-          { type: 'frame', team: m.team, tick, end, players, events, cores, bolts },
+          { type: 'frame', team: m.team, respawns: m.respawns, tick, end, players, events, cores, bolts },
           (_, v) => (typeof v === 'number' ? Math.round(v * 10000) / 10000 : v),
         )
-        for (const { ws } of r.members) if (ws?.readyState === 1 && ws.bufferedAmount < 24576) ws.send(msg)
+        for (const { ws } of [...r.members, ...r.spectators])
+          if (ws?.readyState === 1 && ws.bufferedAmount < 24576) ws.send(msg)
         m.events = []
       }
     }

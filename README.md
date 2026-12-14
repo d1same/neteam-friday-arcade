@@ -2,14 +2,22 @@
 
 Three original multiplayer games for the Neteam Solutions LAN. Host one Docker container, open the lobby in a desktop browser and play with up to nine people per game. Artwork, fonts, sounds and game code run locally after installation.
 
-![Neteam Arcade lobby](docs/lobby.jpg)
+![Live match options in Neteam Arcade](docs/live.jpg)
 
 ## Get a game going
 
 1. Use a recent desktop browser with hardware acceleration and WebGL 2, a keyboard and a mouse. Click your portrait in the upper right to choose a display name and one of nine office and IT characters. **Save profile** remembers your choice in this browser.
 2. Click **Play now** to open a room or **Join room** to join a teammate. **Invite players** copies the lobby link. Use the server's LAN address when inviting from another machine.
-3. The first person in the room is the host. Choose a mode in Pulse Arena, pick a map and set the number of computer rivals, wait for your teammates and click **Start match**. Computer rivals make room for people automatically.
-4. Press **Tab** to see standings, **F** for fullscreen and **M** for sound. Open **Menu** to leave. The round continues for everyone else. Each game has its own room. Players arriving mid-round wait until the next start.
+3. The first person in the waiting room is the host. Choose a mode in Pulse Arena, pick a map and set the number of computer rivals. **Mixed skill** is the default. Choose **Casual** for a gentler pace or **Competitive** for a challenge. Click **Start match** when everyone is ready.
+4. Press **Tab** to see standings, **F** for fullscreen and **M** for sound. Open **Menu** to leave. The round continues for everyone else. Each game has its own room.
+
+### Arriving during a match
+
+- **Join live** puts you in an open seat or replaces a bot. A substitute driver takes over the car’s position in the race. In Relay Siege, if the seat has no life left, you enter at the next round.
+- **Watch live** lets you follow the action without using a player seat. Switch players with the arrow keys, number keys 1–9 or the player selector. Use **Join live** to start playing when a seat is available.
+- **Join next** holds your place in line. You can watch while waiting. When the match ends, the server offers available seats in order of arrival.
+
+![Following a player in Pulse Arena](docs/watch.jpg)
 
 ### Meet the crew
 
@@ -29,9 +37,11 @@ One hit scores a tag. Pick a mode in the waiting room.
 
 Team modes need at least two participants, including bots. Look for matching armbands and name colors. Friendly tags are disabled.
 
-Use WASD to move, Space to jump and Shift to dash, including in midair. The glowing pads launch you over cover on the three elevated maps. Click once to capture the mouse, then aim and click or hold to tag. Esc releases the mouse. In **Settings** or the in-game **Menu**, set sensitivity and turn on **Invert mouse Y** to look up by pulling back. The browser saves these preferences. The cyan dial on the glove refills between shots.
+Use WASD to move, Space to jump and Shift to dash, including in midair. Glowing pads launch you across gaps or over cover. Right-click a surface to [grapple](docs/grapple.jpg) toward it. Right-click again to release early. Click once to capture the mouse, then aim and click or hold to tag. Esc releases the mouse. In **Settings** or the in-game **Menu**, set sensitivity and turn on **Invert mouse Y** to look up by pulling back. The browser saves these preferences. The cyan dial on the glove refills between shots.
 
-Each arena measures 88 × 88 units, up from 56 × 56. Try the new side routes around the perimeter.
+Each arena measures 88 × 88 units.
+
+- [**Airgap**](docs/airgap.jpg) is the default arena. Two rooftop offices face each other across a 28 m gap. Three jump pads on each side launch you across open sky.
 
 - [**Breakwater**](docs/port.jpg) has two loading yards, warehouse lanes, stacked containers and no launch pads. Choosing Relay siege starts here. The host can switch maps.
 - **Skybridge** connects two buildings above a ground-level passage. Take any of four staircases, launch onto the bridge from the inner pads or ride a corner pad to a roof.
@@ -56,15 +66,23 @@ Brake before the tighter corners. Higher speeds now push you farther out, rail s
 
 ### Void Shift
 
-![Ships competing for energy cores in Void Shift](docs/orbit.jpg)
+![Charged shot and three midfield pickups in Void Shift](docs/charged.jpg)
 
-Use WASD to fly, aim with the mouse, hold click to fire and press Shift to dash. Avoid asteroids and keep moving. A gold core earns one point and a knockout earns three. First to 60 points or highest score after 150 seconds wins. Choose **Outer Belt** for scattered cover, **Twin Rift** for parallel lanes or **The Eye** for a ring of rocks around one giant asteroid.
+Use WASD to fly, aim with the mouse, hold left-click to fire and press Shift to dash. Avoid asteroids and keep moving. A gold core earns one point and a knockout earns three. First to 60 points or highest score after 150 seconds wins. Choose **Outer Belt** for scattered cover, **Twin Rift** for parallel lanes or **The Eye** for a ring of rocks around one giant asteroid.
+
+Hold **Space** or **right-click** to charge, then release. A half charge (0.6 s) deals two damage. A full charge (1.2 s) deals three.
+
+Look for three pickups near the center of every flight map. Each appears on the radar and returns 14 seconds after collection.
+
+- **Green repair** restores up to two health points, capped at three.
+- **Blue shield** protects your ship for five seconds.
+- **Pink overcharge** doubles charging speed and shortens the cooldown for eight seconds.
 
 The field scales once at the start, counting both human pilots and bots. A single ship gets 64 × 40 units, two get 80 × 50, three to five get 96 × 60, and six to nine get 128 × 80 with 15 cores. The camera follows your ship. Use the radar to track players and cores beyond the screen.
 
 ### Graphics
 
-High quality adds a glow around bright lights and lasers on supported hardware. Balanced keeps shadows and reflections at a lower resolution. Performance reduces rendering resolution and skips dynamic shadows, environment reflections and bloom. Change quality in lobby Settings before joining a match.
+High quality adds a glow around bright lights and lasers on supported hardware. Balanced keeps shadows and reflections at a lower resolution. Performance reduces rendering resolution and skips dynamic shadows, environment reflections and bloom. Change quality in lobby Settings before joining a match. If frame rates stay low, the game automatically lowers render resolution and can disable bloom for the match.
 
 ## Run with Docker
 
@@ -96,7 +114,7 @@ This is a fresh arcade. Stop the prior service using the same port, or choose a 
 
 ### Standings and data
 
-The server simulates all games at 60 ticks per second. It sends 30 snapshots per second for Pulse Arena and 20 for the other games. It owns movement, collisions, hits, timers and scores. For laser tags, the server reconstructs the camera and interpolated players at the time of the displayed frame, checks cover and tests the head, torso and legs. This compensation is limited to 200 ms. Older or invalid views use current positions. Clothing and hair are cosmetic. Watch round-trip latency in ms and local rendering speed in FPS in the match HUD. Try Performance quality if FPS is low. A disconnected player has 12 seconds to return to an active match in the same browser.
+The server simulates all games at 60 ticks per second. It sends 30 snapshots per second for Pulse Arena and Void Shift and 20 for Apex Rush. It owns movement, collisions, hits, timers and scores. For laser tags, the server reconstructs the camera and interpolated players at the time of the displayed frame, checks cover and tests the head, torso and legs. This compensation is limited to 200 ms. Older or invalid views use current positions. Clothing and hair are cosmetic. Watch round-trip latency in ms and local rendering speed in FPS in the match HUD. Try Performance quality if FPS is low. A disconnected player has 12 seconds to return to an active match in the same browser.
 
 The server stores completed matches in `/data/arcade.db` in the Docker volume. Recreating the container keeps standings. A profile is tied to this browser's local storage for this hostname and port. Clearing it or moving to another device creates a new identity. Names are display labels and can repeat.
 
@@ -109,6 +127,8 @@ The server stores completed matches in `/data/arcade.db` in the Docker volume. R
 
 Use Node.js 24 and npm. Run `npm ci`, `npm run build` and `npm start`. Outside Docker the server uses the local `data` directory by default. Set `PORT` and `DATA_DIR` to override.
 
-`npm test` runs the game, persistence and WebSocket tests. These include nine clients plus a tenth attempting to join a full room. For a browser walkthrough, install Chromium with `npx playwright install chromium`, build the client and run `npm run test:browser`. Set `LEVEL=0`, `1` or `2` to exercise each game’s first, second or third map. Use `LEVEL=3` for Breakwater, `MODE=teams` or `MODE=relay` to test the new rules, and `FULL_ROOM=1` to fill seats with bots. Set `USE_GPU=1` to test with locally installed Google Chrome and `FULL_RACE=1` to play through a complete race and check the results. Test databases are temporary. Browser captures go in `reports/`.
+`npm test` runs the game, persistence and WebSocket tests. These include nine clients plus a tenth attempting to join a full room. For a browser walkthrough, install Chromium with `npx playwright install chromium`, build the client and run `npm run test:browser`. Set `LEVEL=0`, `1` or `2` to exercise each game’s first, second or third map. Use `LEVEL=3` for Ice Station, `LEVEL=4` for Breakwater, `MODE=teams` or `MODE=relay` to test the new rules, and `FULL_ROOM=1` to fill seats with bots. Set `USE_GPU=1` to test with locally installed Google Chrome and `FULL_RACE=1` to play through a complete race and check the results. Test databases are temporary. Browser captures go in `reports/`.
+
+Run `node test/spectate.mjs` for two-browser checks of watching, queueing and live substitution. Run `node test/performance.mjs` to measure local frame times with eight bots in each game. Use `USE_GPU=1` to run with installed Chrome.
 
 See the [artwork prompts](docs/cover-art.md) and [third-party notices](docs/third-party.md).

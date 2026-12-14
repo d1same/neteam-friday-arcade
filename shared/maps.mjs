@@ -85,7 +85,44 @@ const plazaSpawn = [
   [0, -8],
   [0, 0],
 ]
+// Two rooftop offices separated by open air. Every launch lane has a clear
+// approach, landing area and a solid opposite wall for the grapple.
+const gapBlocks = []
+for (const s of [-1, 1]) {
+  gapBlocks.push([0, 42 * s, 88, 4, 10, 0, 'office'])
+  for (const end of [-1, 1]) {
+    gapBlocks.push(
+      [14 * end, 32 * s, 6, 7, 5.6, 0, 'suite'],
+      [37 * end, 28 * s, 5, 10, 4.4, 0, 'suite'],
+      [9 * end, 22 * s, 3, 3, 1.75, 0, 'case'],
+      [19 * end, 22 * s, 3, 3, 1.75, 0, 'case'],
+    )
+  }
+}
 export const arenas = {
+  gap: {
+    name: 'Airgap',
+    sky: 'city',
+    gap: 14,
+    hint: 'Three launch lanes per roof. Right-click a surface to grapple across the gap.',
+    pads: [-1, 1].flatMap((s) => [-28, 0, 28].map((x) => [x, s * 18])),
+    blocks: gapBlocks,
+    spawns: [
+      [0, -32],
+      [0, 32],
+      [28, -32],
+      [-28, 32],
+      [-28, -32],
+      [28, 32],
+      [21, -36],
+      [-21, 36],
+      [-21, -36],
+    ],
+    sites: [
+      { x: -27, z: 26, name: 'A' },
+      { x: 27, z: 26, name: 'B' },
+    ],
+  },
   bridge: {
     name: 'Skybridge',
     sky: 'midnight',
@@ -277,7 +314,25 @@ export function flightField(mapId, seats = 1) {
         if (scale === 2) rocks.push([side * halfX * 0.21, end * halfZ * 0.69, 2.05])
       }
   }
-  const layout = { ...base, halfX, halfZ, rocks, coreCount: Math.round(8 * scale) - 1 }
+  const pickups = []
+  // Start with a triangle around midfield. Search adjacent angles to keep
+  // pickup rings reachable, especially around The Eye's central asteroid.
+  const mid = mapId === 'eye' ? rocks[0][2] + 3.5 : 7.5 * Math.sqrt(scale)
+  for (const kind of ['repair', 'guard', 'overdrive']) {
+    for (let n = 0; n < 48; n++) {
+      const a = (pickups.length * Math.PI * 2) / 3 + Math.PI / 2 + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 0.17
+      const x = Math.round(mid * Math.cos(a) * 10) / 10,
+        z = Math.round(mid * Math.sin(a) * 10) / 10
+      if (
+        rocks.some(([j, k, r]) => Math.hypot(x - j, z - k) < r + 2.45) ||
+        pickups.some((pt) => Math.hypot(pt.x - x, pt.z - z) < 5)
+      )
+        continue
+      pickups.push({ x, z, kind })
+      break
+    }
+  }
+  const layout = { ...base, halfX, halfZ, rocks, pickups, coreCount: Math.round(8 * scale) - 1 }
   layouts.set(key, layout)
   return layout
 }
@@ -298,6 +353,7 @@ export const sites = [
 export const radius = 44
 // Side routes expand the old central courts into the new perimeter.
 for (const map of Object.values(arenas)) {
+  if (map.gap) continue
   map.blocks = [...map.blocks]
   for (const side of [-1, 1])
     for (const end of [-1, 1]) {

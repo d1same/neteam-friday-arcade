@@ -2,6 +2,7 @@ import { prepareTeams, teamSpawn, resetRound, teamStep, relayGoal } from './team
 import { replayView } from '../shared/view.mjs'
 import { trace } from '../shared/trace.mjs'
 import {
+  chargeTicks,
   floorAt,
   cornerSpeed,
   dt,
@@ -34,9 +35,14 @@ function spawn(p, game, index) {
     hp: 3,
     cool: 0,
     launch: 0,
+    ...(game === 'pulse'
+      ? { hook: null, hookHeld: false, hookCool: 0, hookTime: 0, bank: z < 0 ? -1 : 1 }
+      : {}),
     dash: 0,
   })
   if (game === 'orbit') {
+    p.charge = 0
+    p.guard = p.overdrive = 0
     const { halfX, halfZ } = flightField(p.mapId, p.seats)
     const a = (tau * index) / Math.max(2, p.seats)
     p.x = Math.cos(a) * (halfX - 2.6)
@@ -62,30 +68,46 @@ function spawn(p, game, index) {
     })
 }
 
-function core(cores, { rocks, halfX, halfZ }) {
+function core(cores, { rocks, pickups, halfX, halfZ }) {
   for (let i = 0; i < 100; i++) {
     const c = { x: (Math.random() * 2 - 1) * (halfX - 3), z: (Math.random() * 2 - 1) * (halfZ - 3) }
-    if (!rocks.some(([x, z, r]) => distance(c, { x, z }) < r + 1.8) && !cores.some((k) => distance(c, k) < 4))
+    if (
+      !pickups.some((item) => distance(item, c) < 3.5) &&
+      !rocks.some(([x, z, r]) => distance(c, { x, z }) < r + 1.8) &&
+      !cores.some((k) => distance(c, k) < 4)
+    )
       return c
   }
   return { x: halfX - 3, z: 0 }
 }
 
-export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo') {
+// Interleave confident and novice players so neighboring teams get a mix.
+// Pace changes the simulated controls. Physics and hit volumes stay identical.
+const styles = [0.26, 0.62, 0.43, 0.19, 0.54, 0.68, 0.34, 0.5, 0.37]
+function botLevel(slot, difficulty) {
+  const baseline = styles[slot % styles.length]
+  return difficulty === 'casual' ? baseline * 0.48 : difficulty === 'sharp' ? baseline + 0.28 : baseline
+}
+export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo', difficulty = 'mixed') {
   const m = {
     game,
     mode,
     mapId,
+    seats: roster.length,
     field: game === 'orbit' ? flightField(mapId, roster.length) : undefined,
     tick: -180,
     players: [],
     events: [],
     history: [],
     cores: [],
+    respawns: game === 'orbit' ? [0, 0, 0] : undefined,
     bolts: [],
     end: games[game].duration * 60,
   }
   const reserved = new Set(roster.filter((q) => !q.bot).map((q) => q.avatar))
+  let slot = 0
+  m.skill = new Map()
+  m.sight = new Map()
   for (const [n, user] of roster.entries()) {
     const p = {
       ...user,
@@ -99,6 +121,7 @@ export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo'
       top: 0,
     }
     if (p.bot) {
+      m.skill.set(p.id, botLevel(slot++, difficulty))
       p.avatar = Array.from({ length: 9 }, (_, i) => (i + n) % 9).find((a) => !reserved.has(a)) ?? n
       reserved.add(p.avatar)
     }
@@ -113,26 +136,125 @@ export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo'
   return m
 }
 
-function damage(m, p, q) {
-  if (!q || q.shield || q.dead || q.left || (m.team && p.team === q.team)) return
+// Preserve roster indices and world geometry for browsers already in the match.
+export function joinLive(m, user) {
+  const { game, mode, mapId, players } = m
+  const replaceable = players.filter((p) => p.left || p.bot)
+  const live = players.filter((p) => !p.left)
+  const prior = replaceable.find((p) => p.id === user.id)
+  if (prior) {
+    prior.left = false
+    return prior
+  }
+  const side =
+    m.team &&
+    [0, 1].sort(
+      (a, b) =>
+        live.filter((q) => q.team === a && !q.bot).length - live.filter((q) => q.team === b && !q.bot).length,
+    )[0]
+  const priority = (p) => (p.left ? 1 : 0) + (p.team === side ? 2 : 0) + (p.dead || p.finish ? -4 : 0)
+  const old = replaceable.sort((a, b) => priority(b) - priority(a) || (a.s || 0) - (b.s || 0))[0]
+  if (!old && players.length === 9) return null
+  const n = old ? players.indexOf(old) : players.length
+  const p = {
+    ...user,
+    mapId,
+    score: 0,
+    deaths: 0,
+    shots: 0,
+    hits: 0,
+    streak: 0,
+    top: 0,
+    seats: game === 'orbit' ? m.seats : undefined,
+  }
+  spawn(p, game, n)
+  if (m.team) {
+    p.team = old?.team ?? n % 2
+    p.slot = old?.slot ?? Math.floor(n / 2)
+    teamSpawn(m, p)
+    if (mode === 'relay' && m.tick > 0) {
+      if (!old || old.dead || old.left || m.team.restart) p.dead = 1
+      else {
+        for (const prop of [
+          'x',
+          'y',
+          'z',
+          'vx',
+          'vy',
+          'vz',
+          'pitch',
+          'yaw',
+          'shield',
+          'cool',
+          'launch',
+          'dash',
+          'bank',
+        ])
+          p[prop] = old[prop]
+      }
+    }
+  }
+  if (game === 'orbit') {
+    // Keep the original field and select the clearest spot around its edge.
+    let best = -Infinity
+    const f = m.field
+    for (let i = 0; i < 18; i++) {
+      const a = (tau * i) / 18
+      const pt = { x: Math.cos(a) * (f.halfX - 2.6), z: Math.sin(a) * (f.halfZ - 2.6) }
+      if (f.rocks.some(([x, z, r]) => distance(pt, { x, z }) < r + 1.1)) continue
+      const clearance = Math.min(...live.filter((q) => q !== old).map((q) => distance(q, pt)))
+      if (clearance > best) {
+        best = clearance
+        Object.assign(p, pt, { yaw: Math.atan2(-pt.x, -pt.z) })
+      }
+    }
+  }
+  if (game === 'apex' && m.tick > 0) {
+    const tail = live.filter((q) => !q.finish && q !== old).sort((a, b) => a.s - b.s)[0]
+    if (old && !old.left && !old.finish) {
+      for (const key of ['s', 'speed', 'lane', 'side', 'fuel', 'flight', 'y', 'ice', 'boost'])
+        p[key] = old[key]
+    } else if (tail) {
+      p.s = tail.s - 7
+      p.lane = tail.lane
+      p.speed = tail.speed
+    }
+    p.score = Math.max(0, Math.floor(p.s / circuits[mapId].length))
+    p.inherited = p.score
+    p.partial = p.s > 0
+    p.lapStart = m.tick * dt
+  }
+  if (old) {
+    m.skill.delete(old.id)
+    m.sight.delete(old.id)
+    m.bolts = m.bolts.filter((b) => b.id !== old.id)
+  }
+  players[n] = p
+  return p
+}
+
+function damage(m, p, q, power = 1) {
+  if (!q || q.shield || q.guard || q.dead || q.left || (m.team && p.team === q.team)) return
   if (m.mode === 'teams') m.team.points[p.team]++
   p.hits++
-  if (m.game === 'orbit' && --q.hp > 0) {
+  if (m.game === 'orbit') q.hp = Math.max(0, q.hp - power)
+  if (m.game === 'orbit' && q.hp > 0) {
     m.events.push({ type: 'hit', id: p.id, target: q.id })
     return
   }
   q.deaths++
+  if (m.game === 'orbit') q.charge = 0
   q.dead = 1.65
   q.streak = 0
   p.score += m.game === 'orbit' ? 3 : 1
   p.top = Math.max(p.top, ++p.streak)
   m.events.push({ type: 'tag', id: p.id, target: q.id, x: q.x, y: q.y, z: q.z, streak: p.streak })
 }
-function shot(m, p, i) {
+function shot(m, p, i, power = 1) {
   p.shots++
   p.shield = 0
   if (m.game === 'pulse') {
-    p.cool = p.bot ? 1.06 : 0.57
+    p.cool = p.bot ? 1.78 - 0.74 * m.skill.get(p.id) + (m.skill.get(p.id) < 0.18 ? 0.35 : 0) : 0.57
     const { source, targets, rewound } = replayView(m, p, i)
     const { hit, from, to } = trace(source, targets)
     const victim = m.players.find((q) => q.id === hit)
@@ -140,12 +262,56 @@ function shot(m, p, i) {
     m.events.push({ type: 'ray', from, to, id: p.id, shield, rewound })
     if (!shield) damage(m, p, victim)
   } else {
-    p.cool = p.bot ? 0.46 : 0.225
-    m.bolts.push({ id: p.id, x: p.x, z: p.z, vx: Math.sin(p.yaw) * 41, vz: Math.cos(p.yaw) * 41, life: 1.7 })
+    p.cool = p.bot
+      ? 0.91 - 0.47 * m.skill.get(p.id)
+      : (power === 3 ? 0.83 : power === 2 ? 0.54 : 0.225) * (p.overdrive ? 0.62 : 1)
+    const speed = 41 + (power - 1) * 10
+    m.bolts.push({
+      id: p.id,
+      x: p.x,
+      z: p.z,
+      vx: Math.sin(p.yaw) * speed,
+      vz: Math.cos(p.yaw) * speed,
+      life: 1.7,
+      power,
+    })
+    if (power > 1) m.events.push({ type: 'pulse', id: p.id, x: p.x, z: p.z, power })
   }
+}
+function flightFire(m, p, i) {
+  // Charge is counted by the simulation. Dropped connections and menu pauses cancel it.
+  if (i.cancelCharge) {
+    p.charge = 0
+    return
+  }
+  if (i.charge) {
+    if (!p.cool) p.charge = Math.min(chargeTicks, p.charge + (p.overdrive ? 2 : 1))
+  } else if (p.charge) {
+    const power = p.charge === chargeTicks ? 3 : p.charge >= chargeTicks / 2 ? 2 : 1
+    p.charge = 0
+    if (!p.cool) shot(m, p, i, power)
+  } else if ((i.fire || i.tap) && !p.cool) shot(m, p, i)
+}
+function gapGoal(m, p, k) {
+  if (p.y > 0 || Math.abs(p.z) < 14) return p
+  if (m.mode === 'relay' && p.z > 0) {
+    const n = (p.slot + m.team.round) % 2
+    const site = arenas.gap.sites[m.team.charge[1 - n] && p.team !== m.team.attack ? 1 - n : n]
+    if (distance(site, p) < 3) return p
+    if (Math.abs(p.x) < 10 && p.z > 26.8) return { x: 0, z: 26 }
+    return site
+  }
+  const side = Math.sign(p.z)
+  // Approach the nearest lane, then use the open corridor to change lanes.
+  const x = Math.abs(p.x) < 13 ? 0 : Math.sign(p.x) * 28
+  const target = (((Math.floor(m.tick / 300) + k) % 3) - 1) * 28
+  if (Math.abs(p.z) > 27.5) return { x, z: side * 26 }
+  if (Math.abs(p.z) > 24 && Math.abs(p.x - target) > 1) return { x: target, z: side * 26 }
+  return { x, z: side * 18 }
 }
 function botInput(m, p, k) {
   const i = empty(),
+    skill = m.skill.get(p.id),
     t = m.tick / 60 + k * 5
   if (m.game === 'apex') {
     const track = circuits[m.mapId],
@@ -157,16 +323,18 @@ function botInput(m, p, k) {
     let target =
       gate?.distance < 49 ? gate.lane : ice ? (ice[1] < 0 ? 4 : -4) : pad ? pad[1] : Math.sin(t * 0.72) * 3
     const hazard = nextObstacle(track, p.s, m.tick, p.speed)
-    if (hazard.distance < 54 && !(gate?.distance < hazard.distance)) {
+    if (hazard.distance < 27 + skill * 29 && !(gate?.distance < hazard.distance)) {
       if (hazard.type === 'jump') target = hazard.lane
       else if (Math.abs(target - hazard.lane) < 4.2) target = hazard.lane > 0 ? -4.9 : 4.9
     }
-    i.x = clamp(lane + (target - p.lane) * 0.29, -1, 1)
-    i.z = p.speed > 44 + (k % 5) * 2 ? 0 : 1
+    target += Math.sin(1.58 * t) * (1 - skill) * 1.98
+    i.x = clamp(lane + (target - p.lane) * (0.174 + skill * 0.113), -1, 1)
+    i.z = p.speed > 31 + skill * 21 ? 0 : 1
     if (p.speed > cornerSpeed(bend(p.s + 21)) + (k % 4)) i.z = -1
-    i.dash = i.z > 0 && Math.sin(t * 0.9) > 0.76
+    i.dash = i.z > 0 && Math.sin(t * 0.9) > 1.02 - skill * 0.26
     return i
   }
+  if (m.tick < (1.14 - skill * 0.92) * 60) return { ...i, yaw: p.yaw }
   const rivals = m.players
     .filter((q) => q !== p && !q.dead && !q.left && (!m.team || p.team !== q.team))
     .sort((a, b) => distance(p, a) - distance(p, b))
@@ -182,23 +350,31 @@ function botInput(m, p, k) {
   if (m.game === 'orbit') {
     const goal = [...m.cores].sort((a, b) => distance(p, a) - distance(p, b))[0]
     const angle = direction(p, goal) + Math.sin(t * 1.8) * 0.95
-    i.x = 0.72 * Math.sin(angle)
-    i.z = 0.72 * Math.cos(angle)
-    i.yaw = direction(p, { x: q.x + q.vx * d * 0.018, z: q.z + q.vz * d * 0.018 }) + Math.sin(t * 5) * 0.135
-    i.fire = q !== p && d < 26
+    const pace = 0.45 + skill * 0.29
+    i.x = pace * Math.sin(angle)
+    i.z = pace * Math.cos(angle)
+    i.yaw =
+      direction(p, { x: q.x + q.vx * d * 0.019 * skill, z: q.z + q.vz * d * 0.019 * skill }) +
+      Math.sin(t * 4.7) * (0.31 - skill * 0.16)
+    i.fire = q !== p && d < 15 + skill * 11 && Math.sin(t * 1.2) > -0.57
     i.dash = Math.sin(t) > 0.989
   } else {
     const { pads } = arenas[m.mapId]
-    const goal = m.mode === 'relay' || m.mapId === 'port' ? relayGoal(m, p, k) : null
+    const goal =
+      m.mapId === 'gap'
+        ? gapGoal(m, p, k)
+        : m.mode === 'relay' || m.mapId === 'port'
+          ? relayGoal(m, p, k)
+          : null
     const pad = goal
       ? [goal.x, goal.z]
       : !pads.length
         ? [q.x, q.z]
         : m.mapId === 'bridge' && p.y >= 5.99 && k % 3
           ? [p.x > 0 ? -18 : 18, 0]
-          : pads[(Math.floor(t / 6) + k) % 8]
-    i.yaw = a + Math.sin(t * 2.64) * 0.072
-    i.pitch = Math.atan2(q.y - p.y - 0.4, d || 1) + Math.cos(t * 2.1) * 0.055
+          : pads[(Math.floor(t / 6) + k) % pads.length]
+    i.yaw = a + Math.sin(t * 2.64) * (0.157 - skill * 0.088)
+    i.pitch = Math.atan2(q.y - p.y - 0.4, d || 1) + Math.cos(t * 2.1) * (0.109 - skill * 0.058)
     const go = direction(p, { x: pad[0], z: pad[1] })
     i.z = Math.cos(go - i.yaw)
     i.x = -Math.sin(go - i.yaw)
@@ -208,7 +384,11 @@ function botInput(m, p, k) {
       i.jump = i.dash = false
       if (goal === p) i.x = i.z = 0
     }
-    i.fire = q !== p && !!visible && Math.cos(t * 1.93) > 0.02
+    // Leave time to react after a respawn or when someone comes into view.
+    const seen = m.sight.get(p.id)
+    if (!visible || p.shield > 0) m.sight.delete(p.id)
+    else if (seen?.id !== q.id) m.sight.set(p.id, { id: q.id, tick: m.tick })
+    else i.fire = m.tick - seen.tick > Math.round(27 - 20 * skill) && Math.cos(t * 1.93) > -0.24
   }
   return i
 }
@@ -221,7 +401,8 @@ function raceTick(m, p, prev) {
   if (p.score > 0 && Math.floor(prev / trackLength) < p.score) {
     const lap = elapsed - p.lapStart
     p.lapStart = elapsed
-    p.best = Math.min(p.best || Infinity, lap)
+    if (!p.partial) p.best = Math.min(p.best || Infinity, lap)
+    p.partial = false
     m.events.push({ type: 'lap', id: p.id, time: lap })
     if (p.score === 3) {
       p.finish = elapsed
@@ -229,6 +410,20 @@ function raceTick(m, p, prev) {
     }
   }
 }
+function supplies(m, p) {
+  reduce(p, 'guard')
+  reduce(p, 'overdrive')
+  for (const [index, item] of m.field.pickups.entries()) {
+    if (m.respawns[index] > m.tick || distance(item, p) > 1.92) continue
+    if (item.kind === 'repair') {
+      if (p.hp >= 3) continue
+      p.hp = Math.min(3, p.hp + 2)
+    } else p[item.kind] = item.kind === 'guard' ? 5 : 8
+    m.respawns[index] = m.tick + 14 * 60
+    m.events.push({ type: 'pickup', id: p.id, ...item })
+  }
+}
+
 export function step(m, inputs) {
   m.tick++
   if (m.tick <= 0) return false
@@ -254,7 +449,12 @@ export function step(m, inputs) {
     motion[m.game](p, i, m.tick)
     if (m.game === 'apex') raceTick(m, p, prev)
     else {
-      if ((i.fire || i.tap) && !p.cool) shot(m, p, i.tap || i)
+      if (m.game === 'orbit') {
+        supplies(m, p)
+        if (!p.bot && !inputs.has(p.id)) p.charge = 0
+        else flightFire(m, p, i)
+      } else if ((i.fire || i.tap) && !p.cool) shot(m, p, i.tap || i)
+      i.hookTap = false
       i.tap = false
       if (m.game === 'orbit')
         for (const [k, c] of m.cores.entries())
@@ -283,12 +483,15 @@ export function step(m, inputs) {
         m.field.rocks.some(([x, z, r]) => distance(b, { x, z }) < r)
       )
         return false
-      const q = active.find((p) => p.id !== b.id && !p.dead && distance(p, b) < 1.1)
+      const q = active.find(
+        (p) => p.id !== b.id && !p.dead && distance(p, b) < 1.1 + ((b.power || 1) - 1) * 0.13,
+      )
       if (!q) return true
       damage(
         m,
         m.players.find((p) => p.id === b.id),
         q,
+        b.power,
       )
       return false
     })
@@ -324,7 +527,8 @@ export function standings(m) {
       const win = points
         ? winner === p.team
         : place === 1 && (m.game === 'apex' ? !!p.finish : p.score > 0) && list.length > 1
-      const xp = 10 + (win ? 25 : 0) + (m.game === 'apex' ? p.score * 10 : p.score * 2)
+      const score = p.score - (p.inherited || 0)
+      const xp = 10 + (win ? 25 : 0) + (m.game === 'apex' ? score * 10 : score * 2)
       return {
         id: p.id,
         name: p.name,
@@ -335,7 +539,7 @@ export function standings(m) {
         place,
         win,
         xp,
-        score: p.score,
+        score,
         hits: p.hits,
         shots: p.shots,
         deaths: p.deaths,

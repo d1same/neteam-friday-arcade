@@ -76,14 +76,14 @@ try {
     await page.locator('[data-act=join][data-game=' + game + ']').click({ timeout: 10000 })
     await page.locator('.waiting').waitFor()
     const levels = page.locator('.courses button')
-    const count = game === 'pulse' ? 4 : 3
+    const count = game === 'pulse' ? 5 : 3
     assert.equal(await levels.count(), count)
     if (game === 'pulse' && process.env.MODE) {
       await page.locator('[data-mode="' + process.env.MODE + '"]').click()
       await page.locator('[data-mode="' + process.env.MODE + '"][aria-pressed="true"]').waitFor()
     }
     const choice =
-      game === 'pulse' && process.env.MODE === 'relay' ? 3 : Number(process.env.LEVEL || 0) % count
+      game === 'pulse' && process.env.MODE === 'relay' ? 4 : Number(process.env.LEVEL || 0) % count
     await levels.nth((choice + 1) % count).click()
     await page
       .locator(

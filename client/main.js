@@ -25,6 +25,7 @@ import {
   Crown,
   Minus,
   Timer,
+  Eye,
 } from 'lucide'
 import { maps, modes, teamNames } from '../shared/maps.mjs'
 import { mapPicker, courseFilter } from './levels.js'
@@ -56,6 +57,7 @@ let id,
   rooms = [],
   page = 'Lobby',
   joined,
+  queued,
   controller,
   connected = false,
   replaced = false,
@@ -118,18 +120,36 @@ function lobby() {
     .map(([k, g]) => {
       const r = rooms.find((r) => r.game === k),
         n = r?.members.length || 0
-      const busy = r?.playing || n === 9
-      return `<article style="${theme(k)}" class="poster">
+      const detail =
+        k === 'pulse' ? '5 arenas · 3 modes' : k === 'apex' ? '3 circuits · 3 laps' : '3 sectors · 60 points'
+      const busy = n === 9
+      const live = r?.playing
+      return `<article style="${theme(k)}" class="poster ${live ? 'is-live' : ''}">
       <div class="art"></div>
-      <div class="poster-top"><span class="capacity">${icon(Users, 16)}${n ? `${n} / 9` : '1–9 players'}</span>
+      <div class="poster-top"><span class="capacity">${live ? `<b class="on-air">Live</b>${icon(Eye, 16)} ${r.audience} watching` : icon(Users, 16) + (n ? `${n} / 9` : '1–9 players')}</span>
       <button class="square" aria-label="How to play ${g.name}" data-act="info" data-game="${k}">${icon(Info, 18)}</button></div>
-      <div class="caption">${label(k)}<h2>${g.name}</h2>
-      <button class="launch" data-act="join" data-game="${k}" aria-label="${busy ? 'Unavailable' : n ? 'Join' : 'Play'} ${g.name}" ${!connected || busy ? 'disabled' : ''}>${busy ? (r.playing ? 'Match in progress' : 'Room full') : n ? 'Join room' : 'Play now'}${icon(busy ? Timer : ArrowRight, 21)}</button></div>
+      <div class="caption">${live ? `<span class="genre">${icon(symbols[k], 17)}${maps[k][r.mapId].name}${k === 'pulse' ? ' · ' + modes[r.mode].name : ''}</span>` : label(k)}<h2>${g.name}</h2><div class="game-detail">${live ? `${n} / 9 players${r.waiting.length ? ' · ' + r.waiting.length + ' waiting' : ''}` : n ? `Waiting room · ${maps[k][r.mapId].name}` : detail}</div>
+      ${live ? `${busy ? '' : `<button class="launch enter-live" data-act="join" data-game="${k}" aria-label="Join ${g.name} live">Join live ${icon(ArrowRight)}</button>`}<div class="live-actions"><button class="launch" data-act="watch" data-game="${k}" aria-label="Watch ${g.name} live">${icon(Eye, 19)}Watch live</button><button class="btn" data-act="queue" data-game="${k}" aria-label="Join next ${g.name} match">${icon(Timer, 17)}Join next</button></div>` : `<button class="launch" data-act="${busy ? 'queue' : 'join'}" data-game="${k}" aria-label="${busy ? 'Wait for' : n ? 'Join' : 'Play'} ${g.name}" ${!connected ? 'disabled' : ''}>${busy ? 'Join waitlist' : n ? 'Join room' : 'Play now'}${icon(busy ? Timer : ArrowRight, 21)}</button>`}</div>
     </article>`
     })
     .join('')}</section>
   <section class="people"><div class="row"><h3>${icon(Users, 22)}Online players <small>${online.length}</small></h3>${invite()}</div>
-    <div class="players">${online.map((p) => `<div class="person">${portrait(p.avatar)}<div><div class="who"><strong>${p.name}</strong>${p.id === id ? '<small>You</small>' : ''}</div><span><b class="dot"></b>${p.game ? games[p.game].name : 'In lobby'}</span></div></div>`).join('')}</div>
+    <div class="players">${online.map((p) => `<div class="person">${portrait(p.avatar)}<div><div class="who"><strong>${p.name}</strong>${p.id === id ? '<small>You</small>' : ''}</div><span><b class="dot"></b>${p.watching ? 'Watching ' + games[p.watching].name : p.queued ? 'Waiting for ' + games[p.queued].name : p.game ? games[p.game].name : 'In lobby'}</span></div></div>`).join('')}</div>
+  </section>`
+}
+function waitingRoom() {
+  const { game, waiting, members, playing, mapId } = queued
+  const position = waiting.findIndex((p) => p.id === id) + 1
+  const within = members.length + position <= 9
+  return `<section class="panel results queue" style="${theme(game)}">
+    ${label(game)}${title('Waiting room')}
+    <h3>${games[game].name} · ${maps[game][mapId].name}</h3>
+    <p>${members.length} / 9 players · ${playing ? 'Match live' : 'Room full'} · #${position} in line</p>
+    <p class="hint">${within ? 'Your seat is reserved for the next match.' : 'You’ll move up as seats open.'} ${playing ? 'Watch while you wait. Your place stays saved.' : ''}</p>
+    <div class="roster">${waiting.map((p, i) => `<div class="row"><small>#${i + 1}</small>${profile(p)}</div>`).join('')}</div>
+    ${playing && members.length < 9 ? `<button class="launch enter-live" data-act="join" data-game="${game}">Join live ${icon(ArrowRight)}</button>` : ''}
+    ${playing ? `<button class="launch" data-act="watch" data-game="${game}">${icon(Eye)}Watch live</button>` : ''}
+    <div class="row endnav">${action('Leave queue', ChevronLeft, 'leave')}${invite()}</div>
   </section>`
 }
 function room() {
@@ -138,12 +158,21 @@ function room() {
     host = joined.members[0]?.id === id
   return `<button class="back" data-act="leave">${icon(ChevronLeft, 17)} Back to lobby</button>
   <section class="waiting" style="${theme(k)}">
-  <article class="poster brief"><div class="art"></div><div class="caption">${label(k)}<h2>${g.name}</h2><p>${g.description}</p></div></article>
+  <article class="poster brief"><div class="art"></div><div class="caption">${label(k)}<h2>${g.name}</h2><p>${host ? 'Invite your coworkers, then start when everyone has joined. Bots give up their seats as people join.' : 'You’re in. The host will start the match when everyone has joined.'}${joined.waiting.length ? ' · ' + joined.waiting.length + ' waiting for a seat' : ''}</p></div></article>
   <div class="panel">
-    <div class="row"><h3>Ready room <small>${joined.members.length}/9</small></h3>${invite()}</div>
+    <div class="row"><h3>Waiting room <small>${joined.members.length}/9</small></h3>${invite()}</div>
     ${mapPicker(joined, host)}
     <div class="roster ${joined.members.length > 3 ? 'compact' : ''}">${joined.members.map((p, i) => `<div class="row">${profile(p)}${i === 0 ? `<span class="host">${icon(Crown, 15)} Host</span>` : ''}</div>`).join('')}</div>
-    <div class="row botrow"><strong>Computer rivals</strong><div class="counter">
+    <div class="row botrow"><strong>Computer rivals</strong><select aria-label="Bot difficulty" id="difficulty" ${host ? '' : 'disabled'}>${[
+      ['casual', 'Casual'],
+      ['mixed', 'Mixed skill'],
+      ['sharp', 'Competitive'],
+    ]
+      .map(
+        ([value, text]) =>
+          `<option value="${value}" ${joined.difficulty === value ? 'selected' : ''}>${text}</option>`,
+      )
+      .join('')}</select><div class="counter">
     <button class="square" data-act="minus" aria-label="Remove bot" ${!host || !joined.bots ? 'disabled' : ''}>${icon(Minus)}</button>${joined.bots}<button class="square" data-act="plus" aria-label="Add bot" ${!host || joined.members.length + joined.bots >= 9 ? 'disabled' : ''}>${icon(Plus)}</button></div></div>
     <h4>Controls</h4>${controls(k, joined.mode)}
     <p class="hint">${joined.members.length === 1 ? 'Solo results go to Practice. A second player makes it a LAN match.' : 'LAN match · Results count toward the leaderboard.'}</p>
@@ -157,7 +186,7 @@ function resultRows(rows, k, mode) {
 function resultPage() {
   const { rows, game } = results
   return `<section class="panel results" style="${theme(game)}">${label(game)}${title('Match results')}<p>${games[game].name} · ${maps[game][results.mapId].name} · ${game === 'pulse' ? modes[results.mode].name + ' · ' : ''}${rows.filter((p) => !p.bot).length > 1 ? 'LAN match' : 'Practice'}</p>${rows[0]?.team != null ? `<h3>${rows[0].win ? teamNames[rows[0].team] + ' wins' : 'Draw'} · ${rows[0].teamPoints} – ${rows.at(-1).teamPoints}</h3>` : ''}${resultRows(rows, game, results.mode)}
-    <div class="row endnav">${action('Lobby', ChevronLeft, 'leave')}${action('Play again', Play, 'again', 'btn primary')}</div></section>`
+    <div class="row endnav">${action('Lobby', ChevronLeft, 'leave')}${results.spectating ? '' : action('Play again', Play, 'again', 'btn primary')}</div></section>`
 }
 function stats() {
   const list = page === 'Leaderboard',
@@ -199,7 +228,8 @@ function historyList(rows) {
 function render() {
   if (controller) return
   header()
-  main.innerHTML = page !== 'Lobby' ? stats() : results ? resultPage() : joined ? room() : lobby()
+  main.innerHTML =
+    page !== 'Lobby' ? stats() : results ? resultPage() : joined ? room() : queued ? waitingRoom() : lobby()
   status()
 }
 function show(title, body) {
@@ -234,6 +264,8 @@ function connect() {
       case 'lobby':
         online = d.online
         rooms = d.rooms
+        queued = rooms.find((r) => r.waiting?.some((p) => p.id === id))
+        controller?.audience(rooms, queued)
         joined = rooms.find((r) => r.members.some((p) => p.id === id))
         if (page === 'Lobby') render()
         else requestScores()
@@ -250,27 +282,34 @@ function connect() {
         toast(d.message)
         break
       case 'start':
+        if (controller) stop()
+        queued = null
         results = null
         modal.close()
         try {
           controller = play({ ...d, initialPing: ping }, id, send, () => {
             stop()
-            send({ type: 'leave' })
+            send({ type: d.spectating ? 'unwatch' : 'leave' })
             render()
           })
         } catch (err) {
           console.error(err)
           stop()
-          send({ type: 'leave' })
+          send({ type: d.spectating ? 'unwatch' : 'leave' })
           toast('Graphics unavailable. Enable WebGL 2 and hardware acceleration.')
         }
         break
       case 'frame':
         controller?.frame(d)
         break
+      case 'watchStopped':
+        stop()
+        render()
+        toast('All players left the match.')
+        break
       case 'end':
         stop()
-        results = d
+        results = d.spectating && queued ? null : d
         render()
         tone(430, 990, 0.45)
         break
@@ -282,7 +321,7 @@ function connect() {
     modal.close()
     rooms = []
     online = []
-    joined = null
+    joined = queued = null
     render()
     if (!replaced) setTimeout(connect, 1300)
   }
@@ -296,16 +335,16 @@ function stop() {
 setInterval(() => send({ type: 'ping', now: performance.now() }), 3000)
 function go(t) {
   window.scrollTo(0, 0)
-  if (joined) send({ type: 'leave' })
-  joined = results = null
+  if (joined || queued) send({ type: 'leave' })
+  joined = queued = results = null
   page = t
   if (t !== 'Lobby') requestScores()
   render()
 }
-function join(game) {
+function join(game, type = 'join') {
   window.scrollTo(0, 0)
   modal.close()
-  send({ type: 'join', game })
+  send({ type, game })
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button')
@@ -315,7 +354,7 @@ document.addEventListener('click', async (e) => {
   const { act, page: to, game } = b.dataset
   if (to) return go(to)
   if (act === 'close') modal.close()
-  if (act === 'join') join(game)
+  if (act === 'join' || act === 'watch' || act === 'queue') join(game, act)
   if (act === 'leave') go('Lobby')
   if (act === 'again') {
     results = null
@@ -333,9 +372,10 @@ document.addEventListener('click', async (e) => {
   }
   if (act === 'info') {
     const g = games[game]
+    const live = rooms.find((r) => r.game === game)?.playing
     show(
       g.name,
-      `<div style="${theme(game)}"><p>${g.description}</p>${controls(game)}<button class="launch" data-game="${game}" data-act="join">Enter room ${icon(ArrowRight)}</button></div>`,
+      `<div style="${theme(game)}"><p>${g.description}</p>${controls(game)}<button class="launch" data-game="${game}" data-act="${live ? 'watch' : 'join'}">${live ? 'Watch live' : 'Enter room'} ${icon(live ? Eye : ArrowRight)}</button></div>`,
     )
   }
   if (act === 'profile') {
@@ -404,6 +444,7 @@ document.addEventListener('click', async (e) => {
   }
 })
 document.addEventListener('change', (e) => {
+  if (e.target.id === 'difficulty') send({ type: 'difficulty', difficulty: e.target.value })
   if (e.target.id === 'gamefilter') {
     modeFilter = ''
     mapFilter = ''

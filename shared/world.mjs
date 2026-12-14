@@ -1,5 +1,7 @@
+import { trace } from './trace.mjs'
 import { arenas, flightField, circuits, radius, obstacleLane } from './maps.mjs'
 export { blocks, pads, strips, rocks } from './maps.mjs'
+export const chargeTicks = 72
 export const games = {
   pulse: {
     name: 'Pulse Arena',
@@ -15,6 +17,7 @@ export const games = {
       ['Click', 'Fire laser'],
       ['Space', 'Jump'],
       ['Shift', 'Air dash'],
+      ['Right click', 'Grapple'],
     ],
   },
   apex: {
@@ -40,11 +43,12 @@ export const games = {
     duration: 150,
     goal: 60,
     description:
-      'Collect golden energy cores for one point and knock out rival ships for three. Dodge the asteroids and be first to 60 points.',
+      'Cores earn one point and knockouts earn three. Hold Space for 1.2s to charge. Find green repairs, blue shields and pink overcharge near the center. First to 60 wins.',
     controls: [
       ['WASD', 'Fly'],
       ['Mouse', 'Aim'],
       ['Click', 'Fire'],
+      ['Space / RMB', 'Hold to charge · release to fire'],
       ['Shift', 'Dash'],
     ],
   },
@@ -64,7 +68,16 @@ export const dt = 1 / 60,
   clamp = (v, a, b) => Math.min(b, Math.max(a, v)),
   tau = Math.PI * 2
 export const mod = (n, d) => ((n % d) + d) % d
-export const empty = () => ({ x: 0, z: 0, yaw: 0, pitch: 0, jump: false, dash: false, fire: false })
+export const empty = () => ({
+  x: 0,
+  z: 0,
+  yaw: 0,
+  pitch: 0,
+  jump: false,
+  dash: false,
+  fire: false,
+  hook: false,
+})
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 export const direction = (a, b) => Math.atan2(b.x - a.x, b.z - a.z)
 export const reduce = (p, k) => {
@@ -75,13 +88,48 @@ export const lapTime = (t) => (t ? Math.floor(t / 60) + ':' + (t % 60).toFixed(2
 // World coordinates in metres. Positive yaw turns towards +x from +z.
 const overlap = (x, z, r, [a, b, w, d]) => Math.abs(x - a) < w / 2 + r && Math.abs(z - b) < d / 2 + r
 export function floorAt(x, z, r = 0, mapId = 'plaza', feet = Infinity) {
-  let h = 0
-  for (const block of (arenas[mapId] || arenas.plaza).blocks)
+  const map = arenas[mapId] || arenas.plaza
+  let h = map.gap && Math.abs(z) + r < map.gap ? -100 : 0
+  for (const block of map.blocks)
     if (block[4] <= feet + 0.002 && block[4] > h && overlap(x, z, r, block)) h = block[4]
   return h
 }
+function unhook(p) {
+  p.hook = null
+  p.hookCool = 1.15
+  p.launch = 0.23
+}
+// Tap to latch onto the first solid surface. A second tap releases early.
+// Derive every anchor from aim, never accept a destination from a client.
+function grapple(p, i) {
+  p.hookCool = Math.max(0, (p.hookCool || 0) - dt)
+  if (i.hookTap || (i.hook && !p.hookHeld)) {
+    if (p.hook) unhook(p)
+    else if (!p.hookCool) {
+      const aim = i.hookTap || i
+      p.hook = trace({ ...p, yaw: aim.yaw, pitch: aim.pitch }, [], true)
+      if (p.hook) p.hookTime = 2.12
+    }
+  }
+  p.hookHeld = !!i.hook
+  if (!p.hook) return
+  const [x, y, z] = p.hook
+  const dx = x - p.x,
+    dy = y - p.y - 1.1,
+    dz = z - p.z
+  const d = Math.hypot(dx, dy, dz)
+  p.hookTime -= dt
+  if (d < 1.35 || p.hookTime <= 0 || i.dash) {
+    unhook(p)
+    return
+  }
+  const speed = Math.min(45, 12 + d * 3)
+  p.vx = (dx / d) * speed
+  p.vz = (dz / d) * speed
+  p.vy = (dy / d) * speed + Math.min(4, d * 0.25)
+}
 export function walk(p, i) {
-  const { blocks, pads } = arenas[p.mapId] || arenas.plaza
+  const { blocks, pads, gap } = arenas[p.mapId] || arenas.plaza
   p.yaw = i.yaw
   p.pitch = i.pitch
   reduce(p, 'cool')
@@ -104,7 +152,8 @@ export function walk(p, i) {
     p.vz = (x || z ? z : c) * 29
     p.vy = Math.max(4, p.vy)
   }
-  if (grounded)
+  grapple(p, i)
+  if (grounded && !p.hook)
     for (const [a, b] of pads) {
       if (Math.hypot(a - p.x, b - p.z) < 2.15) {
         const d = Math.hypot(a, b)
@@ -116,6 +165,12 @@ export function walk(p, i) {
           p.vx = ((roof ? Math.sign(a) * 18 : 0) - p.x) / 1.4
           p.vz = -p.z / 1.4
           p.vy = roof ? 28 : 25
+        }
+        if (gap) {
+          // Allow for air drag while dropping the player beyond the return pad.
+          p.vx = (a - p.x) / 1.55
+          p.vz = (-Math.sign(b) * 24.5 - p.z) / 1.55
+          p.vy = 23
         }
         p.launch = 1.82
       }
@@ -136,6 +191,15 @@ export function walk(p, i) {
       }
     }
     p.y = step
+  }
+  if (gap) {
+    if (p.y < 0 && Math.abs(p.z) + 0.38 >= gap) p.z = Math.sign(p.z) * (gap - 0.39)
+    if (grounded && Math.abs(p.z) >= gap) p.bank = Math.sign(p.z)
+    if (p.y < -10) {
+      // A missed crossing sends the runner back to their takeoff roof.
+      Object.assign(p, { x: 0, y: 0, z: (p.bank || 1) * 30, vx: 0, vy: 0, vz: 0, hook: null, launch: 0 })
+      return
+    }
   }
   const f = floorAt(p.x, p.z, 0.38, p.mapId, p.y)
   p.vy -= 27 * dt

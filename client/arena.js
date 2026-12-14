@@ -1,5 +1,6 @@
 import {
   T,
+  retireModels,
   pi,
   group,
   mesh,
@@ -14,6 +15,8 @@ import {
   textPlane,
   texture,
 } from './graphics.js'
+import { velocity } from './velocity.js'
+import { airgap, grapples } from './airgap.js'
 import { gauntlet } from './gauntlet.js'
 import { radius, sites } from '../shared/maps.mjs'
 import { shipyard } from './port.js'
@@ -33,7 +36,8 @@ export function arena({ scene, camera, burst }, me, level) {
     white = light(0xdffaff, 4.2)
   const halos = []
   let animateStadium = () => {}
-  if (level.sky === 'harbor') shipyard(scene, stage, level)
+  if (level.gap) airgap(scene, stage, level, halos)
+  else if (level.sky === 'harbor') shipyard(scene, stage, level)
   else {
     const tiles = texture('paving', 16, 16)
     const floor = surface(0xb7d2e4, 0.38, 0.4, { map: tiles, bumpMap: tiles, bumpScale: 0.08 })
@@ -146,7 +150,7 @@ export function arena({ scene, camera, burst }, me, level) {
     animateStadium = stadium(scene, stage, palette, blocks, pads, radius * 2)
   }
   if (level.mode === 'relay') {
-    for (const [i, { x, z, name }] of sites.entries()) {
+    for (const [i, { x, z, name }] of (level.sites || sites).entries()) {
       const mat = i === 0 ? cyan : amber
       ring(stage, mat, x, 0.078, z, 4.5, 0.053)
       ring(stage, mat, x, 0.079, z, 4.22, 0.032)
@@ -169,17 +173,26 @@ export function arena({ scene, camera, burst }, me, level) {
   }
   batch(stage)
   const glove = gauntlet(camera)
+  const updateHooks = grapples(scene, glove)
+  const rush = velocity(camera, 0x80faff)
   const models = new Map(),
     rays = []
   let kick = 0
   return (state, p, now, delta, events) => {
+    retireModels(models, state.players)
     animateStadium(now)
     const eye = state.follow || p
     camera.position.set(eye.x, eye.y + 1.57, eye.z)
     camera.rotation.set(eye.pitch, eye.yaw + pi, 0, 'YXZ')
-    glove.animate(p, now, Math.max(kick, state.kick || 0))
+    glove.animate(eye, now, Math.max(kick, state.kick || 0))
+    updateHooks(state.players, eye, now)
+    rush(now, eye.dead ? 0 : eye.hook ? 0.83 : eye.launch ? 0.59 : 0, delta)
     kick = Math.max(0, kick - delta * 8)
-    for (const h of halos) h.position.y = 0.52 + Math.sin(now * 4) * 0.18
+    for (const [n, h] of halos.entries()) {
+      const phase = (1 + Math.sin(now * 3 + n * 0.26)) * 0.5
+      h.position.y = 0.25 + 0.49 * phase
+      h.scale.setScalar(0.94 + phase * 0.096)
+    }
     for (const q of state.players) {
       if (q.id === me) continue
       if (!models.has(q.id)) models.set(q.id, colleague(scene, q.color, q.avatar))
@@ -192,7 +205,7 @@ export function arena({ scene, camera, burst }, me, level) {
     }
     for (const e of events) {
       if (e.type === 'ray') {
-        const mine = e.id === me
+        const mine = e.id === eye.id
         if (mine && !state.kick) kick = 0.64
         const a = mine ? glove.origin() : new T.Vector3(...e.from)
         const b = new T.Vector3(...e.to),

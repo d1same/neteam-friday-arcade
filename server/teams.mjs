@@ -23,7 +23,13 @@ export function teamSpawn(m, p) {
   if (!m.team) return
   const side = p.team === m.team.attack ? -1 : 1
   const x = [0, -5, 5, -10, 10][(p.slot + (m.mode === 'teams' ? p.deaths : 0)) % 5]
-  Object.assign(p, { x, z: side * (radius - 5), y: 0, yaw: side < 0 ? 0 : Math.PI, pitch: 0 })
+  Object.assign(p, {
+    x,
+    z: side * (m.mapId === 'gap' ? 36 : radius - 5),
+    y: 0,
+    yaw: side < 0 ? 0 : Math.PI,
+    pitch: 0,
+  })
 }
 export function resetRound(m, spawn) {
   const team = m.team
@@ -55,7 +61,7 @@ export function teamStep(m, inputs) {
   if (!live.some((p) => p.team === team.attack)) won = defend
   else if (!live.some((p) => p.team === defend)) won = team.attack
   if (won !== null) reason = 'Team eliminated'
-  for (const [n, site] of sites.entries()) {
+  for (const [n, site] of (arenas[m.mapId].sites || sites).entries()) {
     if (won !== null) break
     const present = live.filter((p) => distance(p, site) <= 4.5 && p.y < 1)
     const uploading = present.filter((p) => p.team === team.attack && (p.bot || inputs.get(p.id)?.use))
@@ -126,7 +132,7 @@ export function relayGoal(m, p, botNumber) {
     k = (p.slot + t.round) % 2
     if (defending && t.charge[1 - k] > 0) k = 1 - k
   }
-  const site = sites[k]
+  const site = (arenas[m.mapId].sites || sites)[k]
   if (distance(site, p) < 3) return p
   const cost = paths(m.mapId, site)
   let goal = site,

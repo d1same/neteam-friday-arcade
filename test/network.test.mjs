@@ -63,6 +63,9 @@ test('nine independent clients join, start, move, reconnect and leave all three 
       const rejected = wait(extra, (d) => d.type === 'error')
       send(extra, { type: 'join', game })
       await rejected
+      const notLive = wait(extra, (d) => d.type === 'error')
+      send(extra, { type: 'watch', game })
+      await notLive
       const mapId = { pulse: 'reactor', apex: 'pass', orbit: 'eye' }[game]
       const all = Promise.all(
         sockets
@@ -92,6 +95,23 @@ test('nine independent clients join, start, move, reconnect and leave all three 
         assert.equal(f.players.length, 9)
         assert.ok(f.players.every((p) => p.mapId === mapId))
       }
+      const viewerStart = wait(extra, (d) => d.type === 'start')
+      const viewerFrame = wait(extra, (d) => d.type === 'frame')
+      const audience = wait(
+        host,
+        (d) =>
+          d.type === 'lobby' &&
+          d.rooms.some((r) => r.game === game && r.audience === 1 && r.members.length === 9),
+      )
+      send(extra, { type: 'watch', game })
+      const watching = await viewerStart
+      assert.equal(watching.spectating, true)
+      assert.equal(watching.seats, 9)
+      assert.equal(watching.mapId, mapId)
+      assert.ok(!(await viewerFrame).players.some((p) => p.id === extra.player))
+      await audience
+      send(extra, { type: 'join', game: game === 'apex' ? 'orbit' : 'apex' })
+      send(extra, { type: 'input', fire: true, x: 1 })
       if (game === 'pulse') {
         const old = sockets[1]
         old.close()
@@ -137,8 +157,40 @@ test('nine independent clients join, start, move, reconnect and leave all three 
         stats(gaps),
       )
       assert.ok(f.players.every((p) => (game === 'apex' ? p.speed > 0 : Math.abs(p.vx) + Math.abs(p.vz) > 0)))
-      const left = wait(host, (d) => d.type === 'lobby' && d.rooms.every((r) => !r.members.length))
+      assert.ok(f.players.every((p) => !p.shots))
+      const queued = wait(
+        extra,
+        (d) =>
+          d.type === 'lobby' &&
+          d.rooms.some((r) => r.game === game && r.waiting?.[0]?.id === extra.player && r.audience === 1),
+      )
+      send(extra, { type: 'queue', game })
+      await queued
+      const waiting = wait(
+        extra,
+        (d) =>
+          d.type === 'lobby' &&
+          d.rooms.some((r) => r.game === game && r.waiting?.[0]?.id === extra.player && !r.audience),
+      )
+      send(extra, { type: 'unwatch' })
+      await waiting
+      const again = wait(extra, (d) => d.type === 'start' && d.spectating)
+      send(extra, { type: 'watch', game })
+      await again
+      const stopped = wait(extra, (d) => d.type === 'watchStopped')
+      const promoted = wait(
+        extra,
+        (d) =>
+          d.type === 'lobby' &&
+          d.rooms.some(
+            (r) => r.game === game && r.members[0]?.id === extra.player && !r.playing && !r.waiting.length,
+          ),
+      )
       for (const ws of sockets.slice(0, 9)) send(ws, { type: 'leave' })
+      await stopped
+      await promoted
+      const left = wait(host, (d) => d.type === 'lobby' && d.rooms.every((r) => !r.members.length))
+      send(extra, { type: 'leave' })
       await left
     }
   } finally {

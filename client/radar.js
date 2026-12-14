@@ -1,4 +1,14 @@
-export function drawRadar(canvas, { halfX, halfZ, rocks }, camera, players, me, cores) {
+import { items } from './pickups.js'
+export function drawRadar(
+  canvas,
+  { halfX, halfZ, rocks, pickups },
+  camera,
+  players,
+  me,
+  cores,
+  respawns,
+  tick,
+) {
   const c = canvas.getContext('2d'),
     k = canvas.width / (halfX * 2)
   c.setTransform(k, 0, 0, k, canvas.width / 2, canvas.height / 2)
@@ -25,6 +35,15 @@ export function drawRadar(canvas, { halfX, halfZ, rocks }, camera, players, me, 
   }
   for (const [x, z, r] of rocks) dot(x, z, r, '#777994')
   for (const p of cores) dot(p.x, p.z, 3.8 / k, '#ffdb4e')
+  for (const [n, pt] of pickups.entries()) {
+    if (respawns[n] > Math.max(0, tick)) continue
+    dot(pt.x, pt.z, 10 / k, '#061224')
+    dot(pt.x, pt.z, 8 / k, items[pt.kind].color)
+    c.fillStyle = '#050b17'
+    c.textAlign = 'center'
+    c.font = 'bold ' + 15 / k + 'px Inter'
+    c.fillText(items[pt.kind].symbol, pt.x, pt.z + 5 / k)
+  }
   for (const p of players) if (!p.dead && p !== me) dot(p.x, p.z, 6 / k, '#ff7487')
   if (!me.dead) {
     c.save()

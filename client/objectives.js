@@ -1,5 +1,5 @@
 import { T } from './graphics.js'
-import { sites, teamNames } from '../shared/maps.mjs'
+import { sites, teamNames, arenas } from '../shared/maps.mjs'
 import { distance, clamp } from '../shared/world.mjs'
 
 export function teamHud(root, camera, state, p) {
@@ -21,7 +21,7 @@ export function teamHud(root, camera, state, p) {
   const info = root.querySelector('.site-prompt')
   let line = attack ? 'Hold E inside A or B to upload' : 'Stop the upload at A and B'
   let busy = -1
-  markers.innerHTML = sites
+  markers.innerHTML = (arenas[p.mapId].sites || sites)
     .map((site, k) => {
       const d = distance(site, eye),
         progress = t.charge[k] / 180
@@ -38,6 +38,7 @@ export function teamHud(root, camera, state, p) {
       return `<div style="left:${(x + 1) * 50}%;top:${inside ? 33 : (1 - y) * 50}%;--zone:${k ? '#ffae61' : '#61edff'}"><b>${site.name}</b>${Math.round(d)} m</div>`
     })
     .join('')
+  if (state.spectating) line = teamNames[t.attack] + ' attacking · ' + teamNames[1 - t.attack] + ' defending'
   if (busy >= 0)
     line =
       (t.contested[busy] ? 'Contested' : 'Uploading') +

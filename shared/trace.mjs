@@ -30,22 +30,37 @@ function avatar(o, d, q) {
   const legs = box(o, d, [q.x - 0.254, q.y, q.z - 0.243], [q.x + 0.254, q.y + 0.74, q.z + 0.243])
   return Math.min(helmet, torso, legs)
 }
-export function trace(p, targets) {
+const collisionBoxes = new WeakMap()
+function surfaces(map, grapple) {
+  if (!collisionBoxes.has(map)) {
+    const floor = map.gap
+      ? [-1, 1].map((s) => [0, (s * (map.gap + radius)) / 2, 2 * radius, radius - map.gap, 0, -13])
+      : [[0, 0, 100, 100, 0, -2]]
+    const bounds = (h) => [
+      [-radius - 1, 0, 2, 100, h],
+      [radius + 1, 0, 2, 100, h],
+      [0, -radius - 1, 100, 2, h],
+      [0, radius + 1, 100, 2, h],
+    ]
+    const solid = [...map.blocks, ...floor]
+    collisionBoxes.set(map, {
+      laser: [...solid, ...bounds(40)],
+      hook: map.gap ? solid : [...solid, ...bounds(2.68)],
+    })
+  }
+  const boxes = collisionBoxes.get(map)
+  return grapple ? boxes.hook : boxes.laser
+}
+export function trace(p, targets, grapple = false) {
   const o = [p.x, p.y + 1.57, p.z],
     c = Math.cos(p.pitch)
   const d = [Math.sin(p.yaw) * c, Math.sin(p.pitch), Math.cos(p.yaw) * c]
   let t = 160,
     hit = null
-  for (const [x, z, w, l, h, bottom = 0] of [
-    ...(arenas[p.mapId] || arenas.plaza).blocks,
-    [0, 0, 100, 100, 0],
-    [-radius - 1, 0, 2, 100, 40],
-    [radius + 1, 0, 2, 100, 40],
-    [0, -radius - 1, 100, 2, 40],
-    [0, radius + 1, 100, 2, 40],
-  ]) {
-    t = Math.min(t, box(o, d, [x - w / 2, h === 0 ? -2 : bottom, z - l / 2], [x + w / 2, h, z + l / 2]))
+  for (const [x, z, w, l, h, bottom = 0] of surfaces(arenas[p.mapId] || arenas.plaza, grapple)) {
+    t = Math.min(t, box(o, d, [x - w / 2, bottom, z - l / 2], [x + w / 2, h, z + l / 2]))
   }
+  if (grapple) return t < 2 || t > 90 ? null : o.map((v, i) => v + d[i] * t)
   for (const q of targets) {
     if (q.id === p.id || q.dead || q.left || (p.team != null && p.team === q.team)) continue
     const b = avatar(o, d, q)

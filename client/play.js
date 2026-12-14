@@ -1,5 +1,7 @@
+import { watchBar, spectatorCamera } from './spectate.js'
 import { teamHud } from './objectives.js'
 import { teamColors, teamNames } from '../shared/maps.mjs'
+import { items } from './pickups.js'
 import { drawRadar } from './radar.js'
 import { maps, nextGate, flightField, nextObstacle } from '../shared/maps.mjs'
 import { interpolate } from '../shared/view.mjs'
@@ -10,6 +12,7 @@ import { race } from './race.js'
 import { space } from './space.js'
 import {
   direction,
+  chargeTicks,
   compare,
   colors,
   games,
@@ -65,7 +68,7 @@ function minimap(c, players, id, miniTrack, { road, gates, slicks, length, hazar
   }
   c.restore()
 }
-export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, exit) {
+export function play({ game, yaw, mapId, seats, initialPing, mode, spectating = false }, id, send, exit) {
   const g = games[game],
     fps = game === 'pulse',
     driving = game === 'apex',
@@ -77,7 +80,7 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
   document.body.classList.add('playing')
   root.hidden = false
   root.style.setProperty('--accent', g.color)
-  root.className = game
+  root.className = game + (spectating ? ' watching' : '')
   root.innerHTML = `<canvas class="scene"></canvas><div class="vignette"></div>
   ${mode && mode !== 'solo' ? '<div class="mission"></div><div class="site-prompt"></div><div class="markers"></div>' : ''}
   <div class="clock"></div><div class="standing"></div><div class="feed"></div>
@@ -86,11 +89,18 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
   ${fps ? '<div class="aim"></div><div class="lock">Click to capture mouse · Esc to release</div>' : ''}
   ${driving ? '<div class="course-alert"></div><canvas class="map" width="400" height="400"></canvas>' : ''}
   ${spaceGame ? '<canvas class="radar" aria-label="Full flight map" width="384" height="240"></canvas>' : ''}
-  <div class="performance"></div><div class="gamebuttons"><button class="fullscreen" title="Fullscreen (F)" aria-label="Fullscreen">⛶</button><button class="menuBtn">Menu</button></div>
-  <div class="overlay" hidden><div class="panel"><h3>${g.name}</h3><p>The match continues while this menu is open.</p>${fps ? mouseControls() : ''}<button class="launch resume">Resume</button><button class="btn sound">Toggle sound</button><button class="btn exit">Leave match</button></div></div>`
+  ${spectating ? watchBar : ''}
+  <div class="performance"></div><div class="gamebuttons"><span class="audience" hidden></span>${spectating ? '<button class="join-live">Join live</button><button class="join-next">Join next</button><button class="stop-watch">Stop watching</button>' : ''}<button class="fullscreen" title="Fullscreen (F)" aria-label="Fullscreen">⛶</button><button class="menuBtn">Menu</button></div>
+  <div class="overlay" hidden><div class="panel"><h3>${g.name}</h3><p>The match continues while this menu is open.</p>${fps && !spectating ? mouseControls() : ''}<button class="launch resume">Resume</button><button class="btn sound">Toggle sound</button><button class="btn exit">${spectating ? 'Stop watching' : 'Leave match'}</button></div></div>`
   const $ = (s) => root.querySelector(s),
     canvas = $('.scene')
-  if (fps) bindMouseControls(root)
+  if (fps && !spectating) bindMouseControls(root)
+  const watch = spectating ? spectatorCamera(root, mode) : null
+  if (watch) {
+    $('.stop-watch').onclick = exit
+    $('.join-live').onclick = () => send({ type: 'join', game })
+    $('.join-next').onclick = () => send({ type: 'queue', game })
+  }
   const env = world(canvas, game, level)
   const draw = { pulse: arena, apex: race, orbit: space }[game](env, id, level)
   const keys = new Set(),
@@ -121,6 +131,8 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
     markerUntil = 0,
     localFlash = 0,
     fire = false,
+    charging = false,
+    lastCharge = 0,
     damage = 0,
     lastDrive = 0,
     lastClean = 0,
@@ -129,14 +141,15 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
     lastDash = 0
   const lock = () => document.pointerLockElement === canvas
   function capture() {
-    if (fps && !lock()) canvas.requestPointerLock?.()?.catch(() => {})
+    if (!spectating && fps && !lock()) canvas.requestPointerLock?.()?.catch(() => {})
   }
   function clear() {
     keys.clear()
+    if (watch) return
     i.use = false
-    fire = false
-    Object.assign(i, empty(), { yaw, pitch })
-    send({ type: 'input', ...i, view })
+    fire = charging = false
+    Object.assign(i, empty(), { yaw, pitch, charge: false })
+    send({ type: 'input', ...i, view, cancelCharge: true })
   }
   function menu(value) {
     pause = value
@@ -168,6 +181,8 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
       return
     }
     if (pause) return
+    if (watch && e.target.tagName === 'SELECT') return
+    watch?.key(e)
     if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code))
       e.preventDefault()
     if (!e.repeat && e.code === 'KeyF') fullscreen()
@@ -175,9 +190,23 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
     keys.add(e.code)
   })
   on(window, 'keyup', (e) => keys.delete(e.code))
+  if (!watch && !driving) on(canvas, 'contextmenu', (e) => e.preventDefault())
   on(canvas, 'pointerdown', (e) => {
-    if (pause) return
+    if (pause || watch) return
     unlock()
+    if (spaceGame && e.button === 2) {
+      e.preventDefault()
+      charging = true
+      input()
+      return
+    }
+    if (fps && e.button === 2) {
+      e.preventDefault()
+      capture()
+      i.hook = true
+      input()
+      return
+    }
     if (fps && !lock() && document.pointerLockElement !== undefined) {
       capture()
       return
@@ -187,16 +216,23 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
       input()
     }
   })
-  on(window, 'pointerup', () => {
-    fire = false
+  on(window, 'pointerup', (e) => {
+    if (e.button === 2) {
+      i.hook = false
+      charging = false
+    }
+    if (e.button === 0) fire = false
     input()
   })
   on(document, 'pointerlockchange', () => {
-    if (!lock()) fire = false
+    if (!lock()) {
+      fire = false
+      i.hook = false
+    }
     if (fps) $('.lock').hidden = lock()
   })
   on(window, 'mousemove', (e) => {
-    if (pause) return
+    if (pause || watch) return
     mouseX = e.clientX
     mouseY = e.clientY
     if (fps && (lock() || !canvas.requestPointerLock)) {
@@ -209,14 +245,15 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
     }
   })
   function input() {
-    if (pause || !snap) return
+    if (watch || pause || !snap) return
     const down = (a, b) => Number(keys.has(a) || keys.has(b))
     i.x = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft')
     i.z = down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown')
     i.use = keys.has('KeyE')
-    i.jump = keys.has('Space')
+    i.jump = !spaceGame && keys.has('Space')
+    i.charge = spaceGame && (charging || keys.has('Space'))
     i.dash = !!down('ShiftLeft', 'ShiftRight')
-    i.fire = fire || (!driving && keys.has('Enter'))
+    i.fire = !i.charge && (fire || (!driving && keys.has('Enter')))
     i.pitch = pitch
     if (spaceGame) {
       i.z *= -1
@@ -233,7 +270,7 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
         localFlash = performance.now()
     } else send({ type: 'input', ...i })
   }
-  const timer = setInterval(input, 1000 / 60)
+  const timer = watch ? null : setInterval(input, 1000 / 60)
   function flash(msg, now) {
     $('.popup').textContent = msg
     notice = now + 1.35
@@ -241,7 +278,7 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
   function effects(state, p, now, ev) {
     const nameOf = (id) => state.players.find((q) => q.id === id)?.name || 'Player'
     for (const e of ev) {
-      const mine = e.id === id
+      const mine = e.id === p.id
       if (e.type === 'spawn' && mine) {
         yaw = e.yaw
         pitch = 0
@@ -262,9 +299,13 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
           flash(e.streak >= 3 ? e.streak + ' TAG STREAK' : 'Tagged ' + nameOf(e.target), now)
         }
       }
-      if ((e.type === 'hit' || e.type === 'tag') && e.target === id) {
+      if ((e.type === 'hit' || e.type === 'tag') && e.target === p.id) {
         damage = 1
         tone(135, 24, 0.32, 'triangle', 0.29)
+      }
+      if (e.type === 'pickup' && mine) {
+        tone(435, 1420, 0.41, 'triangle', 0.12)
+        flash(items[e.kind].name, now)
       }
       if (e.type === 'core' && mine) {
         tone(790, 1430, 0.16)
@@ -274,6 +315,12 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
         tone(490, 900, 0.27)
         flash('Lap · ' + lapTime(e.time), now)
       }
+    }
+    if (spaceGame) {
+      if (p.charge && !lastCharge) tone(150, 860, 1.1, 'sine', 0.055)
+      if (p.charge === chargeTicks && lastCharge < chargeTicks) tone(1050, 1940, 0.21)
+      if (lastCharge && !p.charge && p.cool) tone(455, 46, 0.36, 'triangle', 0.19)
+      lastCharge = p.charge
     }
     if (p.launch > lastDash && p.launch > 0.2) tone(130, 720, 0.34, 'triangle', 0.14)
     if (driving && p.turbo > lastDrive) tone(125, 590, 0.39, 'triangle', 0.12)
@@ -288,11 +335,18 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
     lastDrive = p.turbo
     lastDash = p.launch
   }
+  const markup = new Map()
+  function replaceIfChanged(selector, html) {
+    if (markup.get(selector) === html) return
+    markup.set(selector, html)
+    $(selector).innerHTML = html
+  }
+  let lastHud = -Infinity
   function hud(state, p, now) {
     const players = state.players.filter((q) => !q.left).sort((a, b) => compare(game, a, b))
-    const pos = players.findIndex((q) => q.id === id) + 1
+    const pos = players.indexOf(p) + 1
     const seconds = Math.ceil((state.end - Math.max(0, state.tick)) / 60)
-    $('.clock').innerHTML = `<span>${level.name}</span>${clock(seconds)}`
+    replaceIfChanged('.clock', `<span>${level.name}</span>${clock(seconds)}`)
     $('.bindings').style.opacity = state.tick > 420 && !keys.has('Tab') ? '0' : '1'
     const count = Math.ceil(-state.tick / 60)
     if (lastCount !== count && count >= 0 && count <= 3) tone(count ? 450 : 900, count ? 440 : 1180, 0.17)
@@ -309,20 +363,23 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
               : ''
     if (now > notice) $('.popup').textContent = ''
     feed = feed.filter((f) => f.until > now).slice(-3)
-    $('.feed').innerHTML = feed.map((f) => `<div>${f.text}</div>`).join('')
+    replaceIfChanged('.feed', feed.map((f) => `<div>${f.text}</div>`).join(''))
     const full = keys.has('Tab')
     $('.standing').classList.toggle('expanded', full)
-    $('.standing').innerHTML = players
-      .map((q, n) =>
-        !full && n > 2 && q !== p
-          ? ''
-          : `<div class="${q === p ? 'self' : ''}"><i>${n + 1}</i><b style="color:${q.color}">◆</b><span>${q.name}</span><strong>${driving ? (q.finish ? lapTime(q.finish) : Math.min(q.score + 1, 3) + '/3') : q.score}</strong>${full && !driving ? `<span>${q.shots ? Math.round((100 * q.hits) / q.shots) : 0}% hits</span>` : ''}</div>`,
-      )
-      .join('')
+    replaceIfChanged(
+      '.standing',
+      players
+        .map((q, n) =>
+          !full && n > 2 && q !== p
+            ? ''
+            : `<div class="${q === p ? 'self' : ''}"><i>${n + 1}</i><b style="color:${q.color}">◆</b><span>${q.name}</span><strong>${driving ? (q.finish ? lapTime(q.finish) : Math.min(q.score + 1, 3) + '/3') : q.score}</strong>${full && !driving ? `<span>${q.shots ? Math.round((100 * q.hits) / q.shots) : 0}% hits</span>` : ''}</div>`,
+        )
+        .join(''),
+    )
     const meter = (n, txt) =>
       `<label>${txt}</label><div class="meter"><div style="width:${clamp(n, 0, 1) * 100}%"></div></div>`
     if (driving) {
-      minimap($('.map').getContext('2d'), players, id, miniTrack, level)
+      minimap($('.map').getContext('2d'), players, p.id, miniTrack, level)
       const next = nextGate(level, p.s)
       const obstacle = nextObstacle(level, p.s, state.renderTick, p.speed)
       const near = obstacle.distance < Math.min(next?.distance ?? Infinity, 94)
@@ -378,7 +435,33 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
       $('.readout').innerHTML =
         `<label>${rank(pos)} &nbsp; / &nbsp; ${spaceGame ? 'POINTS' : 'TAGS'}</label><strong>${p.score} <em>/ ${g.goal}</em></strong>${spaceGame ? `<div class="hp">${'◆'.repeat(Math.max(0, p.hp))}</div>` : ''}${meter(1 - p.dash / (fps ? 2.2 : 2.6), p.shield > 0 ? 'SHIELDED' : p.dash > 0 ? 'RECHARGING' : 'DASH READY')}`
     }
-    if (spaceGame) drawRadar($('.radar'), level, env.camera, players, p, state.cores)
+    if (spaceGame) {
+      const text =
+        p.charge === chargeTicks
+          ? 'FULL POWER' + (watch ? '' : ' · RELEASE')
+          : p.charge
+            ? 'CHARGING · ' + Math.floor((p.charge * 100) / chargeTicks) + '%'
+            : p.cool > 0.225
+              ? 'COOLING'
+              : watch
+                ? 'CHARGE READY'
+                : 'HOLD SPACE / RMB'
+      $('.readout').insertAdjacentHTML(
+        'beforeend',
+        `<div class="power-meter ${p.charge === chargeTicks ? 'full' : ''}">${meter(p.charge / chargeTicks, text)}</div>${[
+          'guard',
+          'overdrive',
+        ]
+          .filter((k) => p[k] > 0)
+          .map(
+            (k) =>
+              `<div class="buff" style="color:${items[k].color}">${k === 'guard' ? 'SHIELD' : 'OVERCHARGE'} · ${Math.ceil(p[k])}s</div>`,
+          )
+          .join('')}`,
+      )
+    }
+    if (spaceGame)
+      drawRadar($('.radar'), level, env.camera, players, p, state.cores, state.respawns, state.tick)
     if (fps) {
       $('.aim').classList.toggle('cool', p.cool > 0)
       $('.aim').classList.toggle('confirmed', now < markerUntil)
@@ -390,6 +473,19 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
       $('.readout strong').textContent = state.team.points[p.team] + ' / ' + (mode === 'relay' ? 3 : 35)
       $('.bindings').hidden = mode === 'relay'
       $('.aim').hidden = !!p.dead
+    }
+    if (fps && !p.dead) {
+      const hook = p.hook
+        ? 'Grappling' + (watch ? '' : ' · RMB to release')
+        : p.hookCool > 0
+          ? 'Grapple · ' + p.hookCool.toFixed(1) + 's'
+          : watch
+            ? 'Grapple ready'
+            : 'Right click · Grapple'
+      $('.readout').insertAdjacentHTML(
+        'beforeend',
+        `<div class="hook-readout ${p.hook ? 'active' : ''}">${hook}</div>`,
+      )
     }
     const eye = state.follow || p
     const names = [],
@@ -410,7 +506,9 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
       const w = 20 + q.name.length * 8
       while (labels.some((l) => Math.abs(x - l.x) < (l.w + w) / 2 && Math.abs(y - l.y) < 25)) y -= 25
       labels.push({ x, y, w })
-      names.push(`<span style="left:${x}px;top:${y}px;color:${q.color}">${q === p ? 'YOU' : q.name}</span>`)
+      names.push(
+        `<span style="left:${x}px;top:${y}px;color:${q.color}">${q === p && !watch ? 'YOU' : q.name}</span>`,
+      )
     }
     $('.names').innerHTML = names.join('')
   }
@@ -423,6 +521,7 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
     samples++
     if (ms - sampleStart >= 750) {
       refresh = Math.round((samples * 1000) / (ms - sampleStart))
+      if (snap.tick > 30) env.budget(refresh)
       samples = 0
       sampleStart = ms
     }
@@ -442,20 +541,38 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
             : '')
     if (perf.textContent !== label) perf.textContent = label
     perf.classList.toggle('warn', !!(late || ping > 90 || (refresh && refresh < 35)))
-    const t = clamp((ms - received) / (fps ? 1000 / 30 : 50), 0, 1)
-    const steps = snap.tick > 0 ? Math.round(clamp((ms - received) / 1000, 0, 0.08) / dt) : 0
+    const age = clamp((performance.now() - received) / 1000, 0, 0.08)
+    const t = clamp(age / (driving ? 0.05 : 1 / 30), 0, 1)
+    const elapsed = snap.tick > 0 ? age / dt : 0
+    const steps = fps ? Math.round(elapsed) : Math.floor(elapsed)
     const ownIndex = snap.players.findIndex((r) => r.id === id)
     const rivals = driving ? [1, 3, 4, 5, 6, 7, 8, 0] : [1, 2, 3, 4, 5, 6, 7, 8]
     const state = {
       ...snap,
-      renderTick: snap.tick + steps,
+      spectating,
+      // Smooth the flight bolts between authoritative updates. Never advance
+      // a projectile by more than one packet interval.
+      bolts: spaceGame
+        ? snap.bolts.map((b) => ({
+            ...b,
+            x: b.x + b.vx * Math.min(age, 1 / 30),
+            z: b.z + b.vz * Math.min(age, 1 / 30),
+          }))
+        : snap.bolts,
+      renderTick: watch && prev ? prev.tick + (snap.tick - prev.tick) * t : snap.tick + steps,
       players: snap.players.map((q, n) => {
-        const a = prev?.players[n],
-          b = { ...q, color: colors[rivals[n - (n > ownIndex ? 1 : 0)]] }
-        if (q.id === id) {
+        const a = prev?.players[n]?.id === q.id ? prev.players[n] : null,
+          b = { ...q, color: watch ? colors[n] : colors[rivals[n - (n > ownIndex ? 1 : 0)]] }
+        if (!watch && q.id === id) {
           b.color = driving ? g.color : colors[0]
           if (!q.dead && snap.tick > 0) {
             for (let k = 0; k < steps; k++) motion[game](b, i, snap.tick + k + 1)
+            if (!fps && elapsed > steps) {
+              const next = { ...b }
+              motion[game](next, i, snap.tick + steps + 1)
+              for (const key of driving ? ['s', 'lane', 'y'] : ['x', 'z'])
+                b[key] += (next[key] - b[key]) * (elapsed - steps)
+            }
           }
           if (fps) {
             b.yaw = yaw
@@ -464,18 +581,28 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
         } else if (a && !q.dead && !a.dead) {
           if (driving) {
             for (const k of ['s', 'lane', 'y']) b[k] = a[k] + (q[k] - a[k]) * t
-          } else Object.assign(b, interpolate(a, q, t))
+          } else {
+            Object.assign(b, interpolate(a, q, t))
+            if (watch && a.deaths === q.deaths) {
+              const angle = q.yaw - a.yaw
+              b.yaw = a.yaw + Math.atan2(Math.sin(angle), Math.cos(angle)) * t
+              b.pitch = a.pitch + (q.pitch - a.pitch) * t
+            }
+          }
         }
         if (snap.team) b.color = teamColors[b.team]
         return b
       }),
     }
-    const p = state.players.find((q) => q.id === id)
+    const p = watch ? watch.subject(state) : state.players.find((q) => q.id === id)
     if (!p || p.left) return
+    if (watch && p.id !== pilot?.id) {
+      damage = markerUntil = notice = 0
+    }
     pilot = p
-    if (mode === 'relay' && p.dead)
+    if (!watch && mode === 'relay' && p.dead)
       state.follow = state.players.find((q) => !q.dead && !q.left && q.team === p.team)
-    if (fps) {
+    if (fps && !watch) {
       view = {
         start: prev?.tick ?? snap.tick,
         end: snap.tick,
@@ -485,6 +612,7 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
         z: i.z,
         jump: i.jump,
         dash: i.dash,
+        hook: i.hook,
         yaw: i.yaw,
       }
       shownYaw = p.yaw
@@ -497,10 +625,28 @@ export function play({ game, yaw, mapId, seats, initialPing, mode }, id, send, e
     env.draw(delta)
     root.style.setProperty('--hit', damage * 0.66)
     damage = Math.max(0, damage - delta * 2.5)
-    hud(state, p, now)
+    // Limit non-camera overlays to 30 Hz without throttling aiming or rendering.
+    if (fps || ms - lastHud >= 31 || snap.tick <= 0) {
+      hud(state, p, now)
+      lastHud = ms
+    }
   }
   raf = requestAnimationFrame(animate)
   return {
+    audience(rooms, queued) {
+      if (watch) {
+        $('.join-live').hidden = rooms.find((r) => r.game === game).members.length >= 9
+        $('.join-next').disabled = !!queued
+        $('.join-next').textContent = queued
+          ? 'Queued · #' + (queued.waiting.findIndex((q) => q.id === id) + 1)
+          : 'Join next'
+        $('.stop-watch').textContent = queued ? 'Waiting room' : 'Stop watching'
+      }
+      const count = rooms.find((r) => r.game === game)?.audience || 0
+      const live = $('.audience')
+      live.hidden = !count
+      live.textContent = count + ' watching'
+    },
     latency(value) {
       ping = value
     },

@@ -240,13 +240,30 @@ export function world(canvas, key, level) {
       })
     }
   }
+  // Reduce fragment load only after multiple slow windows. Ignore loading,
+  // inactive tabs and individual hitches. A new match resets this budget.
+  let renderScale = 1,
+    slowWindows = 0,
+    disableBloom = false
+  function budget(fps) {
+    if (document.hidden || !fps || fps >= 45) {
+      slowWindows = 0
+      return
+    }
+    if (++slowWindows < 3) return
+    slowWindows = 0
+    if (renderScale > 0.72) {
+      renderScale = Math.max(0.7, renderScale * 0.84)
+      resize()
+    } else if (post) disableBloom = true
+  }
   function resize() {
     const aspect = innerWidth / innerHeight
     renderer.setPixelRatio(
       Math.min(
         devicePixelRatio,
         config.quality === 'High' ? 1.7 : config.quality === 'Balanced' ? 1.1 : 0.78,
-      ),
+      ) * renderScale,
     )
     renderer.setSize(innerWidth, innerHeight, false)
     post?.resize()
@@ -291,7 +308,7 @@ export function world(canvas, key, level) {
         .invert()
         .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), race ? 1.65 : -0.4))
     }
-    if (post) post.draw(scene, camera)
+    if (post && !disableBloom) post.draw(scene, camera)
     else renderer.render(scene, camera)
   }
   function dispose() {
@@ -311,5 +328,23 @@ export function world(canvas, key, level) {
     renderer.dispose()
     renderer.forceContextLoss()
   }
-  return { scene, camera, draw, resize, burst, dispose }
+  return { scene, camera, draw, resize, burst, dispose, budget }
+}
+// Live substitutions retire the previous participant's private meshes. Preserve
+// existing vehicles and their animation state for the rest of the roster.
+export function retireModels(models, players) {
+  for (const [id, model] of models) {
+    if (players.some((p) => p.id === id)) continue
+    for (const root of [model.root, model.trail]) {
+      if (!root) continue
+      root.removeFromParent()
+      root.traverse((o) => {
+        o.geometry?.dispose()
+        o.material?.map?.dispose()
+        o.material?.dispose()
+        if (o.isInstancedMesh) o.dispose()
+      })
+    }
+    models.delete(id)
+  }
 }
