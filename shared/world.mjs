@@ -1,4 +1,4 @@
-import { arenas, fields, circuits } from './maps.mjs'
+import { arenas, flightField, circuits, radius, obstacleLane } from './maps.mjs'
 export { blocks, pads, strips, rocks } from './maps.mjs'
 export const games = {
   pulse: {
@@ -8,7 +8,7 @@ export const games = {
     duration: 150,
     goal: 20,
     description:
-      'One laser hit scores a tag. Chain jumps and ride the launch pads across the arena. First to 20 tags or most tags when time runs out wins.',
+      'One laser hit scores a tag. Play free for all, team up in Team tag or fight for two upload sites in Relay siege.',
     controls: [
       ['WASD', 'Move'],
       ['Mouse', 'Aim'],
@@ -24,7 +24,7 @@ export const games = {
     duration: 240,
     goal: 3,
     description:
-      'Race three laps. Steer into bends, hit the blue speed strips and save your nitro for the straights.',
+      'Race three laps. Brake for tight bends and dodge moving barriers. Hit yellow ramps at 62 km/h or faster to jump and earn nitro.',
     controls: [
       ['W / ↑', 'Accelerate'],
       ['S / ↓', 'Brake'],
@@ -122,7 +122,7 @@ export function walk(p, i) {
     }
   for (const k of ['x', 'z']) {
     const prev = p[k]
-    p[k] = clamp(prev + p['v' + k] * dt, -27.6, 27.6)
+    p[k] = clamp(prev + p['v' + k] * dt, -radius + 0.4, radius - 0.4)
     let step = p.y
     for (const block of blocks) {
       const [, , , , top, bottom = 0, kind] = block
@@ -157,14 +157,17 @@ export function walk(p, i) {
 }
 
 export const { length: trackLength, road, bend } = circuits.coast
-export function drive(p, i) {
-  const { length, bend, strips, gates, slicks } = circuits[p.mapId] || circuits.coast
+export function cornerSpeed(curve) {
+  return clamp(Math.sqrt(51 / Math.max(0.0001, Math.abs(curve))), 31, 76)
+}
+export function drive(p, i, tick = 0) {
+  const { length, bend, strips, gates, slicks, hazards } = circuits[p.mapId] || circuits.coast
   if (p.finish) return
   reduce(p, 'boost')
   reduce(p, 'bump')
   const s = mod(p.s, length),
     curve = bend(p.s)
-  for (const k of ['ice', 'clean', 'miss']) p[k] = Math.max(0, (p[k] || 0) - dt)
+  for (const k of ['ice', 'clean', 'miss', 'crash', 'cleared']) p[k] = Math.max(0, (p[k] || 0) - dt)
   for (const [q, x] of slicks) if (Math.abs(s - q * length) < 6 && Math.abs(p.lane - x) < 2.55) p.ice = 0.78
   for (const [q, x] of strips)
     if (Math.abs(s - q * length) < 3.5 && Math.abs(p.lane - x) < 2.45) p.boost = 0.88
@@ -187,15 +190,19 @@ export function drive(p, i) {
   if (!p.turbo && p.speed > 54) p.speed = Math.max(54, p.speed - 24 * dt)
   // Assisted heading with centrifugal slip and room for overtaking on both sides.
   const turn = Math.min(1, p.speed / 12) * i.x * (drift ? 21 : 15)
-  const slip = clamp(curve * p.speed * p.speed * (drift ? 0.095 : 0.175), -20, 20)
+  // Extra outward force above the corner speed. Drifting trades speed for grip.
+  const fast = Math.max(0, p.speed - cornerSpeed(curve))
+  const slip = clamp(curve * p.speed * p.speed * (drift ? 0.109 : 0.194 + fast * 0.004), -24, 24)
   p.side += (turn + slip - p.side) * (p.ice ? 0.016 : drift ? 0.06 : 0.13)
   p.lane += p.side * dt
   if (Math.abs(p.lane) > 7.6) {
     p.lane = clamp(p.lane, -7.6, 7.6)
     if (!p.bump && Math.abs(p.side) > 1) {
-      p.speed *= 0.77
+      p.speed *= 0.66
+      p.boost = 0
       p.bump = 0.37
     }
+    p.speed = Math.max(0, p.speed - 11 * dt)
     p.side = 0
   }
   const travel = (p.speed * dt) / (1 + clamp(curve * p.lane, -0.18, 0.18))
@@ -215,12 +222,38 @@ export function drive(p, i) {
       }
     }
   }
+  // Ramp flight is distance-based, so the obstacle stays clear at all speeds.
+  if (p.flight > 0) p.flight = Math.max(0, p.flight - travel)
+  for (const item of hazards) {
+    const [f, lane, type] = item,
+      line = f * length
+    if (
+      type === 'jump' &&
+      s < line - 17 &&
+      s + travel >= line - 17 &&
+      Math.abs(p.lane - lane) <= 2.42 &&
+      p.speed >= 17
+    )
+      p.flight = 35
+    if (s < line - 2 && s + travel >= line - 2 && Math.abs(p.lane - obstacleLane(item, tick)) < 3.22) {
+      if (p.flight > 0) {
+        p.cleared = 0.85
+        p.fuel = Math.min(1, p.fuel + 0.22)
+      } else {
+        p.speed *= 0.43
+        p.boost = 0
+        p.bump = 0.36
+        p.crash = 0.82
+      }
+    }
+  }
+  p.y = p.flight > 0 ? Math.sin((Math.PI * p.flight) / 35) * 3.45 : 0
   p.s += travel
   p.score = clamp(Math.floor(p.s / length), 0, 3)
 }
 
 export function fly(p, i) {
-  const { rocks } = fields[p.mapId] || fields.belt
+  const { rocks, halfX, halfZ } = flightField(p.mapId, p.seats)
   p.yaw = i.yaw
   reduce(p, 'dash')
   reduce(p, 'cool')
@@ -249,8 +282,8 @@ export function fly(p, i) {
       p.vz -= (dz / d) * v
     }
   }
-  p.x = clamp(p.x, -31, 31)
-  p.z = clamp(p.z, -19, 19)
+  p.x = clamp(p.x, 1 - halfX, halfX - 1)
+  p.z = clamp(p.z, 1 - halfZ, halfZ - 1)
 }
 export const motion = { pulse: walk, apex: drive, orbit: fly }
 export function compare(game, a, b) {

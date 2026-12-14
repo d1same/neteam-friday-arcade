@@ -1,6 +1,9 @@
+import { prepareTeams, teamSpawn, resetRound, teamStep, relayGoal } from './teams.mjs'
+import { replayView } from '../shared/view.mjs'
 import { trace } from '../shared/trace.mjs'
 import {
   floorAt,
+  cornerSpeed,
   dt,
   games,
   tau,
@@ -14,7 +17,7 @@ import {
   mod,
 } from '../shared/world.mjs'
 
-import { fields, arenas, circuits, legacyMap, nextGate } from '../shared/maps.mjs'
+import { flightField, arenas, circuits, legacyMap, nextGate, nextObstacle } from '../shared/maps.mjs'
 function spawn(p, game, index) {
   const [x, z, y] = (arenas[p.mapId] || arenas.plaza).spawns[index % 9]
   Object.assign(p, {
@@ -34,8 +37,10 @@ function spawn(p, game, index) {
     dash: 0,
   })
   if (game === 'orbit') {
-    p.x = Math.cos((tau * index) / 9) * 29.4
-    p.z = Math.sin((tau * index) / 9) * 17.4
+    const { halfX, halfZ } = flightField(p.mapId, p.seats)
+    const a = (tau * index) / Math.max(2, p.seats)
+    p.x = Math.cos(a) * (halfX - 2.6)
+    p.z = Math.sin(a) * (halfZ - 2.6)
     p.yaw = Math.atan2(-p.x, -p.z)
   }
   if (game === 'apex')
@@ -57,19 +62,21 @@ function spawn(p, game, index) {
     })
 }
 
-function core(cores, rocks) {
+function core(cores, { rocks, halfX, halfZ }) {
   for (let i = 0; i < 100; i++) {
-    const c = { x: Math.random() * 58 - 29, z: Math.random() * 34 - 17 }
+    const c = { x: (Math.random() * 2 - 1) * (halfX - 3), z: (Math.random() * 2 - 1) * (halfZ - 3) }
     if (!rocks.some(([x, z, r]) => distance(c, { x, z }) < r + 1.8) && !cores.some((k) => distance(c, k) < 4))
       return c
   }
-  return { x: 28, z: 0 }
+  return { x: halfX - 3, z: 0 }
 }
 
-export function createMatch(game, roster, mapId = legacyMap[game]) {
+export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo') {
   const m = {
     game,
+    mode,
     mapId,
+    field: game === 'orbit' ? flightField(mapId, roster.length) : undefined,
     tick: -180,
     players: [],
     events: [],
@@ -78,17 +85,37 @@ export function createMatch(game, roster, mapId = legacyMap[game]) {
     bolts: [],
     end: games[game].duration * 60,
   }
+  const reserved = new Set(roster.filter((q) => !q.bot).map((q) => q.avatar))
   for (const [n, user] of roster.entries()) {
-    const p = { ...user, mapId, score: 0, deaths: 0, shots: 0, hits: 0, streak: 0, top: 0 }
+    const p = {
+      ...user,
+      mapId,
+      seats: game === 'orbit' ? roster.length : undefined,
+      score: 0,
+      deaths: 0,
+      shots: 0,
+      hits: 0,
+      streak: 0,
+      top: 0,
+    }
+    if (p.bot) {
+      p.avatar = Array.from({ length: 9 }, (_, i) => (i + n) % 9).find((a) => !reserved.has(a)) ?? n
+      reserved.add(p.avatar)
+    }
     spawn(p, game, n)
     m.players.push(p)
   }
-  if (game === 'orbit') for (let n = 0; n < 7; n++) m.cores.push(core(m.cores, fields[m.mapId].rocks))
+  if (game === 'pulse') {
+    prepareTeams(m, mode)
+    for (const p of m.players) teamSpawn(m, p)
+  }
+  if (game === 'orbit') for (let n = 0; n < m.field.coreCount; n++) m.cores.push(core(m.cores, m.field))
   return m
 }
 
 function damage(m, p, q) {
-  if (!q || q.shield || q.dead || q.left) return
+  if (!q || q.shield || q.dead || q.left || (m.team && p.team === q.team)) return
+  if (m.mode === 'teams') m.team.points[p.team]++
   p.hits++
   if (m.game === 'orbit' && --q.hp > 0) {
     m.events.push({ type: 'hit', id: p.id, target: q.id })
@@ -106,18 +133,15 @@ function shot(m, p, i) {
   p.shield = 0
   if (m.game === 'pulse') {
     p.cool = p.bot ? 1.06 : 0.57
-    // Use the target positions displayed by the client, limited to the last 200 ms.
-    const frame = m.history.find((f) => f.tick === i.view)
-    const { hit, from, to } = trace(p, frame?.positions || m.players)
-    m.events.push({ type: 'ray', from, to, id: p.id })
-    damage(
-      m,
-      p,
-      m.players.find((q) => q.id === hit),
-    )
+    const { source, targets, rewound } = replayView(m, p, i)
+    const { hit, from, to } = trace(source, targets)
+    const victim = m.players.find((q) => q.id === hit)
+    const shield = !!victim && (!!victim.shield || !!targets.find((q) => q.id === hit)?.shield)
+    m.events.push({ type: 'ray', from, to, id: p.id, shield, rewound })
+    if (!shield) damage(m, p, victim)
   } else {
     p.cool = p.bot ? 0.46 : 0.225
-    m.bolts.push({ id: p.id, x: p.x, z: p.z, vx: Math.sin(p.yaw) * 41, vz: Math.cos(p.yaw) * 41, life: 1.45 })
+    m.bolts.push({ id: p.id, x: p.x, z: p.z, vx: Math.sin(p.yaw) * 41, vz: Math.cos(p.yaw) * 41, life: 1.7 })
   }
 }
 function botInput(m, p, k) {
@@ -130,16 +154,21 @@ function botInput(m, p, k) {
       ice = slicks.find(([f]) => mod(f * trackLength - p.s, trackLength) < 43)
     const lane = clamp((-bend(p.s + 6) * p.speed ** 2 * 0.17) / 15, -1, 1)
     const pad = strips.find(([s]) => mod(s * trackLength - p.s, trackLength) < 40)
-    const target =
+    let target =
       gate?.distance < 49 ? gate.lane : ice ? (ice[1] < 0 ? 4 : -4) : pad ? pad[1] : Math.sin(t * 0.72) * 3
+    const hazard = nextObstacle(track, p.s, m.tick, p.speed)
+    if (hazard.distance < 54 && !(gate?.distance < hazard.distance)) {
+      if (hazard.type === 'jump') target = hazard.lane
+      else if (Math.abs(target - hazard.lane) < 4.2) target = hazard.lane > 0 ? -4.9 : 4.9
+    }
     i.x = clamp(lane + (target - p.lane) * 0.29, -1, 1)
-    i.z = p.speed > 40 + (k % 5) * 2 ? 0 : 1
-    if (Math.abs(bend(p.s + 20)) > 0.043 && p.speed > 34 + (k % 4)) i.z = -1
-    i.dash = i.z > 0 && Math.sin(t * 0.9) > 0.85
+    i.z = p.speed > 44 + (k % 5) * 2 ? 0 : 1
+    if (p.speed > cornerSpeed(bend(p.s + 21)) + (k % 4)) i.z = -1
+    i.dash = i.z > 0 && Math.sin(t * 0.9) > 0.76
     return i
   }
   const rivals = m.players
-    .filter((q) => q !== p && !q.dead && !q.left)
+    .filter((q) => q !== p && !q.dead && !q.left && (!m.team || p.team !== q.team))
     .sort((a, b) => distance(p, a) - distance(p, b))
   const visible =
     m.game === 'pulse' &&
@@ -160,10 +189,14 @@ function botInput(m, p, k) {
     i.dash = Math.sin(t) > 0.989
   } else {
     const { pads } = arenas[m.mapId]
-    const pad =
-      m.mapId === 'bridge' && p.y >= 5.99 && k % 3
-        ? [p.x > 0 ? -18 : 18, 0]
-        : pads[(Math.floor(t / 6) + k) % 8]
+    const goal = m.mode === 'relay' || m.mapId === 'port' ? relayGoal(m, p, k) : null
+    const pad = goal
+      ? [goal.x, goal.z]
+      : !pads.length
+        ? [q.x, q.z]
+        : m.mapId === 'bridge' && p.y >= 5.99 && k % 3
+          ? [p.x > 0 ? -18 : 18, 0]
+          : pads[(Math.floor(t / 6) + k) % 8]
     i.yaw = a + Math.sin(t * 2.64) * 0.072
     i.pitch = Math.atan2(q.y - p.y - 0.4, d || 1) + Math.cos(t * 2.1) * 0.055
     const go = direction(p, { x: pad[0], z: pad[1] })
@@ -171,7 +204,11 @@ function botInput(m, p, k) {
     i.x = -Math.sin(go - i.yaw)
     i.jump = Math.sin(t * 3) > 0.6
     i.dash = Math.sin(t * 1.31) > 0.95
-    i.fire = q !== p && Math.cos(t * 1.93) > 0.02
+    if (goal) {
+      i.jump = i.dash = false
+      if (goal === p) i.x = i.z = 0
+    }
+    i.fire = q !== p && !!visible && Math.cos(t * 1.93) > 0.02
   }
   return i
 }
@@ -195,12 +232,18 @@ function raceTick(m, p, prev) {
 export function step(m, inputs) {
   m.tick++
   if (m.tick <= 0) return false
+  if (m.team?.restart) {
+    if (m.tick >= m.team.restart) resetRound(m, spawn)
+    return false
+  }
   const active = m.players.filter((p) => !p.left)
   for (const [n, p] of active.entries()) {
     if (p.dead) {
+      if (m.mode === 'relay') continue
       reduce(p, 'dead')
       if (!p.dead) {
         spawn(p, m.game, (n + 4 * p.deaths) % 9)
+        teamSpawn(m, p)
         m.events.push({ type: 'spawn', id: p.id, yaw: p.yaw })
       }
       continue
@@ -208,15 +251,15 @@ export function step(m, inputs) {
     const i = p.bot ? botInput(m, p, n) : inputs.get(p.id) || empty()
     reduce(p, 'shield')
     const prev = p.s
-    motion[m.game](p, i)
+    motion[m.game](p, i, m.tick)
     if (m.game === 'apex') raceTick(m, p, prev)
     else {
-      if ((i.fire || i.tap) && !p.cool) shot(m, p, i)
+      if ((i.fire || i.tap) && !p.cool) shot(m, p, i.tap || i)
       i.tap = false
       if (m.game === 'orbit')
         for (const [k, c] of m.cores.entries())
           if (distance(p, c) < 1.65) {
-            m.cores[k] = core(m.cores, fields[m.mapId].rocks)
+            m.cores[k] = core(m.cores, m.field)
             p.score++
             m.events.push({ type: 'core', id: p.id, x: c.x, z: c.z })
           }
@@ -225,9 +268,9 @@ export function step(m, inputs) {
   if (m.game === 'pulse') {
     m.history.push({
       tick: m.tick,
-      positions: active.map(({ id, x, y, z, dead }) => ({ id, x, y, z, dead })),
+      positions: active.map((p) => ({ ...p })),
     })
-    if (m.history.length > 12) m.history.shift()
+    if (m.history.length > 18) m.history.shift()
   } else if (m.game === 'orbit') {
     m.bolts = m.bolts.filter((b) => {
       b.x += b.vx * dt
@@ -235,9 +278,9 @@ export function step(m, inputs) {
       b.life -= dt
       if (
         b.life <= 0 ||
-        Math.abs(b.x) > 32 ||
-        Math.abs(b.z) > 20 ||
-        fields[m.mapId].rocks.some(([x, z, r]) => distance(b, { x, z }) < r)
+        Math.abs(b.x) > m.field.halfX ||
+        Math.abs(b.z) > m.field.halfZ ||
+        m.field.rocks.some(([x, z, r]) => distance(b, { x, z }) < r)
       )
         return false
       const q = active.find((p) => p.id !== b.id && !p.dead && distance(p, b) < 1.1)
@@ -263,6 +306,7 @@ export function step(m, inputs) {
         q.lane = clamp(q.lane - push, -7.6, 7.6)
       }
   }
+  if (m.team) return teamStep(m, inputs)
   return (
     m.tick >= m.end ||
     (m.game === 'apex' ? active.every((p) => p.finish) : active.some((p) => p.score >= games[m.game].goal))
@@ -270,16 +314,22 @@ export function step(m, inputs) {
 }
 
 export function standings(m) {
+  const points = m.team?.points
+  const winner = !points || points[0] === points[1] ? null : points[0] > points[1] ? 0 : 1
   return m.players
     .filter((p) => !p.left)
-    .sort((a, b) => compare(m.game, a, b))
+    .sort((a, b) => (points ? points[b.team] - points[a.team] : 0) || compare(m.game, a, b))
     .map((p, index, list) => {
-      const place = list.findIndex((q) => !compare(m.game, p, q)) + 1
-      const win = place === 1 && (m.game === 'apex' ? !!p.finish : p.score > 0) && list.length > 1
+      const place = points ? index + 1 : list.findIndex((q) => !compare(m.game, p, q)) + 1
+      const win = points
+        ? winner === p.team
+        : place === 1 && (m.game === 'apex' ? !!p.finish : p.score > 0) && list.length > 1
       const xp = 10 + (win ? 25 : 0) + (m.game === 'apex' ? p.score * 10 : p.score * 2)
       return {
         id: p.id,
         name: p.name,
+        team: p.team,
+        teamPoints: points?.[p.team],
         avatar: p.avatar,
         bot: p.bot,
         place,

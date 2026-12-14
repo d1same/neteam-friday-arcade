@@ -61,6 +61,8 @@ try {
   assert.ok(await toggle.isChecked(), 'inversion persists after refresh')
   await act('close')
   await act('profile')
+  await page.locator('.palette label').filter({ hasText: 'Developer' }).click()
+  await shot('crew')
   await page.fill('#nickname', 'Maverick')
   await page.locator('form .launch').click()
   await page
@@ -69,17 +71,24 @@ try {
     .or(page.getByText('Maverick').first())
     .first()
     .waitFor()
+  await page.locator('.me .portrait[title="Developer"]').waitFor()
   for (const game of process.argv.length > 2 ? process.argv.slice(2) : ['pulse', 'apex', 'orbit']) {
     await page.locator('[data-act=join][data-game=' + game + ']').click({ timeout: 10000 })
     await page.locator('.waiting').waitFor()
     const levels = page.locator('.courses button')
-    assert.equal(await levels.count(), 3)
-    const choice = Number(process.env.LEVEL || 0)
-    await levels.nth((choice + 1) % 3).click()
+    const count = game === 'pulse' ? 4 : 3
+    assert.equal(await levels.count(), count)
+    if (game === 'pulse' && process.env.MODE) {
+      await page.locator('[data-mode="' + process.env.MODE + '"]').click()
+      await page.locator('[data-mode="' + process.env.MODE + '"][aria-pressed="true"]').waitFor()
+    }
+    const choice =
+      game === 'pulse' && process.env.MODE === 'relay' ? 3 : Number(process.env.LEVEL || 0) % count
+    await levels.nth((choice + 1) % count).click()
     await page
       .locator(
         '.courses button[aria-pressed="true"][data-map="' +
-          (await levels.nth((choice + 1) % 3).getAttribute('data-map')) +
+          (await levels.nth((choice + 1) % count).getAttribute('data-map')) +
           '"]',
       )
       .waitFor()
@@ -88,7 +97,20 @@ try {
     const mapId = await levels.nth(choice).getAttribute('data-map')
     await act('plus')
     await page.locator('.counter').filter({ hasText: '4' }).waitFor({ timeout: 4000 })
-    if (game === 'pulse') await shot('ready')
+    if (game === 'pulse') {
+      const launch = await page.locator('[data-act=start]').boundingBox()
+      assert.ok(launch.y + launch.height <= 720, 'Start match is on screen at 720p')
+      await shot('ready')
+    }
+    if (process.env.FULL_ROOM) {
+      for (let n = 5; n <= 8; n++) {
+        await act('plus')
+        await page
+          .locator('.counter')
+          .filter({ hasText: String(n) })
+          .waitFor({ timeout: 3000 })
+      }
+    }
     await act('start')
     await page.locator('.scene').waitFor({ timeout: 5000 })
     await page.locator('.standing > div').first().waitFor({ timeout: 20000 })
@@ -96,6 +118,8 @@ try {
       timeout: 24000,
     })
     assert.equal(await page.locator('.clock span').textContent(), levelName)
+    await page.locator('.performance').filter({ hasText: 'FPS' }).waitFor()
+    if (game === 'pulse' && process.env.MODE) await page.locator('.mission').waitFor()
     await shot(mapId)
     await shot(game)
     await page.keyboard.down('w')
@@ -130,7 +154,7 @@ try {
       }
     }
     if (game === 'apex' && process.env.FULL_RACE) {
-      await page.locator('.results').waitFor({ timeout: 130000 })
+      await page.locator('.results').waitFor({ timeout: 252000 })
       await page.keyboard.up('w')
       await shot('results')
       await act('leave')

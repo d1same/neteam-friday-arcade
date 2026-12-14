@@ -1,3 +1,4 @@
+import { clamp } from '../shared/world.mjs'
 import { T, group, mesh, box, ball, ring, light, surface, glow, batch, texture, seeded } from './graphics.js'
 
 function ship(scene, color) {
@@ -22,46 +23,47 @@ function ship(scene, color) {
   ball(body, steel, 0, 0.32, 0.28, 0.235, 0.21, 0.58)
   batch(body)
   const jets = [-1, 1].map((i) => glow(root, color, i * 0.5, 0, -1.12, 1.65, 0.9))
-  const wake = group(scene)
-  const trail = Array.from({ length: 15 }, (_, n) => {
-    const segment = ball(
-      wake,
-      new T.MeshBasicMaterial({
-        color,
-        transparent: true,
-        depthWrite: false,
-        blending: T.AdditiveBlending,
-        opacity: 0.39 * (1 - n / 15),
-      }),
-      0,
-      0,
-      0,
-      0.01,
-    )
-    return segment
-  })
-  const samples = []
+  // A single draw per trail, even with a full room.
+  const trail = new T.InstancedMesh(
+    new T.OctahedronGeometry(1),
+    new T.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+    16,
+  )
+  trail.frustumCulled = false
+  scene.add(trail)
+  const samples = [],
+    segment = new T.Object3D()
+  const tint = new T.Color()
+  for (let j = 0; j < 16; j++) trail.setColorAt(j, tint.setScalar(1 - j / 16))
   function exhaust(q, time) {
-    wake.visible = root.visible
+    trail.count = 0
     if (!root.visible) {
       samples.length = 0
       return
     }
     if (!samples.length || time - samples[0].time > 0.014) samples.unshift({ time, x: q.x, z: q.z })
-    if (samples.length > trail.length) samples.pop()
-    trail.forEach((segment, n) => {
+    if (samples.length > 17) samples.pop()
+    for (let n = 0; n + 1 < samples.length; n++) {
       const a = samples[n],
         b = samples[n + 1]
-      segment.visible = !!b && time - b.time < 0.33
-      if (!segment.visible) return
+      if (time - b.time > 0.33) break
       segment.position.set((a.x + b.x) / 2, -0.49, (a.z + b.z) / 2)
       segment.rotation.y = Math.atan2(a.x - b.x, a.z - b.z)
-      segment.scale.set((1 - n / 15) * (q.launch ? 0.55 : 0.24), 0.1, Math.hypot(a.x - b.x, a.z - b.z) * 0.94)
-    })
+      segment.scale.set((1 - n / 16) * (q.launch ? 0.55 : 0.24), 0.1, Math.hypot(a.x - b.x, a.z - b.z) * 0.94)
+      segment.updateMatrix()
+      trail.setMatrixAt(trail.count++, segment.matrix)
+    }
+    trail.instanceMatrix.needsUpdate = true
   }
   return { root, body, jets, exhaust }
 }
-export function space({ scene, camera, burst }, me, { rocks }) {
+export function space({ scene, camera, burst }, me, { rocks, halfX, halfZ, coreCount }) {
   camera.position.set(0, 60, 0)
   camera.up.set(0, 0, -1)
   camera.lookAt(0, 0, 0)
@@ -95,18 +97,21 @@ export function space({ scene, camera, burst }, me, { rocks }) {
   const stars = light(0xbec8ff, 1.8),
     violet = light(0xd092ff, 2.35),
     metal = surface(0x292748)
-  for (let n = 0; n < 330; n++) {
-    const x = random() * 94 - 47,
-      z = random() * 58 - 29
-    const size = Math.abs(x) > 33 || Math.abs(z) > 21 ? 0.07 + random() ** 3 * 1.19 : 0.029 + random() * 0.074
+  for (let n = 0; n < (330 * halfX) / 32; n++) {
+    const x = (random() * 2 - 1) * (halfX + 15),
+      z = (random() * 2 - 1) * (halfZ + 9)
+    const size =
+      Math.abs(x) > halfX + 1 || Math.abs(z) > halfZ + 1
+        ? 0.07 + random() ** 3 * 1.19
+        : 0.029 + random() * 0.074
     mesh(debris, new T.IcosahedronGeometry(size, 0), size < 0.07 ? stars : fragments, x, -8 - random() * 6, z)
   }
   for (const s of [-1, 1]) {
     for (const row of [true, false]) {
       const g = group(debris)
       g.rotation.y = row ? 0 : Math.PI / 2
-      const length = row ? 32 : 20,
-        edge = (row ? 20 : 32) * s
+      const length = row ? halfX : halfZ,
+        edge = (row ? halfZ : halfX) * s
       box(g, metal, 0, -0.09, edge, length * 2, 0.14, 0.36)
       for (let j = -length; j <= length; j += 2) {
         box(g, violet, j, 0, edge, 0.84, 0.054, 0.115)
@@ -119,7 +124,7 @@ export function space({ scene, camera, burst }, me, { rocks }) {
     cores = [],
     ships = new Map(),
     bolts = []
-  for (let j = 0; j < 7; j++) {
+  for (let j = 0; j < coreCount; j++) {
     const c = group(scene)
     mesh(c, new T.OctahedronGeometry(0.59), gold).rotation.x = 0.62
     ring(c, gold, 0, 0, 0, 1.02, 0.022).rotation.x = 0.74
@@ -130,16 +135,21 @@ export function space({ scene, camera, burst }, me, { rocks }) {
   const outline = new T.LineLoop(
     new T.BufferGeometry().setFromPoints(
       [
-        [-32, -20],
-        [32, -20],
-        [32, 20],
-        [-32, 20],
+        [-halfX, -halfZ],
+        [halfX, -halfZ],
+        [halfX, halfZ],
+        [-halfX, halfZ],
       ].map(([x, z]) => new T.Vector3(x, 0, z)),
     ),
     new T.LineBasicMaterial({ color: 0xbb75ff }),
   )
   scene.add(outline)
   return (state, p, now, delta, events) => {
+    // Keep the ship in the middle until the outer border approaches.
+    const w = Math.max(0, halfX - camera.right * 0.58),
+      h = Math.max(0, halfZ - camera.top * 0.58)
+    camera.position.x = clamp(p.x, -w, w)
+    camera.position.z = clamp(p.z, -h, h)
     for (const [n, s] of stones.entries()) {
       s.rotation.y = now * 0.08 + n
       s.rotation.x = now * 0.095 + n

@@ -71,17 +71,22 @@ test('nine independent clients join, start, move, reconnect and leave all three 
             wait(ws, (d) => d.type === 'lobby' && d.rooms.some((r) => r.game === game && r.mapId === mapId)),
           ),
       )
+      if (game === 'pulse') send(host, { type: 'mode', mode: 'teams' })
       send(host, { type: 'map', mapId })
       await all
       const ping = wait(sockets[1], (d) => d.type === 'pong')
       send(sockets[1], { type: 'map', mapId: { pulse: 'plaza', apex: 'coast', orbit: 'belt' }[game] })
+      if (game === 'pulse') send(sockets[1], { type: 'mode', mode: 'solo' })
       send(sockets[1], { type: 'ping' })
       await ping
       send(host, { type: 'map', mapId: 'constructor' })
       const starts = Promise.all(sockets.slice(0, 9).map((ws) => wait(ws, (d) => d.type === 'start')))
       const frames = Promise.all(sockets.slice(0, 9).map((ws) => wait(ws, (d) => d.type === 'frame')))
       send(host, { type: 'start' })
-      for (const d of await starts) assert.equal(d.mapId, mapId)
+      for (const d of await starts) {
+        assert.equal(d.mapId, mapId)
+        assert.equal(d.mode, game === 'pulse' ? 'teams' : 'solo')
+      }
       send(host, { type: 'map', mapId: { pulse: 'plaza', apex: 'coast', orbit: 'belt' }[game] })
       for (const f of await frames) {
         assert.equal(f.players.length, 9)
@@ -95,13 +100,42 @@ test('nine independent clients join, start, move, reconnect and leave all three 
         assert.equal(old.player, newWs.player)
         const resumed = await wait(newWs, (d) => d.type === 'frame')
         assert.equal(resumed.players[1].mapId, mapId)
+        assert.equal(resumed.players[1].team, 1)
+        assert.equal(resumed.players.filter((p) => p.team === 0).length, 5)
       }
+      const latency = [],
+        gaps = []
+      let previous = 0
+      const record = (buffer) => {
+        const d = JSON.parse(buffer),
+          now = performance.now()
+        if (d.type === 'pong') latency.push(now - d.now)
+        if (d.type === 'frame') {
+          if (previous) gaps.push(now - previous)
+          previous = now
+        }
+      }
+      host.on('message', record)
       const live = wait(host, (d) => d.type === 'frame' && d.tick >= 18)
       const timer = setInterval(() => {
+        send(host, { type: 'ping', now: performance.now() })
         for (const ws of sockets.slice(0, 9)) send(ws, { type: 'input', x: 1, z: 1, yaw: 0 })
       }, 35)
       const f = await live
       clearInterval(timer)
+      host.off('message', record)
+      assert.ok(latency.length && gaps.length)
+      const stats = (a) => {
+        a.sort((a, b) => a - b)
+        return [0.5, 0.95].map((p) => a[Math.floor(p * a.length)].toFixed(2)).join('/')
+      }
+      console.info(
+        game,
+        '9 clients, localhost median/p95 ms, RTT',
+        stats(latency),
+        'frame interval',
+        stats(gaps),
+      )
       assert.ok(f.players.every((p) => (game === 'apex' ? p.speed > 0 : Math.abs(p.vx) + Math.abs(p.vz) > 0)))
       const left = wait(host, (d) => d.type === 'lobby' && d.rooms.every((r) => !r.members.length))
       for (const ws of sockets.slice(0, 9)) send(ws, { type: 'leave' })

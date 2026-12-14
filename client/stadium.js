@@ -16,9 +16,9 @@ import {
 } from './graphics.js'
 
 // The floor markings and contact shadows are a single transparent draw.
-function floorDecals(scene, blocks, pads) {
+function floorDecals(scene, blocks, pads, sizeM) {
   const map = canvasMap(2048, 2048, (c, size) => {
-    const scale = size / 56
+    const scale = size / sizeM
     c.translate(size / 2, size / 2)
     c.scale(scale, scale)
     for (const [x, z, w, d] of blocks) {
@@ -71,7 +71,7 @@ function floorDecals(scene, blocks, pads) {
     }
   })
   const mat = new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false })
-  const plane = mesh(scene, new T.PlaneGeometry(56, 56), mat, 0, 0.002, 0)
+  const plane = mesh(scene, new T.PlaneGeometry(sizeM, sizeM), mat, 0, 0.002, 0)
   plane.rotation.x = -pi / 2
 }
 
@@ -100,7 +100,7 @@ function panelBanner(n) {
   })
 }
 
-export function stadium(scene, stage, { steel, ice, black, cyan, amber, white }, blocks, pads) {
+export function stadium(scene, stage, { steel, ice, black, cyan, amber, white }, blocks, pads, sizeM) {
   const random = seeded(713)
   const accent = surface(0xe76016, 0.54, 0.35)
   const grating = canvasMap(256, 256, (c) => {
@@ -138,7 +138,7 @@ export function stadium(scene, stage, { steel, ice, black, cyan, amber, white },
       c.fillText('N', -6, 90)
     }),
   })
-  floorDecals(scene, blocks, pads)
+  floorDecals(scene, blocks, pads, sizeM)
   for (const [x, z, w, d, h] of blocks) {
     const top = group(stage, x, h, z)
     box(top, grille, 0, 0.008, 0, w - 0.25, 0.025, d - 0.25)
@@ -175,6 +175,7 @@ export function stadium(scene, stage, { steel, ice, black, cyan, amber, white },
   }
   for (let n = 0; n < 4; n++) {
     const side = group(stage)
+    side.scale.set(sizeM / 56, 1, sizeM / 56)
     side.rotation.y = (n * pi) / 2
     const trim = n % 2 ? amber : cyan
     const banner = panelBanner(n)
@@ -227,6 +228,7 @@ export function stadium(scene, stage, { steel, ice, black, cyan, amber, white },
     }
   }
   const crown = group(scene, 0, 20, 0)
+  crown.scale.set(sizeM / 56, 1, sizeM / 56)
   for (let j = 0; j < 64; j++) {
     const part = group(crown)
     part.rotation.y = (j * pi) / 32
@@ -238,7 +240,8 @@ export function stadium(scene, stage, { steel, ice, black, cyan, amber, white },
   }
   batch(crown)
   const positions = []
-  for (let j = 0; j < 350; j++) positions.push(random() * 56 - 28, random() * 13, random() * 56 - 28)
+  for (let j = 0; j < 350; j++)
+    positions.push((random() - 0.5) * sizeM, random() * 13, (random() - 0.5) * sizeM)
   const dust = new T.BufferGeometry()
   dust.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   const motes = new T.Points(

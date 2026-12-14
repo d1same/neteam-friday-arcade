@@ -26,7 +26,7 @@ import {
   Minus,
   Timer,
 } from 'lucide'
-import { maps } from '../shared/maps.mjs'
+import { maps, modes, teamNames } from '../shared/maps.mjs'
 import { mapPicker, courseFilter } from './levels.js'
 import { colors, games, lapTime } from '../shared/world.mjs'
 import { config, save, unlock, tone } from './audio.js'
@@ -64,6 +64,7 @@ let id,
   results,
   filter = '',
   mapFilter = '',
+  modeFilter = '',
   week = false,
   practice = false,
   scores = { board: [], history: [] }
@@ -74,18 +75,32 @@ function toast(message) {
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 3200)
 }
+const roles = [
+  'Help desk',
+  'Developer',
+  'Field tech',
+  'Project lead',
+  'Support',
+  'IT director',
+  'Analyst',
+  'Sysadmin',
+  'Operations',
+]
 const portrait = (n = 0) =>
-  `<span class="portrait" style="--hue:${colors[n]}"><svg width="30" height="30" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M6 4h3v3H6zm17 0h3v3h-3zM9 7h3v3H9zm11 0h3v3h-3zM6 13h3v-3h14v3h3v3h3v9h-3v-6h-3v6H9v-6H6v6H3v-9h3zM6 25h6v3H6zm14 0h6v3h-6z"/><path d="M10 15h4v4h-4zm8 0h4v4h-4z" fill="#111518"/></svg></span>`
+  `<span class="portrait" title="${roles[n]}" style="--hue:${colors[n]};background-position:${(n % 3) * 50}% ${Math.floor(n / 3) * 50}%"></span>`
 const profile = (p) =>
   `<div class="who">${portrait(p.avatar)}<strong>${p.name}</strong>${p.id === id ? '<small>You</small>' : p.bot ? '<small>BOT</small>' : ''}</div>`
 const action = (label, i, op, cls = 'btn') =>
   `<button class="${cls}" data-act="${op}" title="${label}" aria-label="${label}">${icon(i)}${cls.includes('square') ? '' : label}</button>`
 const label = (k) => `<span class="genre">${icon(symbols[k], 17)}${games[k].genre}</span>`
-const theme = (k) => `--accent:${games[k].color};--art:url(/${k}.png)`
+const theme = (k) => `--accent:${games[k].color};--art:url(/${k}.png${k === 'pulse' ? '?v=2' : ''})`
 const invite = () => action('Invite players', UserPlus, 'invite', 'btn invite')
 const title = (t) => `<h1>${t}<span class="slashes"><i></i><i></i><i></i></span></h1>`
-const controls = (k) =>
-  `<div class="controls">${games[k].controls.map(([a, b]) => `<span><kbd>${a}</kbd>${b}</span>`).join('')}</div>`
+const controls = (k, mode) =>
+  `<div class="controls">${games[k].controls
+    .concat(mode === 'relay' ? [['E', 'Upload']] : [])
+    .map(([a, b]) => `<span><kbd>${a}</kbd>${b}</span>`)
+    .join('')}</div>`
 function status() {
   const html = `<b class="dot ${connected ? '' : 'off'}"></b>${connected ? 'LAN online' : replaced ? 'Inactive tab' : 'Connecting…'}${connected && ping != null ? `<span class="latency">${icon(Signal, 16)}${ping} ms</span>` : ''}`
   document.querySelectorAll('.server').forEach((el) => (el.innerHTML = html))
@@ -130,18 +145,18 @@ function room() {
     <div class="roster ${joined.members.length > 3 ? 'compact' : ''}">${joined.members.map((p, i) => `<div class="row">${profile(p)}${i === 0 ? `<span class="host">${icon(Crown, 15)} Host</span>` : ''}</div>`).join('')}</div>
     <div class="row botrow"><strong>Computer rivals</strong><div class="counter">
     <button class="square" data-act="minus" aria-label="Remove bot" ${!host || !joined.bots ? 'disabled' : ''}>${icon(Minus)}</button>${joined.bots}<button class="square" data-act="plus" aria-label="Add bot" ${!host || joined.members.length + joined.bots >= 9 ? 'disabled' : ''}>${icon(Plus)}</button></div></div>
-    <h4>Controls</h4>${controls(k)}
+    <h4>Controls</h4>${controls(k, joined.mode)}
     <p class="hint">${joined.members.length === 1 ? 'Solo results go to Practice. A second player makes it a LAN match.' : 'LAN match · Results count toward the leaderboard.'}</p>
     <button class="launch" data-act="start" ${host ? '' : 'disabled'}>${host ? 'Start match' : 'Waiting for host'}${icon(Play, 18)}</button>
   </div></section>`
 }
 const format = (n, s) => `${n} ${s}${n !== 1 ? 's' : ''}`
-function resultRows(rows, k) {
-  return `<div class="scorelist">${rows.map((p) => `<div class="row"><div class="place">${p.win ? icon(Trophy, 16) : '#' + p.place}</div>${profile(p)}<span>${k === 'apex' ? (p.finish ? lapTime(p.finish) : format(p.score, 'lap')) : format(p.score, k === 'pulse' ? 'tag' : 'pt')}</span><b>${p.bot ? '' : `+${p.xp} XP`}</b></div>`).join('')}</div>`
+function resultRows(rows, k, mode) {
+  return `<div class="scorelist">${rows.map((p) => `<div class="row"><div class="place">${p.win ? icon(Trophy, 16) : '#' + p.place}</div>${profile(p)}<span>${p.team != null ? teamNames[p.team] + ' · ' : ''}${k === 'apex' ? (p.finish ? lapTime(p.finish) : format(p.score, 'lap')) : format(p.score, k === 'pulse' && mode !== 'relay' ? 'tag' : 'pt')}</span><b>${p.bot ? '' : `+${p.xp} XP`}</b></div>`).join('')}</div>`
 }
 function resultPage() {
   const { rows, game } = results
-  return `<section class="panel results" style="${theme(game)}">${label(game)}${title('Match results')}<p>${games[game].name} · ${maps[game][results.mapId].name} · ${rows.filter((p) => !p.bot).length > 1 ? 'LAN match' : 'Practice'}</p>${resultRows(rows, game)}
+  return `<section class="panel results" style="${theme(game)}">${label(game)}${title('Match results')}<p>${games[game].name} · ${maps[game][results.mapId].name} · ${game === 'pulse' ? modes[results.mode].name + ' · ' : ''}${rows.filter((p) => !p.bot).length > 1 ? 'LAN match' : 'Practice'}</p>${rows[0]?.team != null ? `<h3>${rows[0].win ? teamNames[rows[0].team] + ' wins' : 'Draw'} · ${rows[0].teamPoints} – ${rows.at(-1).teamPoints}</h3>` : ''}${resultRows(rows, game, results.mode)}
     <div class="row endnav">${action('Lobby', ChevronLeft, 'leave')}${action('Play again', Play, 'again', 'btn primary')}</div></section>`
 }
 function stats() {
@@ -154,9 +169,18 @@ function stats() {
       games,
     )
       .map(([k, g]) => `<option value="${k}" ${filter === k ? 'selected' : ''}>${g.name}</option>`)
-      .join(
-        '',
-      )}</select>${courseFilter(filter, mapFilter)}${segment('LAN matches', 'Practice', practice, 'practice')}${segment('All time', 'Last 7 days', week, 'week')}</div>
+      .join('')}</select>${courseFilter(filter, mapFilter)}${
+      filter === 'pulse'
+        ? `<select id="modefilter" aria-label="Mode"><option value="">All modes</option>${Object.entries(
+            modes,
+          )
+            .map(
+              ([key, m]) =>
+                `<option value="${key}" ${modeFilter === key ? 'selected' : ''}>${m.name}</option>`,
+            )
+            .join('')}</select>`
+        : ''
+    }${segment('LAN matches', 'Practice', practice, 'practice')}${segment('All time', 'Last 7 days', week, 'week')}</div>
     ${rows.length ? (list ? board(rows) : historyList(rows)) : `<div class="panel blank">${icon(pages[page], 44)}<h3>No ${practice ? 'practice' : 'LAN'} matches yet</h3><p>${practice ? 'Finish a solo round to see your results here.' : 'Finish a round with two or more players to earn a place here.'}</p><button class="btn primary" data-page="Lobby">Go to lobby ${icon(ArrowRight)}</button></div>`}
     <p class="hint">${list ? 'Earn 10 XP per match, 25 per win and 2 per point or 10 per lap. Bots never enter the leaderboard.' : 'Showing the latest 40 matches. Select a match to see the full results.'}</p>`
 }
@@ -167,8 +191,8 @@ function board(rows) {
 function historyList(rows) {
   return rows
     .map(
-      ({ ended, game: k, mapId, results: r }) =>
-        `<details class="panel" style="${theme(k)}"><summary><span class="thumb"></span><strong>${games[k].name} · ${maps[k][mapId].name}</strong><span>${new Date(ended).toLocaleString()}</span><b>${r[0]?.win ? 'Winner · ' + r[0].name : 'Round complete'}</b>${icon(ChevronDown)}</summary>${resultRows(r, k)}</details>`,
+      ({ ended, game: k, mapId, mode, results: r }) =>
+        `<details class="panel" style="${theme(k)}"><summary><span class="thumb"></span><strong>${games[k].name} · ${maps[k][mapId].name}${k === 'pulse' ? ' · ' + modes[mode].name : ''}</strong><span>${new Date(ended).toLocaleString()}</span><b>${r[0]?.win ? 'Winner · ' + (r[0].team == null ? r[0].name : teamNames[r[0].team]) : 'Round complete'}</b>${icon(ChevronDown)}</summary>${resultRows(r, k, mode)}</details>`,
     )
     .join('')
 }
@@ -183,26 +207,28 @@ function show(title, body) {
   modal.showModal()
 }
 function requestScores() {
-  send({ type: 'scores', game: filter, mapId: mapFilter, week, practice })
+  send({ type: 'scores', game: filter, mapId: mapFilter, mode: modeFilter, week, practice })
 }
 function send(d) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(d))
 }
 function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws')
-  ws.onopen = () => send({ type: 'hello', name, avatar: color, key })
+  ws.onopen = () => send({ type: 'hello', name, avatar: color, auto: localStorage.arcadeAvatar == null, key })
   ws.onmessage = (e) => {
     const d = JSON.parse(e.data)
     switch (d.type) {
       case 'welcome':
         connected = true
         id = d.id
+        if (d.avatar != null) color = Number((localStorage.arcadeAvatar = d.avatar))
         url = d.url || location.origin
         send({ type: 'ping', now: performance.now() })
         if (page !== 'Lobby') requestScores()
         break
       case 'pong':
         ping = Math.round(performance.now() - d.now)
+        controller?.latency(ping)
         status()
         break
       case 'lobby':
@@ -227,7 +253,7 @@ function connect() {
         results = null
         modal.close()
         try {
-          controller = play(d, id, send, () => {
+          controller = play({ ...d, initialPing: ping }, id, send, () => {
             stop()
             send({ type: 'leave' })
             render()
@@ -297,6 +323,7 @@ document.addEventListener('click', async (e) => {
   }
   if (act === 'minus' || act === 'plus')
     send({ type: 'bots', count: joined.bots + (act === 'plus' ? 1 : -1) })
+  if (act === 'mode') send({ type: 'mode', mode: b.dataset.mode })
   if (act === 'map') send({ type: 'map', mapId: b.dataset.map })
   if (act === 'start') send({ type: 'start' })
   if (act === 'sound') {
@@ -314,7 +341,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'profile') {
     show(
       'Player profile',
-      `<form><label>Display name<input type="text" maxlength="16" id="nickname" autocomplete="off" required value="${name}"></label><h4>Avatar color</h4><div class="palette">${colors.map((c, i) => `<label><input type="radio" name="color" value="${i}" ${color === i ? 'checked' : ''}>${portrait(i)}</label>`).join('')}</div><button class="launch">Save profile ${icon(Check)}</button></form>`,
+      `<form><label>Display name<input type="text" maxlength="16" id="nickname" autocomplete="off" required value="${name}"></label><h4>Choose your character</h4><div class="palette">${colors.map((c, i) => `<label><input type="radio" name="color" value="${i}" ${color === i ? 'checked' : ''}>${portrait(i)}<span>${roles[i]}</span></label>`).join('')}</div><button class="launch">Save profile ${icon(Check)}</button></form>`,
     )
     $('#nickname').select()
     $('form').onsubmit = (e) => {
@@ -378,8 +405,12 @@ document.addEventListener('click', async (e) => {
 })
 document.addEventListener('change', (e) => {
   if (e.target.id === 'gamefilter') {
+    modeFilter = ''
     mapFilter = ''
     filter = e.target.value
+    requestScores()
+  } else if (e.target.id === 'modefilter') {
+    modeFilter = e.target.value
     requestScores()
   } else if (e.target.id === 'mapfilter') {
     mapFilter = e.target.value

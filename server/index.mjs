@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { games, clamp, empty } from '../shared/world.mjs'
 import { createMatch, step, standings } from './match.mjs'
-import { maps } from '../shared/maps.mjs'
+import { maps, modes } from '../shared/maps.mjs'
 import { Scores } from './scores.mjs'
 
 const dir = process.env.DATA_DIR || 'data'
@@ -46,7 +46,15 @@ const users = new Map(),
   rooms = new Map(
     Object.keys(games).map((game) => [
       game,
-      { game, mapId: Object.keys(maps[game])[0], members: [], bots: 3, inputs: new Map(), match: null },
+      {
+        game,
+        mode: 'solo',
+        mapId: Object.keys(maps[game])[0],
+        members: [],
+        bots: 3,
+        inputs: new Map(),
+        match: null,
+      },
     ]),
   )
 const send = (u, data) => {
@@ -58,6 +66,7 @@ function lobby() {
   const online = [...users.values()].filter((u) => u.ws).map(profile)
   const info = [...rooms.values()].map((r) => ({
     game: r.game,
+    mode: r.mode,
     mapId: r.mapId,
     playing: !!r.match,
     bots: Math.min(9 - r.members.length, r.bots),
@@ -93,11 +102,23 @@ function start(r) {
   const roster = r.members.map(profile)
   for (let i = 0; i < Math.min(r.bots, 9 - r.members.length); i++)
     roster.push({ name: bots[i], id: 'bot' + i, bot: true, avatar: i + 1 })
-  r.match = createMatch(r.game, roster, r.mapId)
+  if (r.mode !== 'solo' && roster.length < 2)
+    return send(r.members[0], {
+      type: 'error',
+      message: 'Add at least one bot or another player for a team match.',
+    })
+  r.match = createMatch(r.game, roster, r.mapId, r.mode)
   r.inputs.clear()
   for (const p of r.match.players) {
     r.inputs.set(p.id, { ...empty(), yaw: p.yaw })
-    send(users.get(p.id), { type: 'start', game: r.game, mapId: r.mapId, yaw: p.yaw })
+    send(users.get(p.id), {
+      type: 'start',
+      game: r.game,
+      seats: roster.length,
+      mode: r.mode,
+      mapId: r.mapId,
+      yaw: p.yaw,
+    })
   }
   lobby()
 }
@@ -141,13 +162,23 @@ wss.on('connection', (ws) => {
       clearTimeout(u.timeout)
       u.ws = ws
       users.set(id, u)
-      if (!u.game) update(u, d)
-      send(u, { type: 'welcome', id, url: process.env.ARCADE_URL || '' })
+      if (!u.game) {
+        update(u, d)
+        if (d.auto) {
+          const inUse = new Set(
+            [...users.values()].filter((other) => other !== u && other.ws).map((other) => other.avatar),
+          )
+          u.avatar = Array.from({ length: 9 }, (_, n) => n).find((n) => !inUse.has(n)) ?? u.avatar
+        }
+      }
+      send(u, { type: 'welcome', id, avatar: u.avatar, url: process.env.ARCADE_URL || '' })
       const match = rooms.get(u.game)?.match
       if (match)
         send(u, {
           type: 'start',
           game: u.game,
+          seats: match.players.length,
+          mode: match.mode,
           mapId: match.mapId,
           yaw: match.players.find((p) => p.id === id).yaw,
         })
@@ -174,6 +205,7 @@ wss.on('connection', (ws) => {
           !!d.week,
           !!d.practice,
           typeof d.mapId === 'string' ? d.mapId : '',
+          typeof d.mode === 'string' ? d.mode : '',
         ),
       })
     if (!r) return
@@ -187,6 +219,18 @@ wss.on('connection', (ws) => {
       r.mapId = d.mapId
       lobby()
     }
+    if (
+      d.type === 'mode' &&
+      r.game === 'pulse' &&
+      !r.match &&
+      r.members[0] === u &&
+      typeof d.mode === 'string' &&
+      Object.hasOwn(modes, d.mode)
+    ) {
+      r.mode = d.mode
+      if (d.mode === 'relay') r.mapId = 'port'
+      lobby()
+    }
     if (d.type === 'bots' && r.members[0] === u && !r.match) {
       r.bots = Math.round(number(d.count, 0, 8))
       lobby()
@@ -194,18 +238,23 @@ wss.on('connection', (ws) => {
     if (d.type === 'start' && r.members[0] === u) start(r)
     if (d.type === 'input' && r.match) {
       const old = r.inputs.get(u.id)
-      r.inputs.set(u.id, {
+      const sample = {
         x: number(d.x, -1, 1),
         z: number(d.z, -1, 1),
         yaw: number(d.yaw, -1e5, 1e5),
         pitch: number(d.pitch, -1.54, 1.54),
         jump: !!d.jump,
+        use: !!d.use,
         dash: !!d.dash,
         fire: !!d.fire,
-        tap: !!old?.tap || (!!d.fire && !old?.fire),
+
         view: d.view,
         at: performance.now(),
-      })
+      }
+      // Preserve the click's view even if pointerup and a mouse move
+      // arrive before the next simulation tick.
+      const tap = old?.tap || (sample.fire && !old?.fire ? { ...sample } : false)
+      r.inputs.set(u.id, { ...sample, tap })
     }
   })
   ws.on('close', () => {
@@ -246,19 +295,21 @@ setInterval(() => {
       const m = r.match
       if (!m) continue
       for (const i of r.inputs.values())
-        if (now - i.at > 450) Object.assign(i, empty(), { yaw: i.yaw, pitch: i.pitch, tap: false })
+        if (now - i.at > 450)
+          Object.assign(i, empty(), { yaw: i.yaw, pitch: i.pitch, tap: false, use: false })
       if (step(m, r.inputs)) {
         const rows = standings(m)
-        scores.save(r.game, rows, Date.now(), m.mapId)
-        for (const u of r.members) send(u, { type: 'end', game: r.game, mapId: m.mapId, rows })
+        scores.save(r.game, rows, Date.now(), m.mapId, m.mode)
+        for (const u of r.members) send(u, { type: 'end', game: r.game, mapId: m.mapId, mode: m.mode, rows })
         r.match = null
         lobby()
-      } else if (m.tick % 3 === 0) {
+      } else if (m.tick % (m.game === 'pulse' ? 2 : 3) === 0) {
         const { tick, end, players, events, cores, bolts } = m
-        const msg = JSON.stringify({ type: 'frame', tick, end, players, events, cores, bolts }, (_, v) =>
-          typeof v === 'number' ? Math.round(v * 10000) / 10000 : v,
+        const msg = JSON.stringify(
+          { type: 'frame', team: m.team, tick, end, players, events, cores, bolts },
+          (_, v) => (typeof v === 'number' ? Math.round(v * 10000) / 10000 : v),
         )
-        for (const { ws } of r.members) if (ws?.readyState === 1 && ws.bufferedAmount < 150000) ws.send(msg)
+        for (const { ws } of r.members) if (ws?.readyState === 1 && ws.bufferedAmount < 24576) ws.send(msg)
         m.events = []
       }
     }

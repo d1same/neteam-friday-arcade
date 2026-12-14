@@ -175,7 +175,7 @@ function track(name, sky, hint, xy, gates = [], slicks = []) {
   const path = []
   let length = 0
   for (let j = 0; j <= 2048; j++) {
-    const [x, z] = xy((j * Math.PI) / 1024)
+    const [x, z] = xy((j * Math.PI) / 1024).map((v) => v * 1.45)
     if (j) length += Math.hypot(x - path[j - 1].x, z - path[j - 1].z)
     path.push({ x, z, s: length })
   }
@@ -206,14 +206,16 @@ function track(name, sky, hint, xy, gates = [], slicks = []) {
 }
 const { sin, cos } = Math
 export const circuits = {
-  coast: track('Sunset Coast', 'coast', 'Fast · Learn the bends and chain the blue nitro strips.', (a) => [
-    170 * sin(a) + 30 * sin(3 * a),
-    132 * cos(a) + 29 * cos(2 * a + 0.7),
-  ]),
+  coast: track(
+    'Sunset Coast',
+    'coast',
+    'Dodge work zones, time the moving barriers and take yellow ramps.',
+    (a) => [170 * sin(a) + 30 * sin(3 * a), 132 * cos(a) + 29 * cos(2 * a + 0.7)],
+  ),
   neon: track(
     'Neon Run',
     'midnight',
-    'Technical · Steer through the illuminated slalom gates. Clean passes earn nitro.',
+    'Weave between gates and moving barriers. Clean passes earn nitro.',
     (a) => [162 * sin(a) + 29 * sin(3 * a + 0.5), 125 * cos(a) + 38 * cos(3 * a - 0.25)],
     [
       [0.12, -4],
@@ -256,4 +258,137 @@ export function nextGate(track, s) {
     if (!next || distance < next.distance) next = { lane, distance }
   }
   return next
+}
+// Flight arenas grow with the starting roster. Preserve that size across
+// disconnects and keep the playable ship radius constant at every scale.
+const layouts = new Map()
+export function flightField(mapId, seats = 1) {
+  const base = fields[mapId] || fields.belt
+  const scale = seats >= 6 ? 2 : seats >= 3 ? 1.5 : seats >= 2 ? 1.25 : 1
+  const key = base.name + scale
+  if (layouts.has(key)) return layouts.get(key)
+  const halfX = 32 * scale,
+    halfZ = 20 * scale
+  const rocks = base.rocks.map(([x, z, r]) => [x * scale, z * scale, r * Math.sqrt(scale)])
+  if (scale >= 1.5) {
+    for (const side of [-1, 1])
+      for (const end of [-1, 1]) {
+        rocks.push([side * halfX * 0.82, end * halfZ * 0.76, 2.4])
+        if (scale === 2) rocks.push([side * halfX * 0.21, end * halfZ * 0.69, 2.05])
+      }
+  }
+  const layout = { ...base, halfX, halfZ, rocks, coreCount: Math.round(8 * scale) - 1 }
+  layouts.set(key, layout)
+  return layout
+}
+export const modes = {
+  solo: { name: 'Free for all', hint: 'First to 20 tags. Everyone is a rival.' },
+  teams: { name: 'Team tag', hint: 'Cyan vs Amber. Respawn after each tag. First team to 35 wins.' },
+  relay: {
+    name: 'Relay siege',
+    hint: 'One life per round. Hold E at A or B for 3 seconds to upload. Defend by contesting the site. Switch sides each round. First to 3 wins.',
+  },
+}
+export const teamColors = ['#46edff', '#ff994f']
+export const teamNames = ['Cyan', 'Amber']
+export const sites = [
+  { x: -32, z: 0, name: 'A' },
+  { x: 32, z: 0, name: 'B' },
+]
+export const radius = 44
+// Side routes expand the old central courts into the new perimeter.
+for (const map of Object.values(arenas)) {
+  map.blocks = [...map.blocks]
+  for (const side of [-1, 1])
+    for (const end of [-1, 1]) {
+      map.blocks.push(
+        [35 * side, 15 * end, 4, 8, 3.6],
+        [24 * side, 34 * end, 10, 3, 3.2],
+        [12 * side, 30 * end, 3, 6, 2],
+        [38 * side, 33 * end, 4, 4, 5.4],
+        [28 * side, 24 * end, 3, 5, 2.1],
+      )
+    }
+}
+
+const portBlocks = [
+  [0, 0, 16, 9, 7, 0, 'warehouse'],
+  [0, 0, 10, 16, 4.1, 0, 'freight'],
+]
+for (const i of [-1, 1]) {
+  portBlocks.push([i * 21, 0, 4, 13, 4.7, 0, 'warehouse'], [i * 40, 0, 4, 18, 6, 0, 'warehouse'])
+  for (const j of [-1, 1]) {
+    portBlocks.push(
+      [i * 8, j * 27, 11, 3, 3, 0, 'freight'],
+      [i * 18, j * 23, 4, 12, 5.8, 0, 'warehouse'],
+      [i * 27, j * 28, 10, 3, 3, 0, 'freight'],
+      [i * 37, j * 21, 3, 11, 3, 0, 'freight'],
+      [i * 30, j * 11, 8, 3, 3, 0, 'freight'],
+      [i * 11, j * 13, 7, 3, 3, 0, 'freight'],
+      [i * 5, j * 18, 2, 2, 1.3, 0, 'crate'],
+      [i * 25, j * 5, 2, 2, 1.65, 0, 'crate'],
+      [i * 40, j * 33, 4, 6, 2.1, 0, 'crate'],
+      [i * 13, j * 4, 2, 2, 1.7, 0, 'crate'],
+    )
+  }
+}
+arenas.port = {
+  name: 'Breakwater',
+  sky: 'harbor',
+  blocks: portBlocks,
+  pads: [],
+  hint: 'A waterfront cargo terminal with twin loading yards, warehouse lanes and stacked freight.',
+  spawns: [
+    [0, -38],
+    [0, 38],
+    [-32, 0],
+    [32, 0],
+    [-24, -35],
+    [24, 35],
+    [24, -35],
+    [-24, 35],
+    [0, 0, 7],
+  ],
+}
+
+// Roadwork, moving blockers and jump lanes. Fractions locate obstacles on each track.
+circuits.coast.hazards = [
+  [0.113, 0, 'work'],
+  [0.206, -4, 'jump'],
+  [0.327, 4, 'work'],
+  [0.49, 0, 'sweep'],
+  [0.635, -4, 'work'],
+  [0.721, 4, 'jump'],
+  [0.845, 0, 'sweep'],
+  [0.956, 0, 'work'],
+]
+circuits.neon.hazards = [
+  [0.065, 0, 'work'],
+  [0.274, 0, 'sweep'],
+  [0.48, 4, 'jump'],
+  [0.556, -4, 'work'],
+  [0.754, 0, 'sweep'],
+  [0.94, -4, 'jump'],
+]
+circuits.pass.hazards = [
+  [0.055, 4, 'jump'],
+  [0.22, 0, 'sweep'],
+  [0.334, -4, 'work'],
+  [0.438, 4, 'work'],
+  [0.59, -4, 'jump'],
+  [0.69, 0, 'work'],
+  [0.859, 0, 'sweep'],
+]
+export const obstacleLane = ([f, lane, type], tick) =>
+  type === 'sweep' ? 4.85 * Math.sin((Math.max(0, tick) / 60) * 1.02 + f * 19) : lane
+export function nextObstacle(track, s, tick, speed) {
+  let nearest
+  for (const obstacle of track.hazards) {
+    const distance = wrap(obstacle[0] * track.length - s, track.length)
+    if (!nearest || nearest.distance > distance) {
+      const lane = obstacleLane(obstacle, tick + (60 * distance) / Math.max(speed, 20))
+      nearest = { distance, lane, type: obstacle[2] }
+    }
+  }
+  return nearest
 }

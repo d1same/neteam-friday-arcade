@@ -17,6 +17,7 @@ import {
   ring,
 } from './graphics.js'
 import { clamp } from '../shared/world.mjs'
+import { roadworks } from './roadworks.js'
 import { challenges, scenery } from './circuits.js'
 import { motor } from './audio.js'
 
@@ -317,14 +318,17 @@ function circuit(scene, track) {
 export function race({ scene, camera, burst }, id, track) {
   const { road } = track
   circuit(scene, track)
-  const cars = new Map()
+  const cars = new Map(),
+    updateRoadworks = roadworks(scene, track)
   return (state, p, now, delta) => {
+    updateRoadworks(state.renderTick)
     for (const q of state.players) {
       if (!cars.has(q.id)) cars.set(q.id, car(scene, q.id === id ? 0xff5a06 : q.color))
       const { root, body, jets, red } = cars.get(q.id),
         a = road(q.s, q.lane)
       root.visible = !q.left
-      root.position.set(a.x, 0, a.z)
+      root.position.set(a.x, q.y, a.z)
+      body.rotation.x = q.flight ? Math.cos((Math.PI * q.flight) / 35) * 0.21 : 0
       root.rotation.y = a.angle
       red.color.setHex(0xff1625).multiplyScalar(q.brake ? 8 : 2.75)
       if (q.ice && !q.finish) {
@@ -345,8 +349,8 @@ export function race({ scene, camera, burst }, id, track) {
     }
     const behind = road(p.s - 8.25, p.lane * 0.83),
       ahead = road(p.s + 7, p.lane * 0.71)
-    camera.position.set(behind.x, 3.47, behind.z)
-    camera.lookAt(ahead.x, 0.34, ahead.z)
+    camera.position.set(behind.x, 3.47 + p.y * 0.79, behind.z)
+    camera.lookAt(ahead.x, 0.34 + p.y * 0.45, ahead.z)
     camera.rotateZ(clamp(-p.side * 0.0026, -0.045, 0.045))
     camera.fov += (58 + p.speed * 0.13 + (p.turbo ? 7 : 0) - camera.fov) * Math.min(1, delta * 5)
     camera.updateProjectionMatrix()

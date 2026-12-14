@@ -10,7 +10,7 @@ for (const [src, dest] of Object.entries({
   copyFileSync('node_modules/' + src + '.woff2', 'dist/' + dest + '.woff2')
 await build({
   entryPoints: ['client/main.js'],
-  external: ['/*.woff2'],
+  external:['/*.woff2','/*.png'],
   outdir: 'dist',
   minify: true,
   bundle: true,

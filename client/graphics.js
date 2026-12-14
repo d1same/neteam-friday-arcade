@@ -304,7 +304,10 @@ export function world(canvas, key, level) {
     sky.dispose()
     sun.shadow.dispose()
     post?.dispose()
-    pool.dispose()
+    // Instanced trails own extra attribute buffers.
+    scene.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose()
+    })
     renderer.dispose()
     renderer.forceContextLoss()
   }
