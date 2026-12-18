@@ -40,11 +40,17 @@ test('nine independent clients join, start, move, reconnect and leave all three 
       ws.key = key
       await once(ws, 'open')
       const answer = wait(ws, (d) => d.type === 'welcome')
-      send(ws, { type: 'hello', key, name: 'LAN ' + index })
+      send(ws, { type: 'hello', protocol: index === 10 ? undefined : 32, key, name: 'LAN ' + index })
       ws.player = (await answer).id
       return ws
     }
     for (let i = 0; i < 10; i++) await connect(i)
+    const legacy = await connect(10)
+    const update = wait(legacy, (d) => d.type === 'error')
+    send(legacy, { type: 'join', game: 'orbit' })
+    assert.match((await update).message, /updates/)
+    legacy.close()
+    sockets.pop()
     const host = sockets[0],
       extra = sockets[9]
     for (const game of ['pulse', 'apex', 'orbit']) {
@@ -88,7 +94,7 @@ test('nine independent clients join, start, move, reconnect and leave all three 
       send(host, { type: 'start' })
       for (const d of await starts) {
         assert.equal(d.mapId, mapId)
-        assert.equal(d.mode, game === 'pulse' ? 'teams' : 'solo')
+        assert.equal(d.mode, { pulse: 'teams', apex: 'clash', orbit: 'flux' }[game])
       }
       send(host, { type: 'map', mapId: { pulse: 'plaza', apex: 'coast', orbit: 'belt' }[game] })
       for (const f of await frames) {

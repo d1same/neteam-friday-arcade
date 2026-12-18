@@ -1,5 +1,5 @@
 import { arenas, sites, radius } from '../shared/maps.mjs'
-import { distance } from '../shared/world.mjs'
+import { distance, overlap } from '../shared/world.mjs'
 import { setupFlags, flagStep } from './flags.mjs'
 
 export function prepareTeams(m, mode) {
@@ -120,10 +120,7 @@ function paths(mapId, site) {
       if (Math.abs(a) >= radius || Math.abs(b) >= radius || cost[index(a, b)] !== -1) continue
       if (
         map.pads.some(([j, k]) => Math.hypot(j - a, k - b) < 3) ||
-        map.blocks.some(
-          ([j, k, w, d, , bottom = 0]) =>
-            bottom < 2 && Math.abs(j - a) < w / 2 + 0.78 && Math.abs(k - b) < d / 2 + 0.78,
-        )
+        map.blocks.some((block) => (block[5] ?? 0) < 2 && overlap(a, b, 0.78, block))
       ) {
         cost[index(a, b)] = -2
         continue

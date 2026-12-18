@@ -1,4 +1,6 @@
 import { prepareTeams, teamSpawn, resetRound, teamStep, relayGoal } from './teams.mjs'
+import { clashInput, clashTick, collect } from './clash.mjs'
+import { deflect, returnBolt, fluxRoute, fluxTick } from './flux.mjs'
 import { flagGoal } from './flags.mjs'
 import { replayView } from '../shared/view.mjs'
 import { trace } from '../shared/trace.mjs'
@@ -42,7 +44,7 @@ function spawn(p, game, index) {
     dash: 0,
   })
   if (game === 'orbit') {
-    p.charge = 0
+    p.charge = p.reflect = p.rearm = 0
     p.guard = p.overdrive = 0
     const { halfX, halfZ } = flightField(p.mapId, p.seats)
     const a = (tau * index) / Math.max(2, p.seats)
@@ -135,6 +137,10 @@ export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo'
   }
   if (game === 'orbit' && mode !== 'ctf')
     for (let n = 0; n < m.field.coreCount; n++) m.cores.push(core(m.cores, m.field))
+  if (game === 'orbit' && mode === 'flux') {
+    m.route = fluxRoute(m.field)
+    fluxTick(m, [])
+  }
   return m
 }
 
@@ -237,16 +243,16 @@ export function joinLive(m, user) {
   if (old) {
     m.skill.delete(old.id)
     m.sight.delete(old.id)
-    m.bolts = m.bolts.filter((b) => b.id !== old.id)
+    m.bolts = m.bolts.filter((b) => b.id !== old.id && b.target !== old.id)
   }
   players[n] = p
   return p
 }
 
-function damage(m, p, q, power = 1) {
+function damage(m, p, q, power = 1, countHit = true) {
   if (!q || q.shield || q.guard || q.dead || q.left || (m.team && p.team === q.team)) return
   if (m.mode === 'teams') m.team.points[p.team]++
-  p.hits++
+  if (countHit) p.hits++
   if (m.game === 'orbit') q.hp = Math.max(0, q.hp - power)
   if (m.game === 'orbit' && q.hp > 0) {
     m.events.push({ type: 'hit', id: p.id, target: q.id })
@@ -259,6 +265,23 @@ function damage(m, p, q, power = 1) {
   p.score += m.game === 'orbit' ? 3 : 1
   p.top = Math.max(p.top, ++p.streak)
   m.events.push({ type: 'tag', id: p.id, target: q.id, x: q.x, y: q.y, z: q.z, streak: p.streak })
+}
+// In Flux Run a full charge breaks up a crowded ring. The direct hit
+// already dealt its damage, and a pilot reflecting the wave stays safe.
+function shock(m, b, shooter, direct, active) {
+  if (!m.flux || b.power !== 3) return
+  m.events.push({ type: 'shock', id: shooter.id, x: b.x, z: b.z })
+  let counted = direct && !direct.guard && !direct.shield
+  for (const p of active) {
+    if (p === shooter || p === direct || p.dead || p.shield || p.guard || p.reflect) continue
+    const d = distance(p, b)
+    if (d >= 6) continue
+    const force = (6 - d) * 4 / Math.max(0.1, d)
+    p.vx += (p.x - b.x) * force
+    p.vz += (p.z - b.z) * force
+    damage(m, shooter, p, 1, !counted)
+    counted = true
+  }
 }
 function shot(m, p, i, power = 1) {
   p.shots++
@@ -342,6 +365,7 @@ function botInput(m, p, k) {
     i.z = p.speed > 31 + skill * 21 ? 0 : 1
     if (p.speed > cornerSpeed(bend(p.s + 21)) + (k % 4)) i.z = -1
     i.dash = i.z > 0 && Math.sin(t * 0.9) > 1.02 - skill * 0.26
+    if (p.item && m.tick - p.collected > 42 + (k % 4) * 17) i.use = true
     return i
   }
   if (m.tick < (1.14 - skill * 0.92) * 60) return { ...i, yaw: p.yaw }
@@ -359,7 +383,8 @@ function botInput(m, p, k) {
     d = distance(p, q)
   if (m.game === 'orbit') {
     const ctf = m.mode === 'ctf'
-    const goal = ctf ? flagGoal(m, p) : [...m.cores].sort((a, b) => distance(p, a) - distance(p, b))[0]
+    const pursue = m.flux && (k + Math.floor(m.tick / 780)) % 3 !== 2
+    const goal = ctf ? flagGoal(m, p) : pursue ? m.flux : [...m.cores].sort((a, b) => distance(p, a) - distance(p, b))[0]
     const angle = direction(p, goal) + (ctf ? 0 : Math.sin(t * 1.8) * 0.95)
     const pace = ctf ? (goal === p ? 0 : 0.58 + skill * 0.29) : 0.45 + skill * 0.29
     i.x = pace * Math.sin(angle)
@@ -368,6 +393,11 @@ function botInput(m, p, k) {
       direction(p, { x: q.x + q.vx * d * 0.019 * skill, z: q.z + q.vz * d * 0.019 * skill }) +
       Math.sin(t * 4.7) * (0.31 - skill * 0.16)
     i.fire = q !== p && d < 15 + skill * 11 && Math.sin(t * 1.2) > -0.57
+    if (pursue && d < 17 && Math.sin(t * 0.61) > 0.78 && skill > 0.28) {
+      i.charge = true
+      i.fire = false
+    }
+    i.use = skill > 0.35 && Math.sin(t * 1.19) > 0.97
     i.dash = !ctf && Math.sin(t) > 0.989
   } else {
     const { pads } = arenas[m.mapId]
@@ -459,11 +489,15 @@ export function step(m, inputs) {
     const i = p.bot ? botInput(m, p, n) : inputs.get(p.id) || empty()
     reduce(p, 'shield')
     const prev = p.s
+    if (m.mode === 'clash') clashInput(m, p, i, active)
     motion[m.game](p, i, m.tick)
-    if (m.game === 'apex') raceTick(m, p, prev)
-    else {
+    if (m.game === 'apex') {
+      raceTick(m, p, prev)
+      if (m.mode === 'clash') collect(m, p, prev)
+    } else {
       if (m.game === 'orbit') {
         supplies(m, p)
+        deflect(m, p, i)
         if (!p.bot && !inputs.has(p.id)) p.charge = 0
         else flightFire(m, p, i)
       } else if ((i.fire || i.tap) && !p.cool) shot(m, p, i.tap || i)
@@ -492,12 +526,15 @@ export function step(m, inputs) {
       if (
         b.life <= 0 ||
         Math.abs(b.x) > m.field.halfX ||
-        Math.abs(b.z) > m.field.halfZ ||
-        m.field.rocks.some(([x, z, r]) => distance(b, { x, z }) < r)
+        Math.abs(b.z) > m.field.halfZ
       )
         return false
       const shooter = m.players.find((p) => p.id === b.id)
       if (!shooter || shooter.left) return false
+      if (m.field.rocks.some(([x, z, r]) => distance(b, { x, z }) < r)) {
+        shock(m, b, shooter, null, active)
+        return false
+      }
       const q = active.find(
         (p) =>
           p.id !== b.id &&
@@ -506,10 +543,17 @@ export function step(m, inputs) {
           distance(p, b) < 1.1 + ((b.power || 1) - 1) * 0.13,
       )
       if (!q) return true
+      if (q.reflect) {
+        returnBolt(m, b, q)
+        return true
+      }
       damage(m, shooter, q, b.power)
+      shock(m, b, shooter, q, active)
       return false
     })
+    if (m.route) fluxTick(m, active)
   } else {
+    if (m.mode === 'clash') clashTick(m, active)
     for (const p of active)
       for (const q of active) {
         if (p.finish || q.finish || p.s >= q.s || q.s - p.s > 4.15 || Math.abs(q.lane - p.lane) > 2.05)

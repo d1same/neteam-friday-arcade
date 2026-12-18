@@ -20,7 +20,7 @@ func run():
  for game in ["pulse","apex","orbit"]:
   app.send({"type":"join","game":game})
   app.send({"type":"bots","count":8})
-  if game!="apex":app.send({"type":"mode","mode":"ctf"})
+  if game=="pulse":app.send({"type":"mode","mode":"ctf"})
   await create_timer(.38).timeout
   await snap("room-"+game)
   app.send({"type":"start"})
@@ -39,7 +39,12 @@ func run():
     await snap("action-"+game)
    count+=1
    if app.player:
-    app.send({"type":"input","z":1 if game!="pulse" or ms<700 else 0,"fire":game=="pulse","charge":game=="orbit" and ms%4300<1800,"yaw":app.yaw,"dash":ms>3300})
+    var place=int(app.hud.left.text.trim_prefix("#").get_slice(" ",0))
+    if place<1 or place>app.latest.players.size():
+     printerr("Invalid place ",app.hud.left.text)
+     quit(1)
+     return
+    app.send({"type":"input","z":1 if game!="pulse" or ms<700 else 0,"fire":game=="pulse","use":ms%2000<170,"charge":game=="orbit" and ms%4300<1800,"yaw":app.yaw,"dash":ms>3300})
     shots=max(shots,app.player.shots)
    app.action_clock=-1
    await process_frame

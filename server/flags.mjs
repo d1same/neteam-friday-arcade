@@ -1,5 +1,5 @@
 import { arenas, radius } from '../shared/maps.mjs'
-import { distance, floorAt } from '../shared/world.mjs'
+import { distance, floorAt, overlap } from '../shared/world.mjs'
 
 const atHome = (flag) => flag.carrier === null && flag.returnAt === 0
 
@@ -99,10 +99,7 @@ function board(m) {
         if (level.gap && Math.abs(z) < level.gap + 1) continue
         if (!level.gap && level.pads.some(([a, b]) => Math.hypot(a - x, b - z) < 2.9)) continue
         if (
-          level.blocks.some(
-            ([a, b, c, d, , base = 0]) =>
-              base < 2 && Math.abs(x - a) < c / 2 + 0.79 && Math.abs(z - b) < d / 2 + 0.79,
-          )
+          level.blocks.some((block) => (block[5] ?? 0) < 2 && overlap(x, z, 0.79, block))
         )
           continue
       }

@@ -2,7 +2,12 @@ extends RefCounted
 # Replay the same fixed steps as shared/world.mjs and shared/view.mjs.
 # Only input and timing go back to the server, never a client position.
 static func touches(p,b):
- return absf(p.x-b[0])<b[2]*.5+.38 and absf(p.z-b[1])<b[3]*.5+.38
+ var dx=absf(p.x-b[0])-b[2]*.5
+ var dz=absf(p.z-b[1])-b[3]*.5
+ if dx>=.38 or dz>=.38:return false
+ if b.size()<8:return true
+ var corner=b[7]
+ return maxf(0.,dx+corner)**2+maxf(0.,dz+corner)**2<(corner+.38)**2
 
 static func ground(level,p):
  var h=-100. if level.get("gap") and absf(p.z)+.38<level.gap else 0.

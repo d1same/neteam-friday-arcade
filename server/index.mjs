@@ -6,7 +6,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { games, clamp, empty } from '../shared/world.mjs'
 import { createMatch, step, standings, joinLive } from './match.mjs'
-import { maps, gameModes } from '../shared/maps.mjs'
+import { maps, gameModes, defaultMode } from '../shared/maps.mjs'
 import { Scores } from './scores.mjs'
 
 const practice = process.argv[2] === '--practice'
@@ -80,7 +80,7 @@ const users = new Map(),
       game,
       {
         game,
-        mode: 'solo',
+        mode: defaultMode[game],
         mapId: Object.keys(maps[game])[0],
         members: [],
         spectators: new Set(),
@@ -185,7 +185,7 @@ function leave(u) {
       if (!r.waiting.length) {
         r.bots = 3
         r.difficulty = 'mixed'
-        r.mode = 'solo'
+        r.mode = defaultMode[r.game]
         if (r.game === 'pulse') r.mapId = 'gap'
       }
     }
@@ -220,7 +220,7 @@ function start(r) {
   const roster = r.members.map(profile)
   for (let i = 0; i < Math.min(r.bots, 9 - r.members.length); i++)
     roster.push({ name: bots[i], id: 'bot' + i, bot: true, avatar: i + 1 })
-  if (r.mode !== 'solo' && roster.length < 2)
+  if (['teams', 'relay', 'ctf'].includes(r.mode) && roster.length < 2)
     return send(r.members[0], {
       type: 'error',
       message: 'Add at least one bot or another player for a team match.',
@@ -293,7 +293,14 @@ wss.on('connection', (ws) => {
       if (d.type !== 'hello' || typeof d.key !== 'string' || !/^[a-f0-9]{32}$/.test(d.key)) return ws.close()
       const id = scores.linkedPlayer(deviceId(d.key))
 
-      u = users.get(id) || { id }
+      const compatible = d.protocol === 32
+      const existing = users.get(id)
+      if (!compatible && (existing?.game || existing?.watching || existing?.queued)) {
+        ws.send(JSON.stringify({ type: 'error', message: 'Open Settings and check for updates to play on this LAN.' }))
+        return
+      }
+      u = existing || { id }
+      u.compatible = compatible
       if (u.ws) {
         send(u, { type: 'replaced' })
         u.ws.close()
@@ -325,6 +332,8 @@ wss.on('connection', (ws) => {
       update(u, d)
       lobby()
     }
+    if (!u.compatible && ['join', 'watch', 'queue'].includes(d.type))
+      return send(u, { type: 'error', message: 'Open Settings and check for updates to play on this LAN.' })
     if (d.type === 'watch') watch(u, d.game)
     if (d.type === 'queue') queue(u, d.game)
     if (d.type === 'unwatch') {
@@ -448,7 +457,7 @@ setInterval(() => {
       } else if (m.tick % (m.game === 'apex' ? 3 : 2) === 0) {
         const { tick, end, players, events, cores, bolts } = m
         const msg = JSON.stringify(
-          { type: 'frame', team: m.team, respawns: m.respawns, tick, end, players, events, cores, bolts },
+          { type: 'frame', team: m.team, flux: m.flux, respawns: m.respawns, tick, end, players, events, cores, bolts },
           (_, v) => (typeof v === 'number' ? Math.round(v * 10000) / 10000 : v),
         )
         for (const { ws } of [...r.members, ...r.spectators])

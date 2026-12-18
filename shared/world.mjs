@@ -28,13 +28,14 @@ export const games = {
     duration: 240,
     goal: 3,
     description:
-      'Race three laps. Brake for tight bends and dodge moving barriers. Hit yellow ramps at 62 km/h or faster to jump and earn nitro.',
+      'Choose a gadget at each pickup row. Slipstream rivals, drift for a boost and hit yellow ramps at 62 km/h or faster.',
     controls: [
       ['W / ↑', 'Accelerate'],
       ['S / ↓', 'Brake'],
       ['A D / ← →', 'Steer'],
       ['Shift', 'Nitro'],
       ['Space', 'Drift'],
+      ['E / Click', 'Use item'],
     ],
   },
   orbit: {
@@ -44,12 +45,13 @@ export const games = {
     duration: 150,
     goal: 60,
     description:
-      'Point with the mouse and hold W to fly toward it. S reverses and A/D strafe. Charge with Space. Collect cores in Core rush or steal the enemy flag in Capture the flag. Find power-ups at midfield.',
+      'Point with the mouse and hold W to fly toward it. S reverses and A/D strafe. Charge with Space. Hold the moving ring, reflect shots or steal the flag.',
     controls: [
       ['W / S', 'Thrust / reverse'],
       ['A / D', 'Strafe'],
       ['Mouse', 'Aim'],
       ['Click', 'Fire'],
+      ['E', 'Reflect'],
       ['Space / RMB', 'Charge · release'],
       ['Shift', 'Dash'],
     ],
@@ -88,7 +90,13 @@ export const reduce = (p, k) => {
 export const lapTime = (t) => (t ? Math.floor(t / 60) + ':' + (t % 60).toFixed(2).padStart(5, '0') : '—')
 
 // World coordinates in metres. Positive yaw turns towards +x from +z.
-const overlap = (x, z, r, [a, b, w, d]) => Math.abs(x - a) < w / 2 + r && Math.abs(z - b) < d / 2 + r
+export function overlap(x, z, r, [a, b, w, d, , , , curve = 0]) {
+  const dx = Math.abs(x - a) - w / 2, dz = Math.abs(z - b) - d / 2
+  if (dx >= r || dz >= r) return false
+  if (!curve) return true
+  const u = Math.max(0, dx + curve), v = Math.max(0, dz + curve)
+  return u*u + v*v < (curve + r)**2
+}
 export function floorAt(x, z, r = 0, mapId = 'plaza', feet = Infinity) {
   const map = arenas[mapId] || arenas.plaza
   let h = map.gap && Math.abs(z) + r < map.gap ? -100 : 0
@@ -237,9 +245,9 @@ export function drive(p, i, tick = 0) {
   const s = mod(p.s, length),
     curve = bend(p.s)
   for (const k of ['ice', 'clean', 'miss', 'crash', 'cleared']) p[k] = Math.max(0, (p[k] || 0) - dt)
-  for (const [q, x] of slicks) if (Math.abs(s - q * length) < 6 && Math.abs(p.lane - x) < 2.55) p.ice = 0.78
+  for (const [q, x] of slicks) if (!p.guard && !p.flight && Math.abs(s - q * length) < 6 && Math.abs(p.lane - x) < 2.55) p.ice = 0.78
   for (const [q, x] of strips)
-    if (Math.abs(s - q * length) < 3.5 && Math.abs(p.lane - x) < 2.45) p.boost = 0.88
+    if (Math.abs(s - q * length) < 3.5 && Math.abs(p.lane - x) < 2.45) p.boost = Math.max(p.boost, 0.88)
   const gas = i.z > 0,
     brake = i.z < 0,
     drift = i.jump && p.speed > 14
@@ -308,6 +316,9 @@ export function drive(p, i, tick = 0) {
       if (p.flight > 0) {
         p.cleared = 0.85
         p.fuel = Math.min(1, p.fuel + 0.22)
+      } else if (p.guard) {
+        p.guard = 0
+        p.cleared = 0.85
       } else {
         p.speed *= 0.43
         p.boost = 0

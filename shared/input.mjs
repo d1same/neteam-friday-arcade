@@ -22,5 +22,5 @@ export function sampleInput(d, old) {
   const tap = old?.tap || (sample.fire && !old?.fire ? { ...sample } : false)
   const hookTap =
     old?.hookTap || (sample.hook && !old?.hook ? { yaw: sample.yaw, pitch: sample.pitch } : false)
-  return { ...sample, tap, hookTap }
+  return { ...sample, tap, hookTap, useTap: old?.useTap || (sample.use && !old?.use) }
 }

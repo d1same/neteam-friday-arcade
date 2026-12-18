@@ -38,6 +38,28 @@ function avatar(o, d, q) {
   const legs = box(local, ray, [-0.244, 0, -0.178], [0.244, 0.81, 0.206])
   return Math.min(helmet, shoulders, torso, legs)
 }
+// A rounded prism is the union of two rectangular strips and the four
+// corner cylinders. Only refine rays that enter through a removed corner.
+function rounded(o, d, x, z, w, l, bottom, top, r, near) {
+  const a = w/2 - r, b = l/2 - r
+  const dx = o[0] - x, dz = o[2] - z
+  const u = Math.max(0, Math.abs(dx + near*d[0]) - a)
+  const v = Math.max(0, Math.abs(dz + near*d[2]) - b)
+  if (u*u + v*v <= r*r + 1e-10) return near
+  const speed = d[0]**2 + d[2]**2
+  if (speed < 1e-14) return Infinity
+  let first = Infinity
+  for (const i of a ? [-a,a] : [0]) for (const j of b ? [-b,b] : [0]) {
+    const rx = dx - i, rz = dz - j
+    const proj = -(rx*d[0] + rz*d[2])
+    const disc = proj*proj - speed*(rx*rx + rz*rz - r*r)
+    if (disc < 0) continue
+    const t = (proj - Math.sqrt(disc))/speed
+    const y = o[1] + d[1]*t
+    if (t >= near && y >= bottom && y <= top) first = Math.min(first, t)
+  }
+  return first
+}
 const collisionBoxes = new WeakMap()
 function surfaces(map, grapple) {
   if (!collisionBoxes.has(map)) {
@@ -65,8 +87,9 @@ export function trace(p, targets, grapple = false) {
   const d = [Math.sin(p.yaw) * c, Math.sin(p.pitch), Math.cos(p.yaw) * c]
   let t = 160,
     hit = null
-  for (const [x, z, w, l, h, bottom = 0] of surfaces(arenas[p.mapId] || arenas.plaza, grapple)) {
-    t = Math.min(t, box(o, d, [x - w / 2, bottom, z - l / 2], [x + w / 2, h, z + l / 2]))
+  for (const [x, z, w, l, h, bottom = 0, , curve = 0] of surfaces(arenas[p.mapId] || arenas.plaza, grapple)) {
+    const near = box(o, d, [x - w / 2, bottom, z - l / 2], [x + w / 2, h, z + l / 2])
+    if (near < t) t = Math.min(t, curve ? rounded(o,d,x,z,w,l,bottom,h,curve,near) : near)
   }
   if (grapple) return t < 2 || t > 90 ? null : o.map((v, i) => v + d[i] * t)
   for (const q of targets) {

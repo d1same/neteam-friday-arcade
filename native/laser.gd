@@ -23,23 +23,43 @@ func face(a,b,c,d,col):
   surface.set_normal(normal)
   surface.add_vertex(v)
 
-# Loft chamfered sections along the optical axis. Each station describes
-# longitudinal position, half-width, half-height and vertical centre.
+# Elliptical sections that can shift sideways as the housing tapers. Derive
+# side normals from both profile tangents so specular highlights follow the curve.
 func hull(stations,col,x=0.0):
- var prev=[]
+ var n=24 if stations.size()>2 else 12
+ var last_normals=[]
+ var rings=[]
  for st in stations:
   var pts=[]
-  for unit in [Vector2(1,.61),Vector2(.67,1),Vector2(-.67,1),Vector2(-1,.61),Vector2(-1,-.61),Vector2(-.67,-1),Vector2(.67,-1),Vector2(1,-.61)]:
-   pts.append(Vector3(x+unit.x*st[1],st[3]+unit.y*st[2],st[0]))
-  if prev:
-   for i in 8:face(prev[i-1],prev[i],pts[i],pts[i-1],col)
-  if not prev or st==stations.back():
-   for i in 8:
-    var ctr=Vector3(x,st[3],st[0])
-    if not prev:face(pts[i],pts[i-1],ctr,ctr,col)
-    else:face(pts[i-1],pts[i],ctr,ctr,col)
-  prev=pts
-
+  var off=x+(st[4] if st.size()>4 else 0.)
+  for i in n:
+   var a=TAU*i/n
+   pts.append(Vector3(off+cos(a)*st[1],st[3]+sin(a)*st[2],st[0]))
+  rings.append(pts)
+ for j in rings.size():
+  var before=rings[maxi(j-1,0)]
+  var after=rings[mini(j+1,rings.size()-1)]
+  var ring_now=rings[j]
+  var normals=[]
+  for i in n:
+   var tangent=ring_now[(i+1)%n]-ring_now[i-1]
+   normals.append(tangent.cross(after[i]-before[i]).normalized())
+  if j>0:
+   var sides=rings[j-1]
+   for i in n:
+    var m=posmod(i-1,n)
+    for k in [m,m+n,i,i,m+n,i+n]:
+     var idx=posmod(k,n)
+     var current=k>=n
+     surface.set_color(col)
+     surface.set_normal(normals[idx] if current else last_normals[idx])
+     surface.add_vertex(ring_now[idx] if current else sides[idx])
+  if j==0 or j==rings.size()-1:
+   var ctr=(ring_now[0]+ring_now[n/2])*.5
+   for i in n:
+    if j==0:face(ring_now[i],ring_now[i-1],ctr,ctr,col)
+    else:face(ring_now[i-1],ring_now[i],ctr,ctr,col)
+  last_normals=normals
 func trim(z,depth,w,h,y,c,x=0.):
  hull([[z-depth*.5,w,h,y],[z+depth*.5,w,h,y]],c,x)
 
@@ -137,7 +157,7 @@ func build():
  surface.begin(Mesh.PRIMITIVE_TRIANGLES)
  # Rear power cell with an exposed concentric charge gauge.
  hull([[-.34,.078,.044,-.067],[-.16,.098,.07,-.064],[.16,.098,.084,-.051],[.209,.078,.071,-.03]],dark)
- hull([[-.151,.083,.071,0],[-.079,.112,.099,0],[.114,.121,.112,0],[.165,.113,.103,0]],gunmetal)
+ hull([[-.18,.076,.066,.012],[-.129,.092,.078,.009],[-.075,.111,.096,.004],[.037,.129,.111,.002],[.125,.122,.112,0],[.163,.107,.102,0]],gunmetal)
  ring(.174,0,.107,.003,.044,dark)
  ring(.197,0,.101,.086,.009,edge)
  ring(.204,0,.094,.072,.012,dark)
@@ -168,29 +188,46 @@ func build():
  ring(-.709,.026,.06,.046,.012,neon)
  for s in [-1.,1.]:
   var x=s*.108
-  hull([[-.63,.009,.016,-.014],[-.51,.024,.038,-.027],[-.212,.023,.038,-.026],[-.12,.017,.053,-.009]],gunmetal,x)
-  trim(-.35,.34,.005,.006,.010,neon,x)
-  hull([[-.796,.012,.008,.032],[-.734,.026,.04,.038],[-.548,.035,.071,.023],[-.477,.028,.061,.014],[-.413,.014,.013,-.013]],ivory,x)
-  trim(-.57,.019,.037,.074,.023,copper,x)
-  trim(-.543,.032,.037,.074,.023,dark,x)
-  trim(-.535,.006,.038,.075,.023,neon,x)
-  trim(-.683,.123,.005,.007,.021,neon,s*.076)
-  trim(-.732,.056,.026,.009,.080,neon,x)
-  hull([[-.225,.014,.021,-.023],[-.102,.04,.073,.012],[.09,.038,.082,.01],[.164,.019,.058,.001]],ivory,x)
-  trim(.076,.019,.041,.085,.009,copper,x)
-  trim(.052,.016,.041,.085,.009,dark,x)
-  trim(-.038,.134,.032,.012,.088,dark,x)
-  trim(-.038,.116,.011,.005,.1,neon,x)
-  for i in 5:trim(-.08+.022*i,.011,.005,.033,.009,gunmetal,x+s*.039)
-  ring(.165,.012,.014,.003,.008,gunmetal,0.,TAU,x)
-  ring(.17,.012,.007,.001,.005,edge,0.,TAU,x)
+  # A pair of arched conducting rails around the exposed focusing rings.
+  var rail=[];var wire=[];var thick=[];var thin=[]
+  for j in 15:
+   var t=j/14.
+   var bulge=sin(PI*t)
+   var p=Vector3(s*(.094+.033*bulge),.002-.048*bulge,-.649+t*.58)
+   rail.append(p);wire.append(p+Vector3(0,.022,0))
+   thick.append(Vector2(.021,.03));thin.append(Vector2(.006,.006))
+  sweep(rail,thick,gunmetal,Vector3.UP)
+  sweep(wire,thin,neon,Vector3.UP)
+  hull([[-.812,.006,.009,.052,-.035*s],[-.759,.019,.032,.053,-.024*s],[-.666,.026,.051,.04,-.009*s],[-.563,.034,.073,.021],[-.51,.029,.067,.009],[-.449,.016,.033,-.025,.01*s],[-.427,.007,.01,-.038,.014*s]],ivory,x)
+  trim(-.568,.017,.035,.076,.02,copper,x)
+  trim(-.539,.029,.035,.075,.017,dark,x)
+  trim(-.532,.007,.036,.076,.017,neon,x)
+  hull([[-.782,.003,.006,.077],[-.739,.009,.011,.081],[-.638,.004,.008,.086]],neon,x-s*.018)
+  # Continuous ceramic cheeks curl down into the grip.
+  hull([[-.246,.006,.008,-.038,.014*s],[-.195,.027,.043,-.023,.012*s],[-.117,.042,.071,.002],[.018,.043,.082,.008],[.087,.039,.076,.002],[.141,.033,.06,-.017,-.01*s],[.172,.016,.029,-.036,-.027*s],[.178,.005,.008,-.041,-.038*s]],ivory,x)
+  trim(.071,.018,.041,.08,.004,copper,x)
+  trim(.052,.013,.043,.083,.005,dark,x)
+  var pipe=[];var glow=[];var casing=[];var filament=[]
+  for j in 15:
+   var t=j/14.
+   var y=.025+.06*sin(t*PI*.94)
+   var p=Vector3(x+s*(.014-.02*t),y,-.182+t*.316)
+   pipe.append(p);glow.append(p+Vector3(0,.011,0))
+   casing.append(Vector2(.016,.017));filament.append(Vector2(.006,.008))
+  sweep(pipe,casing,dark,Vector3.UP)
+  sweep(glow,filament,neon,Vector3.UP)
+  for i in 5:
+   var z=-.097+.024*i
+   hull([[z-.009,.002,.006,-.023],[z,.006,.031,.0],[z+.007,.003,.016,.021]],gunmetal,x+s*.041)
+  ring(.151,-.022,.014,.002,.006,gunmetal,0.,TAU,x-s*.012)
+  ring(.157,-.022,.007,.001,.006,edge,0.,TAU,x-s*.012)
   # Open reflex sight. The optical centre is on the actual view ray in ADS.
   trim(-.027,.054,.009,.048,.126,dark,.058*s)
   trim(-.013,.018,.006,.017,.151,neon,.05*s)
  ring(-.027,.174,.062,.053,.038,gunmetal,0,TAU)
  ring(-.005,.174,.061,.054,.007,dark)
  ring(0,.174,.054,.052,.004,neon,0,PI)
- for i in 3:trim(.081+.019*i,.012,.034,.006,.114,gunmetal)
+ for j in 4:ring(.066+j*.019,0,.118,.112,.008,edge if j==3 else dark,1.28,.58)
  trim(-.018,.087,.035,.064,-.174,gunmetal)
  trim(-.29,.117,.043,.048,-.115,dark)
  surface.index()

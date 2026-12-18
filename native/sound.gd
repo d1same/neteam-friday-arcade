@@ -97,6 +97,17 @@ func nearby(world,players,p):
   engine.pitch_scale=lerpf(engine.pitch_scale,(.86+fmod(q.speed,14.)*.037)*doppler,.2)
 func cue(e,mine):
  var t=e.type
+ if mine:
+  match t:
+   "parry","block":play("forceField_001",-6,1.42)
+   "return":
+    play("forceField_001",-5,.78)
+    play("laserSmall_002",-6,1.6)
+   "deploy":play("thrusterFire_001",-7,1.45)
+   "draft","drift","dodge":play("confirmation_002",-9,1.6)
+   "item":play("confirmation_003",-7,1.3)
+   "flux":play("select_002",-10,1.53)
+   "spin":play("impactMetal_heavy_000",-5,.91)
  if t=="ray":
   var pos=Vector3(e.from[0],e.from[1],e.from[2]) if not mine else null
   play("discharge",-4,1.,pos)
@@ -104,6 +115,8 @@ func cue(e,mine):
   var impact=Vector3(e.to[0],e.to[1],e.to[2])
   if e.get("shield"):play("forceField_001",-8,1.2,impact)
   else:play("impactMetal_light_00"+str(randi()%3),-12,1.34,impact)
+ if t=="shock":
+  play("lowFrequency_explosion_001",-5,.58,Vector3(e.x,0,e.z))
  if t in ["pulse","tag"]:
   var v=Vector3(e.x,e.get("y",0),e.z)
   play("explosionCrunch_00"+str(randi()%3),-5,.93,v)
@@ -116,7 +129,7 @@ func move(p,game,dt,snow):
   var speed=p.speed
   var rpm=.52+fmod(speed,13.2)*.043+speed*.008
   bed("motor",-16,rpm)
-  bed("rpm",-13 if not p.brake else -20,.52+rpm*.75)
+  bed("rpm",-13 if not p.get("brake") else -20,.52+rpm*.75)
   if int(speed/13.2)>int(prior.get("speed",0)/13.2):play("impactMetal_light_001",-13,.71)
   bed("whine",-27 if speed>7 else -46,rpm*1.25)
   bed("road",-37+minf(18,speed*.34),.66+speed*.011)

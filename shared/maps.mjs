@@ -349,10 +349,16 @@ export const modes = {
   },
 }
 const orbitModes = {
+  flux: { name: 'Flux Run', hint: 'Hold the moving ring alone for a point each second. Collect cores and score knockouts. Tap E to reflect shots. First to 60 wins.' },
   solo: { name: 'Core rush', hint: 'Collect gold cores and score knockouts. First to 60 points wins.' },
   ctf: modes.ctf,
 }
-export const gameModes = { pulse: modes, orbit: orbitModes, apex: {} }
+const raceModes = {
+  clash: { name: 'Circuit Clash', hint: 'Drive through a glowing capsule. E or click uses your item. Draft rivals and release a charged drift for a boost. Three laps to win.' },
+  solo: { name: 'Classic', hint: 'Race three laps. Dodge roadblocks, jump the ramps and pass through cyan gates to refill nitro.' },
+}
+export const gameModes = { pulse: modes, orbit: orbitModes, apex: raceModes }
+export const defaultMode = { pulse: 'solo', orbit: 'flux', apex: 'clash' }
 export const teamColors = ['#46edff', '#ff994f']
 export const teamNames = ['Cyan', 'Amber']
 export const sites = [
@@ -416,6 +422,22 @@ arenas.port = {
   ],
 }
 
+// Optional eighth entry is the corner radius in metres. The renderer, player
+// movement, bot routes and ray tests all use this same horizontal footprint.
+for (const [id, map] of Object.entries(arenas)) {
+  map.blocks = map.blocks.map((b) => {
+    const [x, z, w, d, top, bottom = 0, type = ''] = b
+    if (['office', 'step', 'bridge', 'base', 'roof', 'back'].includes(type)) return b
+    const limit = Math.min(w, d) / 2
+    let curve = limit
+    if (type === 'warehouse') curve = Math.min(1.3, limit * 0.58)
+    else if (type === 'freight') curve = Math.min(1.1, limit)
+    else if (type === 'suite') curve *= 0.84
+    else if (id === 'plaza' && w === d && w >= 8) curve *= 0.67
+    return [x, z, w, d, top, bottom, type, curve]
+  })
+}
+
 // Roadwork, moving blockers and jump lanes. Fractions locate obstacles on each track.
 circuits.coast.hazards = [
   [0.113, 0, 'work'],
@@ -444,6 +466,18 @@ circuits.pass.hazards = [
   [0.69, 0, 'work'],
   [0.859, 0, 'sweep'],
 ]
+// Find a clear stretch near every eighth of the lap. The three lanes
+// offer different tools, and each driver gets a personal choice per row.
+const gadgets = ['seeker', 'surge', 'shield', 'trap', 'leap']
+for (const track of Object.values(circuits)) {
+  const busy = [...track.gates, ...track.slicks, ...track.strips, ...track.hazards]
+  track.drops = Array.from({ length: 8 }, (_, i) => {
+    const candidates = Array.from({ length: 17 }, (_, n) => (i + 0.21 + n * 0.032) / 8)
+    const clearance = (f) => Math.min(...busy.map(([s]) => Math.abs(f - s)))
+    const fraction = candidates.sort((a, b) => clearance(b) - clearance(a))[0]
+    return { s: fraction * track.length, items: [0, 1, 2].map((n) => gadgets[(i * 2 + n) % 5]) }
+  })
+}
 export const obstacleLane = ([f, lane, type], tick) =>
   type === 'sweep' ? 4.85 * Math.sin((Math.max(0, tick) / 60) * 1.02 + f * 19) : lane
 export function nextObstacle(track, s, tick, speed) {

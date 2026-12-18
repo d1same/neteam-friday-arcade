@@ -11,8 +11,8 @@ const dark="#070f1d"
 const titles=["Marcus","Sophia","Arjun","Mia","Priya","James","Aisha","Kenji","Olivia"]
 const controls={
  "pulse":"WASD  Move    /    Mouse  Aim    /    Left  Fire    /    Right  Grapple    /    Q  Sight    /    Space  Jump    /    Shift  Dash    /    E  Upload",
- "apex":"W  Accelerate    /    S  Brake    /    A D  Steer    /    Space  Drift    /    Shift  Nitro",
- "orbit":"Mouse  Aim    /    W S  Forward & reverse    /    A D  Strafe    /    Left  Fire    /    Hold Space  Charge    /    Shift  Dash"
+ "apex":"W  Accelerate    /    S  Brake    /    A D  Steer    /    Space  Drift    /    Shift  Nitro    /    E or click  Use item",
+ "orbit":"Mouse  Aim    /    W S  Forward & reverse    /    A D  Strafe    /    Left  Fire    /    Space  Charge    /    Shift  Dash    /    E  Reflect"
 }
 var data
 var ui=Control.new()
@@ -143,7 +143,7 @@ func poll(now):
   if not connected:
    socket.set_no_delay(true)
    connected=true
-   send({"type":"hello","key":key,"name":nickname,"avatar":avatar})
+   send({"type":"hello","protocol":32,"key":key,"name":nickname,"avatar":avatar})
   while socket and socket.get_available_packet_count()>0:
    var d=JSON.parse_string(socket.get_packet().get_string_from_utf8())
    if d and d is Dictionary:receive(d)
@@ -441,10 +441,19 @@ func draw_hud():
  hud.status=label("",356,136,728,78,52,white,1,true)
  hud.toast=label("",340,495,760,69,33,amber,1,true)
  box(37,668,347,109,"#06101bdc")
- hud.stat=label("",57,671,312,51,35,white,0,true)
+ hud.stat=label("",57,671,312,51,32,white,0,true)
  box(58,727,299,6,"#4d5868")
  hud.bar=box(58,727,299,6,ice)
  hud.ability=label("",57,737,322,35,16,white)
+ if info.game=="orbit" or info.mode=="clash":
+  box(1045,632,356,89,"#06101bed")
+  hud.accent=box(1045,632,5,89,ice)
+  hud.item=label("",1067,635,325,46,29,white,0,true)
+  hud.sub=label("",1067,678,325,34,16,white)
+  hud.arrow=label("➤",0,0,54,54,34,amber,1)
+  hud.arrow.pivot_offset=Vector2(27,27)
+  hud.arrow.visible=false
+  hud.alert=label("",415,96,610,36,23,amber,1,true)
  hud.hint=label("",411,719,990,58,16,white,2)
  hud.board=label("",33,99,348,425,23,white,0,true)
  hud.board.vertical_alignment=0
@@ -496,7 +505,7 @@ func _input(e):
   var factor=.0022*sense*(1-.47*world.optic)
   yaw-=e.relative.x*factor
   pitch=clampf(pitch+e.relative.y*factor*(1 if invert else -1),-1.51,1.51)
- if e is InputEventMouseButton and player:controls_now()
+ if player and (e is InputEventMouseButton or (e is InputEventKey and e.keycode==KEY_E)):controls_now()
 func controls_now():
  var x=int(pressed(KEY_D) or pressed(KEY_RIGHT))-int(pressed(KEY_A) or pressed(KEY_LEFT))
  var z=int(pressed(KEY_W) or pressed(KEY_UP))-int(pressed(KEY_S) or pressed(KEY_DOWN))
@@ -552,10 +561,14 @@ func _process(dt):
  for e in fx:
   var mine=e.get("id")==id
   if e.type=="ray":world.beam(e,mine)
+  if info.game=="orbit":world.arcade.burst(e)
   sound.cue(e,mine)
+  if mine and e.type in ["block","draft","drift","dodge","spin","return","flux","deploy"]:
+   message={"block":"SHIELD BLOCK","draft":"SLIPSTREAM","drift":"DRIFT BOOST","dodge":"EVADED","spin":"IMPACT","return":"REFLECTED","flux":"RING   +1","deploy":str(e.get("kind","")).to_upper()}[e.type]
+   until=now+550
   if e.get("target")==id:hurt=.35
   if mine and e.type in ["tag","hit","pickup","core","flag","lap"]:
-   marker=.22;message={"tag":"TAG   +1","hit":"HIT","pickup":"POWER UP","core":"CORE   +1","flag":"FLAG","lap":"LAP COMPLETE"}[e.type]
+   marker=.22;message={"tag":"KNOCKOUT   +3" if info.game=="orbit" else "TAG   +1","hit":"HIT","pickup":"POWER UP","core":"CORE   +1","flag":"FLAG","lap":"LAP COMPLETE"}[e.type]
    until=now+820
  fx.clear()
  sound.nearby(world,frame.players,player)
@@ -571,6 +584,15 @@ func _process(dt):
   perf_clock=0
  hurt=maxf(0,hurt-dt);marker=maxf(0,marker-dt)
  refresh(now)
+# Compare one server snapshot. The camera follows a slightly older,
+# interpolated position and must never count the driver's own car twice.
+func ahead(a,b):
+ if info.game=="apex":
+  if a.finish!=b.finish:return bool(a.finish) and (not b.finish or a.finish<b.finish)
+  return a.s>b.s
+ if a.score!=b.score:return a.score>b.score
+ if a.deaths!=b.deaths:return a.deaths<b.deaths
+ return a.hits>b.hits
 func refresh(now):
  var p=player
  var g=info.game
@@ -579,13 +601,22 @@ func refresh(now):
  var team=latest.get("team")
  var place=1
  var board_text=""
- for q in latest.players:
-  if q.get("left"):continue
-  if (q.s>p.s if g=="apex" else q.score>p.score):place+=1
-  if pressed(KEY_TAB):board_text+=q.name+"    /    "+str(int(q.score))+"\n"
+ var racers=latest.players.filter(func(q):return not q.get("left"))
+ var target=p
+ for q in racers:
+  if q.id==p.id:
+   target=q
+   break
+ var show_scores=pressed(KEY_TAB)
+ if show_scores:racers.sort_custom(ahead)
+ for q in racers:
+  if q.id!=target.id and ahead(q,target):place+=1
+  if show_scores:
+   var score="%.2f s"%q.finish if g=="apex" and q.finish else "LAP %d/3"%mini(3,q.score+1) if g=="apex" else str(int(q.score))
+   board_text+=q.name+"    /    "+score+"\n"
  hud.board.text=board_text
  hud.time.text=("%d     /     %s     /     %d"%[team.points[0],clock,team.points[1]]) if team else clock
- hud.mode.text=world.level.name+"    /    "+(data.modes[g][info.mode].name if g!="apex" else "Circuit")
+ hud.mode.text=world.level.name+"    /    "+data.modes[g][info.mode].name
  hud.net.text="%d FPS    /    %d ms    /    ESC MENU"%[Engine.get_frames_per_second(),ping]
  hud.left.text=("WATCHING   /   "+p.name if info.spectating else ("#%d    /    "%place)+p.name)
  hud.status.text="RESPAWNING" if p.dead else ""
@@ -600,9 +631,21 @@ func refresh(now):
  hud.hit.text="×" if marker>0 and g=="pulse" else ""
  var hint=controls[g] if latest.tick<245 or menu else "TAB   Standings    /    M   Audio    /    F   Full screen"
  if g=="apex":
-  hud.stat.text="%d KM/H     /     LAP %d OF 3"%[p.speed*3.6,mini(3,p.score+1)]
+  hud.stat.text="%d KM/H    /    LAP %d/3"%[p.speed*3.6,mini(3,p.score+1)]
   hud.bar.size.x=299*p.fuel
   hud.ability.text="ICE" if p.ice else "GATE MISSED" if p.miss else "NITRO    /    SHIFT"
+  if info.mode=="clash":
+   var item=p.get("item","")
+   var accent=world.arcade.colors.get(item,ice)
+   hud.accent.color=Color(accent)
+   hud.item.text="E     /     "+item.to_upper() if item else "FIND A CAPSULE"
+   hud.sub.text=world.arcade.tips.get(item,"Drive through a glowing orb")
+   if p.get("guard"):hud.ability.text="SHIELD   %.1f s"%(p.guard/60.)
+   elif p.get("skid",0)>=28:hud.ability.text="RELEASE SPACE   /   BOOST"
+   elif p.get("draft"):hud.ability.text="SLIPSTREAM    %d%%"%(p.draft*100./42.)
+   hud.alert.text=""
+   for b in latest.bolts:
+    if b.get("target")==p.id:hud.alert.text="SEEKER   /   "+("CHANGE LANE NOW" if b.ticks<=30 else "INCOMING")
   if p.finish:hud.status.text="FINISHED"
   else:
    var near=120.
@@ -618,6 +661,25 @@ func refresh(now):
   hud.bar.size.x=299*clampf(1-p.cool/.57,0,1)
   hud.ability.text="GRAPPLE ACTIVE" if p.hook else ("HOOK    %.1fs"%p.hookCool if p.hookCool else "HOOK READY")+"    /    "+("SHIELD" if p.shield else "LIVE")
  else:
+  hud.item.text="REFLECTING" if p.get("reflect") else "E     /     REFLECT   %.1f s"%(p.rearm/60.) if p.get("rearm") else "E     /     REFLECT"
+  hud.sub.text="Return incoming fire for 0.45 s"
+  hud.alert.text=""
+  if latest.get("flux"):
+   var zone=latest.flux
+   var offset=Vector2(zone.x-p.x,zone.z-p.z)
+   var screen=world.cam.unproject_position(Vector3(zone.x,0,zone.z))*Vector2(1440.,810.)/get_viewport().get_visible_rect().size
+   var away=screen-Vector2(720,405)
+   var edge=maxf(abs(away.x)/636.,abs(away.y)/249.)
+   hud.arrow.visible=edge>1. and offset.length()>zone.r
+   if hud.arrow.visible:
+    hud.arrow.position=Vector2(693,378)+away/edge
+    hud.arrow.rotation=away.angle()
+   var bearing=["E","SE","S","SW","W","NW","N","NE"][posmod(roundi(offset.angle()*4/PI),8)]
+   var state="MOVING" if zone.moving else "CONTESTED" if zone.get("contested") else "HOLDING" if zone.get("owner")==p.id else "ENEMY HOLD" if zone.get("owner") else "OPEN"
+   hud.alert.text="RING    /    %s     %d s"%[state,ceili(zone.remaining)]
+   if offset.length()>zone.r:hud.alert.text+="     /     %s    %d m"%[bearing,offset.length()]
+   else:hud.sub.text="Hold alone to score every second"
+   hud.accent.color=Color("#55ffb2" if zone.get("owner")==p.id else "#ff7344" if zone.get("contested") else ice)
   hud.stat.text="%d HULL    /    %d POINTS"%[p.hp,p.score]
   hud.bar.size.x=299*p.charge/72.
   hud.ability.text="CHARGED" if p.charge>=72 else "SHIELD" if p.guard or p.shield else "OVERDRIVE" if p.overdrive else "SPACE    /    CHARGE"

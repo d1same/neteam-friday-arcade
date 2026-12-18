@@ -7,6 +7,9 @@ var cam=Camera3D.new()
 var quality=1
 var level
 var game
+var clash=false
+const effects=preload("res://arcade.gd")
+var arcade=effects.new()
 var map_id
 var night
 var duration=0.0
@@ -16,6 +19,7 @@ var actors={}
 var tracks=[]
 var static_batches={}
 var shapes={}
+var curves=preload("res://curves.gd").new()
 var hardware=[]
 var displays={}
 var sprites={}
@@ -83,11 +87,11 @@ func shape(kind):
  match kind:
   "tube":
    s=CylinderMesh.new()
-   s.height=1;s.top_radius=.5;s.bottom_radius=.5;s.radial_segments=16
+   s.height=1;s.top_radius=.5;s.bottom_radius=.5;s.radial_segments=28
   "orb":
    s=SphereMesh.new();s.radial_segments=16;s.rings=9
-  "ring":
-   s=TorusMesh.new();s.inner_radius=.448;s.outer_radius=.5;s.rings=36;s.ring_segments=8
+  "ring","filament":
+   s=TorusMesh.new();s.inner_radius=.487 if kind=="filament" else .448;s.outer_radius=.5;s.rings=36;s.ring_segments=8
   "panel":s=QuadMesh.new()
   _:s=BoxMesh.new()
  shapes[kind]=s
@@ -139,6 +143,7 @@ func text3(parent,title,pos,size,color,angle=0.0):
 func build(data,info,q):
  quality=q
  game=info.game
+ clash=info.get("mode")=="clash"
  map_id=info.mapId
  rng.seed=map_id.hash()
  level=data.maps[game][map_id].duplicate(true)
@@ -197,12 +202,15 @@ func build(data,info,q):
   "pulse":arena(data);carbine()
   "apex":circuit()
   "orbit":sector()
+ curves.finish(self)
  bake()
 func skyline(origin,angle,wide,high,style):
  var rot=Vector3(0,angle,0)
  var front=Vector3(sin(angle),0,cos(angle))
  var right=Vector3(cos(angle),0,-sin(angle))
- var floor_y=origin.y
+ if wide>=25 and int(absf(origin.x+origin.z))%3!=0 or (wide<19 and int(absf(origin.x-origin.z))%5==1):
+  curves.tower(self,origin,wide*.94,high+3.6)
+  return
  var floors=max(1,round(high/12.0))
  var key=style+":1:"+str(int(floors))
  part(self,key,origin+Vector3.UP*(high*.5+3.6),Vector3(wide,high,13),rot)
@@ -262,6 +270,9 @@ func arena(data):
    if k%2==0:skyline(start-axis*26,yaw,26,rng.randf_range(62,119),"facade")
   if not gap:sign_at(-axis*43.92+Vector3.UP*1.45,6,yaw)
  for b in level.blocks:
+  if b.size()>7 and b[7]>0:
+   curves.cover(self,b,gold if gap and b[1]>0 else hue)
+   continue
   var bot=b[5] if b.size()>5 and b[5]!=null else 0
   var h=b[4]-bot
   var p=Vector3(b[0],bot+h*.5,b[1])
@@ -297,15 +308,18 @@ func arena(data):
   if office:
    var s=signf(-p.z)
    var a=0 if s==1 else PI
-   sign_at(Vector3(0,6.3,s*-39.88),15,a)
+   sign_at(Vector3(0,8.07,s*-39.87),10.7,a)
    for x in [-28,0,28]:
-    for k in [-1,1]:
-     part(self,"cladding:1:2",Vector3(x+2.66*k,2.1,s*-39.81),Vector3(.51,4.21,.23))
-     part(self,"+"+accent,Vector3(x+2.38*k,2.08,s*-39.74),Vector3(.047,4.16,.13))
-    part(self,"freight",Vector3(x,1.71,s*-39.83),Vector3(4.7,3.43,.09))
-    part(self,black,Vector3(x,3.77,s*-39.92),Vector3(6.12,7.48,.105))
-    part(self,"+"+accent,Vector3(x,3.53,s*-39.79),Vector3(2.5,.49,2.5),Vector3(PI/2,0,0),"ring")
-    text3(self,"0"+str(int(x/28+2))+"   /   TRANSIT",Vector3(x,6.26,s*-39.8),.58,"#eefaff",a)
+    var gate=Vector3(x,2.61,s*-39.91)
+    var turn=Vector3(PI*.5,0,0)
+    part(self,black,gate,Vector3(5.96,.13,5.96),turn,"tube")
+    part(self,"#304556",gate+Vector3(0,0,s*.086),Vector3(5.74,.91,5.74),turn,"ring")
+    part(self,"+"+accent,gate+Vector3(0,0,s*.14),Vector3(5.22,.34,5.22),turn,"ring")
+    part(self,"cladding",gate+Vector3(0,0,s*.084),Vector3(4.66,.051,4.66),turn,"tube")
+    for j in range(-4,5):
+     var theta=j*PI/7
+     part(self,"#657381",gate+Vector3(sin(theta)*2.79,cos(theta)*2.79,s*.138),Vector3(.48,.61,.22),Vector3(0,0,-theta),"orb")
+    text3(self,"0"+str(int(x/28+2)),gate+Vector3(0,0,s*.18),1.35,"#eefaff",a)
   elif h>3 and size.x>4 and size.z>2 and (int(abs(p.x)+abs(p.z))%3==0):
    sign_at(p+Vector3(0,0,size.z*.5+.07),minf(size.x*.65,6),0)
  for pad in level.pads:
@@ -400,17 +414,14 @@ func circuit():
  for i in 4:
   var d=L*i/4
   var r=Vector3(0,point(d).y,0)
-  for s in [-1,1]:
-   part(self,black,road(d,s*9.6,3.76),Vector3(.8,7.52,.8),r)
-   part(self,"+"+tone,road(d-.42,s*9.6,3.76),Vector3(.13,7.52,.08),r)
-  part(self,black,road(d,0,6.86),Vector3(20,2.4,.67),r)
+  part(self,black,road(d,0,0),Vector3(24.4,3,17),Vector3(PI/2,r.y,0),"ring")
+  part(self,"+"+tone,road(d-.15,0,0),Vector3(23.3,1,16.3),Vector3(PI/2,r.y,0),"ring")
+  part(self,black,road(d,0,6.86),Vector3(20.6,3.36,.74),r,"orb")
   sign_at(road(d-.42,0,6.86),7.8,r.y+PI)
   for s in [-1,1]:text3(self,("START" if i==0 else "SECTOR "+str(i)),road(d-.39,s*6.62,6.83),.78,tone,r.y+PI)
  for g in level.gates:
-  for side in [-1,1]:
-   var lane=g[1]+side*2.84
-   part(self,"+"+cyan,road(g[0]*L,lane,1.87),Vector3(.18,3.76,.18))
-  part(self,"+"+cyan,road(g[0]*L,g[1],3.8),Vector3(5.95,.19,.31),Vector3(0,point(g[0]*L).y,0))
+  var d=g[0]*L
+  part(self,"+"+cyan,road(d,g[1]),Vector3(7.76,1.65,9.3),Vector3(PI/2,point(d).y,0),"ring")
  for strip in level.strips+level.slicks:
   var ice_strip=strip in level.slicks
   for i in 10:
@@ -422,9 +433,11 @@ func circuit():
   var block=group(self,road(d,x,.52))
   hardware.append([block,hazard])
   block.rotation.y=point(d).y
-  part(block,black,Vector3.ZERO,Vector3(4.5,1.04,.76))
-  for i in 9:
-   part(block,"+#ff4415" if i%2==0 else "#fffdf4",Vector3((i-4)*.45,0,-.39),Vector3(.37,.86,.07),Vector3(0,0,-.39))
+  for i in 4:
+   var v=Vector3((i-1.5)*1.1,0,0)
+   part(block,"#a51d0e",v,Vector3(1.08,1.17,1.08),Vector3.ZERO,"tube")
+   part(block,"#fffaf2",v,Vector3(1.09,.34,1.09),Vector3.ZERO,"tube")
+   part(block,"+#ff4817",v+Vector3.UP*.56,Vector3(1.1,.93,1.1),Vector3.ZERO,"ring")
   if hazard[2]=="jump":
    part(self,"#e7a224",road(d-19,x,.16),Vector3(4.75,.17,5),Vector3(-.081,point(d-19).y,0))
    for i in 4:part(self,"+#ffcc00",road(d-21+i,x,.163+i*.08),Vector3(4.62,.038,.21),Vector3(0,point(d-19).y,0))
@@ -485,11 +498,13 @@ func sector():
 func ship(root,c):
  for s in [-1,1]:
   var jet=Vector3(.59*s,0,-.41)
-  part(root,c,Vector3(s*.67,0,-.06),Vector3(.48,.145,2.16),Vector3(0,-s*.71,0))
+  part(root,c,Vector3(s*.67,0,-.06),Vector3(.66,.19,2.66),Vector3(0,-s*.81,0),"orb")
+  part(root,"#637f99",Vector3(s*.69,-.08,-.29),Vector3(.68,.14,2.29),Vector3(0,-s*1.04,0),"orb")
+  part(root,"+"+c,Vector3(s*.83,.06,-.21),Vector3(.089,.081,1.67),Vector3(0,-s*.81,0),"orb")
   part(root,"#e7e9e2",jet,Vector3(.38,.37,1.46),Vector3(0,-s*.21,0),"orb")
-  part(root,black,jet+Vector3(.105*s,.1,-.37),Vector3(.31,.3,.45))
+  part(root,black,jet+Vector3(.105*s,.1,-.37),Vector3(.31,.3,.45),Vector3.ZERO,"orb")
   part(root,"+"+cyan,jet+Vector3(.105*s,.06,-.72),Vector3(.18,.18,.86),Vector3.ZERO,"orb")
-  part(root,"+"+c,Vector3(s*1.16,.12,-.7),Vector3(.09,.13,.69))
+  part(root,"+"+c,Vector3(s*1.16,.12,-.7),Vector3(.09,.13,.69),Vector3.ZERO,"orb")
   for j in 4:part(root,black,Vector3(s*.58,.21,-.2+j*.094),Vector3(.21,.042,.04))
  part(root,c,Vector3(0,.06,.19),Vector3(.7,.47,2.67),Vector3.ZERO,"orb")
  part(root,"#102233",Vector3(0,.28,.39),Vector3(.46,.32,1.14),Vector3.ZERO,"orb")
@@ -760,7 +775,8 @@ func update_frame(frame,p,dt,aim):
    r.position=Vector3(a0.x,q.y+.04,a0.z)
    r.rotation=Vector3(.038 if q.get("brake") else -.023 if q.turbo else 0,a0.y-q.side*.011,q.side*.003)
    r.visible=(q.id==me or (q.s>p.s-3.3 and r.position.distance_to(cam.position)>4.6 and r.position.distance_to(cam.position)<135))
-   a.stop.visible=bool(q.brake)
+   a.stop.visible=bool(q.get("brake",false))
+   if clash and r.visible:arcade.car(self,q,r)
    for jet in a.glow:jet.visible=bool(q.turbo)
   else:
    r.rotation.z=clampf((q.vx*cos(q.yaw)-q.vz*sin(q.yaw))*.039,-.5,.5)
@@ -768,18 +784,24 @@ func update_frame(frame,p,dt,aim):
    for jet in a.jet:
     jet.scale.z=.42+Vector2(q.vx,q.vz).length()*.059+sin(elapsed*36)*.085
     jet.position.z=-1.13-jet.scale.z*.5
+   arcade.pilot(self,q,r,q.id==me)
    a.shield.visible=q.shield>0 or q.guard>0
    a.charge.visible=q.charge>0
    a.charge.scale=Vector3.ONE*(.17+q.charge*.012)
+ if clash:arcade.race(self,frame,p)
  if game=="orbit":
+  arcade.sector(self,frame,p,dt)
   for i in frame.cores.size():
    var core=frame.cores[i]
    var c=Vector3(core.x,.45,core.z)
-   prop("core"+str(i),"+"+gold,c,Vector3.ONE*.87,"box").rotation=Vector3(.65,elapsed*1.8,.6)
-   prop("halo"+str(i),"+#ffdb52",c,Vector3.ONE*1.53,"ring")
+   prop("core"+str(i),"+"+gold,c,Vector3(.68,.92,.68),"orb").rotation=Vector3(.65,elapsed*1.8,.6)
+   prop("halo"+str(i),"+#ffdb52",c,Vector3.ONE*1.53,"ring").rotation.z=.83*sin(elapsed*3+i)
   for i in frame.bolts.size():
    var b=frame.bolts[i]
-   prop("b"+str(i),"+"+(cyan if b.power>1 else "#ef51ff"),Vector3(b.x,.36,b.z),Vector3(.24*b.power,.2,1.42*b.power)).rotation.y=atan2(b.vx,b.vz)
+   var v=Vector3(b.x,.36,b.z)
+   var glow="#52ffa1" if b.get("returned") else cyan if b.power>1 else "#ff52d3"
+   prop("b"+str(i),"+"+glow,v,Vector3(.29*b.power,.27,1.28*b.power)).rotation.y=atan2(b.vx,b.vz)
+   if b.power>1:prop("bc"+str(i),"+#ffffff",v,Vector3(.14*b.power,.45,.91*b.power)).rotation.y=atan2(b.vx,b.vz)
  if frame.get("team") and frame.team.get("flags"):
   for j in 2:
    var f=frame.team.flags[j]
