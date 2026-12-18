@@ -12,6 +12,9 @@ export function setRole(m,p,n,old) {
   p.hp=3
   if(!m.event)return
   const mode=m.mode
+  if(mode==='snipers')p.weapon=7
+  if(mode==='attack')p.faction=old?.faction??n%2
+  if(mode==='juggernaut'&&(old?.vip||(!old&&n===m.hunter))){p.vip=true;p.hp=old?.hp??12}
   if(mode==='infected')p.converted=!!old?.converted
   if(mode==='departments')p.faction=old?.faction??n%3
   if(mode==='infected'||seek(mode))p.faction=old?.faction??(n===m.hunter?1:0)
@@ -31,6 +34,8 @@ export function setupArena(m) {
   m.event={label:'',markers:[]}
   m.hunter=mode==='infected'?m.players.length-1:Math.floor(Math.random()*m.players.length)
   if(seek(mode))m.event.hide=900
+  if(mode==='range'){m.end=3600;m.event.plates=Array.from({length:5},(_,i)=>({x:0,y:2,z:-16+i*7,r:1.08,ready:0}))}
+  if(mode==='attack'){m.event.stage=0;m.event.capture=0;m.event.markers=[{x:0,y:0,z:-8,r:6}]}
   if(mode==='departments')m.event.points=[0,0,0]
   m.players.forEach((p,n)=>setRole(m,p,n))
 }
@@ -53,7 +58,7 @@ export function arenaBot(m,p,i,k) {
   if(hide&&p.faction && m.tick<900)return empty()
   if(m.mode==='infected'&&!p.faction){i.z=-i.z;i.x=-i.x}
   const goal=m.event.markers[0]
-  if(goal && (zone(m.mode)||m.mode==='last'||p.vip)){
+  if(goal && (zone(m.mode)||m.mode==='attack'||m.mode==='last'||p.vip)){
     const a=direction(p,goal)-i.yaw
     i.z=Math.cos(a);i.x=-Math.sin(a)
     if(distance(p,goal)<2)i.x=i.z=0
@@ -72,7 +77,7 @@ export function arenaControl(m,p,i) {
     }
     if(m.tick<900)return {...empty(),yaw:p.yaw}
   }
-  if(m.mode==='arsenal')p.weapon=i.weapon||0
+  if(m.mode==='arsenal'||m.mode==='range')p.weapon=i.weapon||0
   if(m.mode==='ladder')p.weapon=Math.min(8,p.score)
   if(p.weapon===3&&!p.bot){
     i.tap=false
@@ -98,12 +103,27 @@ function hit(m,p,q,amount,damage) {
   damage(m,p,q)
   if(!q.dead)return
   if(m.mode==='infected'&&p.faction){q.faction=1;q.dead=.85;q.converted=true}
+  if(m.mode==='juggernaut'&&q.vip){q.vip=false;p.vip=true;p.hp=12;return}
   if(seek(m.mode)||m.mode==='last'||q.vip){q.out=true;q.dead=999}
 }
 export function fireArena(m,p,i,damage,shatter) {
   const gun=p.weapon||0
   p.cool=p.bot?1.78-.74*m.skill.get(p.id)+(m.skill.get(p.id)<.18?.35:0):[.57,.103,.76,.81,.86,.78,.98,1.12,.174][gun]
   const {source,targets,rewound}=replayView(m,p,i)
+  if(m.mode==='range'){
+    const {from,to}=trace(source,[],false,m.shattered)
+    let len=Math.hypot(...from.map((u,j)=>to[j]-u))
+    const dir=from.map((u,j)=>(to[j]-u)/(len||1))
+    let plate
+    for(const v of m.event.plates){
+      if(v.ready>m.tick)continue
+      const b=[v.x,v.y,v.z].map((u,j)=>u-from[j]),t=b.reduce((s,n,j)=>s+n*dir[j],0)
+      if(t>0&&t<len&&Math.hypot(...b.map((u,j)=>u-dir[j]*t))<=v.r){plate=v;len=t}
+    }
+    if(plate){p.hits++;p.score++;plate.ready=m.tick+56;m.events.push({type:'hit',id:p.id})}
+    m.events.push({type:'ray',id:p.id,from,to:from.map((v,j)=>v+dir[j]*len),gun})
+    return
+  }
   const opponents=targets.filter(q=>opposing(p,q)&&!q.out)
   const energy=p.energy||0
   p.energy=0
@@ -183,6 +203,29 @@ export function fireArena(m,p,i,damage,shatter) {
 export function arenaRules(m,active){
   const {mode,tick,event:f}=m
   const living=active.filter(p=>!p.out)
+  if(mode==='range'){
+    f.plates.forEach((v,n)=>{v.x=11*Math.sin(tick*.012+n*3);v.y=2.4+1.2*Math.cos(tick*.021+n)})
+    f.label='MOVING TARGETS'
+    return tick>=m.end
+  }
+  if(mode==='juggernaut'){
+    let heavy=living.find(p=>p.vip)
+    if(!heavy&&living.length){heavy=living[0];heavy.vip=true;heavy.hp=12}
+    if(heavy&&tick%300===0)heavy.score++
+    f.label='HEAVY    '+(heavy?.name||'')+'    /    '+(heavy?.hp||0)+' HP'
+  }
+  if(mode==='attack'){
+    const inside=living.filter(p=>!p.dead&&distance(p,f.markers[0])<6)
+    const advancing=inside.some(p=>!p.faction)&&inside.every(p=>!p.faction)
+    f.capture=Math.max(0,f.capture+(advancing?1:-.25))
+    if(f.capture>=180){
+      for(const p of inside)p.score+=5
+      f.stage++;f.capture=0;f.markers=[{x:0,y:0,z:27,r:6}]
+    }
+    f.label='UPLINK '+(f.stage+1)+'    /    '+Math.round(f.capture/1.8)+'%'
+    if(f.stage===2||tick>=m.end){m.winningSide=+(f.stage<2);return true}
+    return false
+  }
   if(mode==='infected'||seek(mode)){
     const hunter=active.find(p=>p.faction)
     if(!hunter&&living.length>1){living[0].faction=1;living[0].prop=0}

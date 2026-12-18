@@ -6,8 +6,16 @@ function cruiser(x,side,kind,hp){
  return [fleet(x,13,0,16,side,hp,kind),...[-1,1].map(s=>({...fleet(x,20,s*18,7,side,Math.ceil(hp*.25),'node'),base:x}))]
 }
 export function missions(m){
+ const mode=m.mode
  const f=m.event
  switch(m.mode){
+  case 'campaign':
+  case 'rescue':
+   f.deck=at(-132,-18,12,16);f.saved=0;f.phase=0;f.need=mode==='campaign'?2:4
+   f.markers=[at(78,-17,85,10),at(92,27,-87,10),at(-15,-39,93,10)]
+   m.air.rocks=m.air.rocks.filter(([x,y,z,r])=>![...f.markers,f.deck,...f.markers.map(q=>({...q,x:-q.x,z:-q.z})),at(102,13,0,35)].some(v=>dist(v,{x,y,z})<v.r+r+9))
+   m.end=mode==='campaign'?14400:10800
+   break
   case 'carrier': f.vessels=[...cruiser(-121,0,'carrier',90),...cruiser(121,1,'carrier',90)];break
   case 'survival':f.wave=1;f.lives=m.players.length*3;f.vessels=squad(m,3);break
   case 'invasion':f.vessels=[...cruiser(-112,1,'invasion',45),...squad(m,4)];break
@@ -33,6 +41,26 @@ export function strike(m,v,p,b){
 export function missionTick(m,active){
  const {event:f,mode,tick}=m
  const end=tick>=m.end
+ if(f.deck&&!f.phase){
+  for(const p of active){
+   if(p.dead)continue
+   const site=f.markers.find(q=>dist(p,q)<q.r)
+   if(site&&!p.passenger){
+    p.passenger=true
+    site.x=-site.x;site.z=-site.z
+    p.score+=3
+   }
+   if(p.passenger&&dist(f.deck,p)<15&&Math.hypot(p.vx,p.vy,p.vz)<24){
+    p.passenger=false;f.saved++;p.score+=7
+    m.events.push({type:'pickup',id:p.id})
+   }
+  }
+  f.label='RESCUED '+f.saved+' / '+f.need
+  if(f.saved>=f.need&&mode==='campaign'){
+   f.phase=1;f.markers=[];f.vessels=cruiser(102,1,'carrier',32+m.players.length*4)
+  }else if(end||f.saved>=f.need){m.winningSide=+(f.saved<f.need);return true}
+  return false
+ }
  if(mode==='soccer'){
   const b=f.ball
   for(const p of active){
@@ -72,7 +100,7 @@ export function missionTick(m,active){
   if(end||alive.length<(active.length===1?1:2)){m.survivors=true;return true}
   return false
  }
- if(!['survival','invasion','carrier'].includes(mode))return null
+ if(!['survival','invasion','carrier','campaign'].includes(mode))return null
  f.vessels=f.vessels.filter(v=>v.hp>0)
  for(const [n,v] of f.vessels.entries()){
   if(v.kind==='drone'){
@@ -95,10 +123,10 @@ export function missionTick(m,active){
    f.vessels=squad(m,2+(++f.wave))
   }
  }else{
-  const bases=f.vessels.filter(q=>q.kind===mode)
+  const bases=f.vessels.filter(q=>q.kind===(mode==='campaign'?'carrier':mode))
   const nodes=f.vessels.filter(v=>v.kind==='node')
   f.label='NODES '+nodes.length+'   /   HULL '+bases.map(b=>b.hp).join(' – ')
-  if(mode==='invasion'){
+  if(mode==='campaign'||mode==='invasion'){
    if(!bases.length||end){m.winningSide=bases.length?1:0;return true}
   }else if(bases.length<2||end){
    m.winningSide=!bases.length||bases[0].hp===bases[1]?.hp?-1:bases.length===1?bases[0].side:+(bases[1].hp>bases[0].hp)

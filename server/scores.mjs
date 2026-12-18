@@ -87,17 +87,21 @@ export class Scores {
       FROM scores s JOIN matches m ON m.id=s.match WHERE s.player=? AND ranked=1`)
     const since=Date.now()-7*86400000
     const stats=record.get(since,since,id)
-    const rival=this.db.prepare(`SELECT b.name,COUNT(*) games,SUM(CASE WHEN b.win>a.win THEN 1 ELSE 0 END) losses,
+    const opponents=this.db.prepare(`SELECT b.name,COUNT(*) games,SUM(CASE WHEN b.win>a.win THEN 1 ELSE 0 END) losses,
       SUM(CASE WHEN b.win<a.win THEN 1 ELSE 0 END) wins
       FROM scores a JOIN scores b ON b.match=a.match AND a.player<>b.player
-      WHERE a.player=? GROUP BY b.player ORDER BY games DESC,losses DESC LIMIT 1`).get(id)
+      JOIN matches m ON m.id=a.match WHERE a.player=? AND m.ranked=1
+      GROUP BY b.player ORDER BY games DESC,losses DESC LIMIT 8`).all(id)
+    const rival=opponents[0]
+    const employee=this.db.prepare(`SELECT s.name,SUM(s.xp) xp FROM scores s JOIN matches m ON m.id=s.match
+       WHERE ranked=1 AND ended>=? GROUP BY s.player ORDER BY xp DESC,SUM(s.win) DESC,s.player LIMIT 1`).get(since)
     const records=this.db.prepare(`SELECT game,MAX(score) best,SUM(win) wins,MAX(streak) streak FROM scores s
       JOIN matches m ON m.id=s.match WHERE s.player=? AND ranked=1 GROUP BY game`).all(id)
     const trophies=[
       stats.wins>0&&'First win',stats.streak>=5&&'On fire',stats.games>=25&&'Regular',
       records.filter(r=>r.wins).length>=4&&'All rounder',stats.weekly>=5&&'Work week',stats.variety>=3&&'Explorer'
     ].filter(Boolean)
-    return {...stats,records,trophies,rival,level:Math.floor(Math.sqrt(stats.xp/100))+1}
+    return {...stats,records,trophies,rival,opponents,employee,level:Math.floor(Math.sqrt(stats.xp/100))+1}
   }
   rating(id){
     return this.db.prepare('SELECT (SUM(win)+2.0)/(COUNT(*)+4) value FROM scores s JOIN matches m ON m.id=s.match WHERE s.player=? AND ranked=1').get(id).value??.5

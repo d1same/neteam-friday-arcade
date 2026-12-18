@@ -8,6 +8,7 @@ var attachments=[]
 var props={}
 var carriers=[]
 var last_gun=-1
+var draw_age=0.
 
 func build(w):
  if w.game!="pulse":return
@@ -56,10 +57,16 @@ func weapon(w,p,burst):
   if last_gun>=0:attachments[last_gun].visible=false
   attachments[id].visible=true
   last_gun=id
+  draw_age=w.elapsed
   w.rig.material_override.set_shader_parameter("hue",Color(colors[id]))
   for o in [w.flash,w.lens,w.cell]:o.material_override.set_shader_parameter("tint",Color(colors[id]))
   w.lamp.light_color=Color(colors[id])
  w.gun.rotation.x+=burst*[.01,.004,.02,.038,.056,.07,.09,.105,.014][id]
+ var draw=maxf(0.,1.-(w.elapsed-draw_age)*4.5)
+ var cycle=sin(minf(1.,w.recoil_age*2.7)*PI) if id in [2,4,5,6,7] else 0.
+ w.gun.position.y-=.009*draw+.004*cycle
+ w.gun.rotation.z+=.38*draw+.21*cycle
+ attachments[id].position.z=.022*cycle
  if id==3:
   attachments[id].rotation.z=w.elapsed*(1.+p.get("energy",0)*.14)
   w.cell.material_override.set_shader_parameter("energy",.44+p.get("energy",0)*.044)
@@ -74,6 +81,13 @@ func dress(w,a,p):
   w.part(head,color,Vector3(0,.1,0),Vector3(.226,.146,.254),Vector3.ZERO,"orb")
   w.part(head,steel,Vector3(0,.073,0),Vector3(.223,.043,.24),Vector3.ZERO,"tube")
   if hat==2:w.part(head,color,Vector3(0,.078,.127),Vector3(.211,.021,.19),Vector3.ZERO,"orb")
+ if hat==4:
+  w.part(head,"#492c20",Vector3(0,.15,-.077),Vector3(.151,.143,.165),Vector3.ZERO,"orb")
+  w.part(head,color,Vector3(0,.124,-.072),Vector3(.156,.27,.163),Vector3.ZERO,"ring")
+ if hat==5:
+  for j in 15:
+   var t=TAU*j/15.
+   w.part(head,"#382325",Vector3(.077*cos(t),.104+.013*sin(7*t),.083*sin(t)),Vector3(.087,.088,.092),Vector3.ZERO,"orb")
  if hat==3 or kit==3:
   w.part(head,ink,Vector3(0,.055,0),Vector3(.236,.43,.26),Vector3(PI/2,0,0),"ring")
   for s in [-1,1]:
@@ -129,7 +143,7 @@ func disguise(w,q):
 
 func streets(w):
  var id=w.map_id
- var derby=w.mode=="derby"
+ var derby=w.mode in ["derby","royale"]
  var span=146 if derby else 358
  var half=span*.5
  w.part(w,"asphalt:42:42",Vector3(0,-.12,0),Vector3(span,.24,span))
@@ -266,7 +280,20 @@ func vehicle(w,p,c):
  var tyre=[.35,.35,.36,.4,.405,.29,.38][id]
  var depth=[2.16,2.24,2.24,2.24,2.24,1.68,2.24][id]
  var height=[1.19,.94,1.12,1.66,1.34,.7,1.98][id]
+ var bumper=w.group(body,Vector3(0,.232,-depth-.008))
+ bumper.name="RearTrim"
+ w.part(bumper,steel,Vector3.ZERO,Vector3(1.74,.14,.16))
+ for side in [-1,1]:
+  w.part(bumper,lit,Vector3(side*.73,0,-.084),Vector3(.22,.039,.02))
+  w.part(body,"+#dcfaff",Vector3(side*.7,.51,depth-.038),Vector3(.39,.087,.114),Vector3(0,side*.19,0),"orb")
  var trim=int(p.get("spoiler",1))
+ var stripe=int(p.get("livery",0))
+ if stripe:
+  for s in [-1,1]:
+   var col=[ink,aqua,lit,"+#eeeeff"][stripe]
+   w.part(body,col,Vector3(s*(.835 if id==5 else 1.005),tyre+.014,0),Vector3(.035,.085,depth*.98))
+   w.part(body,col,Vector3(s*.5,height-.088,-depth+.33),Vector3(.254,.104,.288))
+   w.part(body,col,Vector3(s*.7,.36,-depth),Vector3(.4,.041,.071))
  var light=int(p.get("glow",0))
  for side in [-1,1]:
   if id:
@@ -293,7 +320,8 @@ func vehicle(w,p,c):
 func point(q):return Vector3(q.x,q.get("y",0),q.z)
 func update(w,f,p):
  w.expansion.update(w,f,p)
- if w.expansion.office:return
+ w.seven.update(w,f,p)
+ if w.expansion.office or w.mode=="vault":return
  for r in props.values():r.visible=false
  for motor in carriers:motor.rotation.z=w.elapsed*.49
  if w.map_id=="storm":
@@ -324,7 +352,7 @@ func update(w,f,p):
    if j==0 and event.get("carrier"):continue
    if j==0:w.prop("case",lit,at+Vector3.UP,Vector3(1.8,1.3,.42),"box").rotation.y=w.elapsed
    w.prop("base"+str(j),"+#58ff91" if j else lit,at-Vector3.UP*.89,Vector3(2*r,.45,2*r),"ring")
-  elif w.mode in ["sprint","rally","knockout","rings","ravine"]:
+  elif w.mode in ["sprint","rally","pursuit","knockout","rings","ravine"]:
    var gap=posmod(j-int(p.gate),markers.size())
    if gap>1:continue
    var pigment=aqua if gap else "+#ffba37"

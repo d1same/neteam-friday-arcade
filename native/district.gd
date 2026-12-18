@@ -5,6 +5,7 @@ const shops=["NETEAM   /   04","NEPTUNE","KAIRO   24","VECTOR","RAMEN  88","FUSI
 var grid=false
 var camera=0
 var cockpit
+var wipers=[]
 var wheel
 var rain
 var road_mat
@@ -27,10 +28,16 @@ func build(w,free):
  wheel.position=Vector3(0,-.465,-.42)
  wheel.scale=Vector3.ONE*.85
  for o in cockpit.find_children("*","MeshInstance3D",true,false):o.cast_shadow=0
+ if w.details and w.quality>0 and w.map_id in ["rainway","neon","cyber"]:
+  for s in [-1,1]:
+   var blade=w.group(cockpit,Vector3(s*.252,-.398,-.74))
+   w.part(blade,navy,Vector3(0,.137,0),Vector3(.009,.28,.016))
+   w.part(blade,"#080a10",Vector3(0,.29,0),Vector3(.014,.206,.021))
+   wipers.append(blade)
  if w.level.get("tour"):
   w.expansion.track(w)
   return
- if grid and (not w.night or w.mode=="derby"):
+ if grid and (not w.night or w.mode in ["derby","royale"]):
   w.season.streets(w)
   return
  if not w.night:return
@@ -42,7 +49,7 @@ func build(w,free):
  w.ambient.adjustment_saturation=1.22
  var screen=w.part(w.cam,"#508dfe",Vector3(0,0,-.28),Vector3(1.16,.57,1),Vector3.ZERO,"panel")
  screen.cast_shadow=0
- screen.visible=w.quality!=0
+ screen.visible=w.details and w.quality!=0
  rain=ShaderMaterial.new()
  rain.shader=preload("res://squall.gdshader")
  screen.material_override=rain
@@ -202,7 +209,9 @@ func view(w,p,dt):
  w.cam.rotate_object_local(Vector3.BACK,-p.side*.0026)
  w.cam.fov=lerpf(w.cam.fov,(66. if cab else 58.)+p.speed*.13+(6 if p.turbo else 0),minf(1,dt*6))
  cockpit.visible=cab
- if cab:wheel.rotation.z=-p.side*.046
+ if cab:
+  wheel.rotation.z=-p.side*.046
+  for blade in wipers:blade.rotation.z=1.54-1.66*pow(maxf(0.,sin(w.elapsed*2.9)),2.)
  if rain:
   road_mat.set_shader_parameter("driver",origin)
   road_mat.set_shader_parameter("forward",Vector2(f.x,f.z))

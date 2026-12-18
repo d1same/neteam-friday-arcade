@@ -9,8 +9,27 @@ var cursor=0
 var showing=false
 var best=0
 var context={}
+var cuts=[]
+var pending=[]
+const local="user://neteam-v7-reel.dat"
+func archive():
+ if clip.size()<2 or context.get("spectating") or context.get("mode") in ["vault","slacker"]:return
+ var file=FileAccess.open_compressed(local,FileAccess.WRITE,FileAccess.COMPRESSION_DEFLATE)
+ if file:file.store_var(cuts if cuts else [{"context":context,"hero":hero,"clip":clip}])
+func watch_saved(ui):
+ if ui.world or not FileAccess.file_exists(local):return
+ var file=FileAccess.open_compressed(local,FileAccess.READ,FileAccess.COMPRESSION_DEFLATE)
+ if not file or file.get_length()>25000000:return
+ var data=file.get_var(false)
+ if data is Array and data.size() in [1,2,3]:
+  pending=data
+  next_cut(ui)
+func next_cut(ui):
+ var cut=pending.pop_front()
+ context=cut.context;hero=cut.hero;clip=cut.clip
+ highlight(ui)
 func reset():
- frames=[];clip=[];replay=[];best=0;showing=false
+ cuts=[];pending=[];frames=[];clip=[];replay=[];best=0;showing=false
 func record(d,me,info):
  if d.tick<=0 or info.mode in ["hide","impostor","props"]:return
  frames.append(d)
@@ -26,19 +45,23 @@ func record(d,me,info):
   var points={"tag":4,"head":5,"lap":3,"flag":5,"spin":2,"deploy":2,"core":3,"pickup":2}.get(e.type,0)
   if e.id==me:points*=2
   if points>rank:rank=points;focus=e.id
+ if rank>=3 and (not cuts or d.tick-cuts.back().clip.back().tick>=175):
+  cuts.append({"context":info.duplicate(),"hero":focus,"clip":frames.duplicate()})
+  if cuts.size()>3:cuts.pop_front()
  if rank>=best and (rank>1 or frames.size()>clip.size() or d.tick-clip.back().tick>120):
   clip=frames.duplicate();best=rank;context=info.duplicate();hero=focus
 func highlight(ui):
  if ui.world or clip.is_empty():return
  ui.info=context.duplicate()
  ui.info.spectating=true
+ if ui.info.get("title"):ui.data.modes.pulse[ui.info.mode]=ui.data.modes[ui.info.title][ui.info.mode]
  ui.world=preload("res://world.gd").new()
  ui.add_child(ui.world)
  ui.world.build(ui.data,ui.info,ui.quality)
  replay=clip;clock=0.;cursor=0;camera=hero;showing=true
  ui.paint()
 func stop(ui):
- replay=[]
+ pending=[];replay=[]
  if showing:
   showing=false;ui.finish();ui.paint()
 func playing(ui,dt):
@@ -49,6 +72,10 @@ func playing(ui,dt):
   ui.fx.clear()
  clock+=minf(dt,.08)*(46. if showing else 60.)
  if clock>replay.back().tick-replay.front().tick+10:
+  if showing and pending:
+   ui.finish()
+   next_cut(ui)
+   return true
   stop(ui);return false
  var start=cursor
  while cursor+1<replay.size() and replay[cursor+1].tick<=replay.front().tick+clock:cursor+=1

@@ -21,6 +21,7 @@ export function setupOps(m){
 export function airTarget(m,p){
   const f=m.event
   if(!f)return null
+  if(f.deck&&!f.phase)return p.passenger?f.deck:f.markers.reduce((a,b)=>distance(p,a)<distance(p,b)?a:b)
   if(f.ball)return f.ball
   if(f.vessels)return f.vessels.filter(v=>v.side!==p.faction&&v.hp>0).sort((a,b)=>Number(b.kind==='node')-Number(a.kind==='node')||distance(p,a)-distance(p,b))[0]
   if(m.mode==='control')return f.markers[0]

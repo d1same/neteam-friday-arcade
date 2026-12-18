@@ -47,6 +47,7 @@ func awards(ui):
   j+=1
   if j==5:break
 
+var opponent=0
 func profile(ui):
  var p=ui.scores.get("profile")
  if not p:return
@@ -65,6 +66,10 @@ func profile(ui):
   ui.box(618,437+i*58,425*minf(1.,n/target),10,ui.ice)
   ui.label("COMPLETE" if n>=target else "%d / %d"%[n,target],1073,414+i*58,166,51,20,ui.amber)
  var caption="Play with colleagues to discover your closest rival."
+ if p.get("employee"):ui.label("EMPLOYEE OF THE WEEK    /    %s    •    %d XP"%[p.employee.name,p.employee.xp],174,528,1090,35,19,ui.ice)
+ if p.get("opponents"):
+  p.rival=p.opponents[opponent%p.opponents.size()]
+  if p.opponents.size()>1:ui.button("NEXT RIVAL",1072,566,193,func():opponent+=1;ui.paint())
  if p.get("rival"):caption="RIVAL    /    %s     •     %d shared matches    •    %d wins to %d"%[p.rival.name,p.rival.games,p.rival.wins,p.rival.losses]
  ui.label(caption,174,561,1100,56,22,ui.dim)
 

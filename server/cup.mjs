@@ -1,9 +1,17 @@
+import {tournaments,mapDefaults} from '../shared/seven.mjs'
 import {tours} from '../shared/expansion.mjs'
 import {series,districts,skies,airMode,roadMode} from '../shared/season.mjs'
 import {maps,gameModes} from '../shared/maps.mjs'
 
 export function mapFor(game,mode,id){
-  if(game==='office')return 'floor'
+  if(game==='office'&&mode==='cart')return 'highrise'
+  if(mapDefaults[game])return mapDefaults[game]
+  if(mode==='range')return 'terminal'
+  if(mode==='attack')return 'manhattan'
+  if(mode==='stunt'||mode==='pursuit')return Object.hasOwn(tours,id)?id:'touge'
+  if(mode==='royale')return 'park'
+  if(mode==='rescue'||mode==='campaign')return 'cloud'
+  if(id==='highrise'||id==='treasury')return 'gap'
   if(game==='apex'){
     if(Object.hasOwn(tours,id)&&['sprint','knockout','rally','drift'].includes(mode))return id
     if(mode==='roam')return 'neon'
@@ -17,9 +25,9 @@ export function mapFor(game,mode,id){
   if(['last','departments','hide','props'].includes(mode)&&id==='gap')return 'hq'
   return Object.hasOwn(maps.pulse,id)?id:'gap'
 }
-export const makeCup=()=>({round:0,votes:{},board:{},next:0})
+export const makeCup=(preset)=>({schedule:Object.hasOwn(tournaments,preset)&&tournaments[preset]||series,round:0,votes:{},board:{},next:0})
 export function fixture(c){
-  const [game,mode,a,b]=series[c.round]
+  const [game,mode,a,b]=(c.schedule||series)[c.round]
   const votes=Object.values(c.votes)
   const mapId=votes.filter(v=>v===b).length>votes.length/2?b:a
   return {game,mode,mapId}
@@ -35,13 +43,13 @@ export function finishRound(c,rows){
   }
   const board=Object.values(c.board).sort((a,b)=>b.points-a.points||b.wins-a.wins||b.streak-a.streak)
   c.round++
-  const next=series[c.round]
+  const next=(c.schedule||series)[c.round]
   c.votes={}
   const awards=[]
   const best=[...board].filter(p=>p.shots>=5).sort((a,b)=>b.hits/b.shots-a.hits/a.shots)[0]
   const streak=[...board].sort((a,b)=>b.streak-a.streak)[0]
   if(best)awards.push('Accuracy   '+best.name+'   '+Math.round(100*best.hits/best.shots)+'%')
   if(streak?.streak)awards.push('Streak   '+streak.name+'   ×'+streak.streak)
-  return {board,round:c.round,final:!next,awards,vote:next?next.slice(2):[],
+  return {board,total:(c.schedule||series).length,round:c.round,final:!next,awards,vote:next?next.slice(2):[],
     next:next?gameModes[next[0]][next[1]].name:'',game:next?.[0]}
 }

@@ -1,3 +1,5 @@
+import {setupSeven,sevenStep,seat} from './seven.mjs'
+import {extraParty,mapDefaults} from '../shared/seven.mjs'
 import {officeMatch,officeStep,joinOffice} from './office.mjs'
 import {prepareFlight,flightSpawn,flyStep} from './wings.mjs'
 import {citySpawn,cityStep} from './city.mjs'
@@ -97,6 +99,10 @@ function botLevel(slot, difficulty) {
   return difficulty === 'casual' ? baseline * 0.48 : difficulty === 'sharp' ? baseline + 0.28 : baseline
 }
 export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo', difficulty = 'mixed') {
+  if(game==='heist'||game==='desk'||game==='office'&&Object.hasOwn(extraParty,mode)){
+    const arena=mode==='cart'?'highrise':mapDefaults[game]
+    return setupSeven(createMatch('pulse',roster,arena,'solo',difficulty),game,mode)
+  }
   if(game==='office')return officeMatch(createMatch('pulse',roster,'floor','solo',difficulty),mode)
   const m = {
     game,
@@ -259,7 +265,7 @@ export function joinLive(m, user) {
     m.sight.delete(old.id)
     m.bolts = m.bolts.filter((b) => b.id !== old.id && b.target !== old.id)
   }
-  if(game==='office'){
+  if(m.special){spawn(p,'pulse',n);seat(m,p,n,old)}else if(game==='office'){
     spawn(p,'pulse',n)
     joinOffice(m,p,n,old)
   }
@@ -284,6 +290,8 @@ function damage(m, p, q, power = 1, countHit = true) {
   if (m.game === 'orbit') q.charge = 0
   q.dead = 1.65
   q.streak = 0
+  if(p.lastAttacker===q.id){p.revenge=(p.revenge||0)+1;p.lastAttacker=null;m.events.push({type:'revenge',id:p.id,target:q.id})}
+  q.lastAttacker=p.id
   p.score += m.game === 'orbit' ? 3 : 1
   p.top = Math.max(p.top, ++p.streak)
   m.events.push({ type: 'tag', id: p.id, target: q.id, x: q.x, y: q.y, z: q.z, streak: p.streak })
@@ -490,6 +498,7 @@ function supplies(m, p) {
 export function step(m, inputs) {
   m.tick++
   if (m.tick <= 0) return false
+  if(m.special)return sevenStep(m,inputs)
   if(m.game==='office')return officeStep(m,inputs)
   if(roadMode(m.mode))return motorStep(m,inputs)
   if(airMode(m.mode))return flyStep(m,inputs,damage)
@@ -513,6 +522,7 @@ export function step(m, inputs) {
     }
     let i = p.bot ? botInput(m, p, n) : inputs.get(p.id) || empty()
     if(m.game==='pulse'){
+      if(m.mode==='range'&&p.bot)continue
       if(p.bot)i=arenaBot(m,p,i,n)
       i=arenaControl(m,p,i)
     }
@@ -646,7 +656,7 @@ export function standings(m) {
         ? winner === p.team
         : place === 1 && (m.game === 'apex' ? !!p.finish : p.score > 0) && list.length > 1
       const score = p.score - (p.inherited || 0)
-      const xp = m.mode === 'roam' ? 0 : 10 + (win ? 25 : 0) + (m.event?Math.min(60,score*2):m.game === 'apex' ? score * 10 : score * 2)
+      const xp = m.mode === 'roam' ? 0 : Math.min(15,(p.revenge||0)*3)+10 + (win ? 25 : 0) + (m.event?Math.min(60,score*2):m.game === 'apex' ? score * 10 : score * 2)
       return {
         id: p.id,
         name: p.name,
@@ -661,7 +671,7 @@ export function standings(m) {
         hits: p.hits,
         shots: p.shots,
         deaths: p.deaths,
-        grabs:p.grabs||0, damage:p.damage||0, heads:p.heads||0,
+        revenge:p.revenge||0,grabs:p.grabs||0, damage:p.damage||0, heads:p.heads||0,
         top: p.top,
         best: p.best,
         finish: p.finish,

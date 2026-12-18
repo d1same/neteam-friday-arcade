@@ -85,3 +85,9 @@ bake('nightline',8,(t,s,l,m,h)=>{
  const drum=t%1>.5?m*Math.exp(-beat*21):0
  return (.56*bass+.84*kick+.117*lead+.49*drum+.18*h*Math.exp(-sub*87))*Math.min(1,sub*360,(.125-sub)*370)
 })
+bake('fx_lock',.48,(t,s)=>s(1020,t)*Math.sin(Math.PI*(t%.16)/.16)**6)
+bake('fx_valves',2,(t,s,l,m)=>.43*s(47,t,.39*s(94,t))+.29*s(141,t)+(.41*m+2*l)*Math.exp(-130*(t%(.5/47))))
+bake('fx_pass',1.37,(t,s,l,m,h)=>{
+ const pitch=2*Math.PI*(290*t-79*t*t)
+ return (.22*Math.sin(pitch)+.12*Math.cos(pitch*2.05)+l*2.8+m+.13*h)*Math.sin(Math.PI*t/1.37)**4
+})

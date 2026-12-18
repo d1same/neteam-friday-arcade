@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neteam Arcade • Server status</title>
+<style>
+@font-face{font-family:N;src:url(/condensed.woff2)}
+body{background:radial-gradient(ellipse at top right,#182b43,transparent 70%),#050d19;color:#f4f7fc;font:16px/1.6 system-ui;max-width:1100px;margin:6vh auto;padding:0 5%}a,strong{color:#76eaf8;text-decoration:none;font-weight:700}
+h1,h2{font:clamp(48px,7vw,94px)/1 N;margin:.4em 0;text-transform:uppercase}h2{font-size:33px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:17px}
+article{padding:22px;background:#112035;border-top:3px solid #345270}
+.live{border-color:#ffc476}.live strong{color:#ffc476}p{color:#b4c5da;margin:18px 0}small{color:#a0b5c9}
+</style>
+<a href="/">‹ &nbsp; NETEAM SOLUTIONS &nbsp; / &nbsp; ARCADE</a>
+<h1>Server status</h1>
+<p id="stats" role="status">Connecting…</p><main></main>
+<p><small>Read only · Updates every 3 seconds · Server delay is the 95th percentile of event loop samples since launch. Skipped frames count slow connections.</small></p>
+<script>
+const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n}
+async function update(){
+ const stats=document.querySelector('#stats')
+ try{
+  const d=await (await fetch('/operations.json',{cache:'no-store',signal:AbortSignal.timeout(5000)})).json()
+  stats.textContent='Online for '+Math.floor(d.uptime/60)+' min   •   '+d.lag+' ms server delay   •   '+d.packets.toLocaleString()+' frames sent   •   '+d.skips+' skipped'
+  document.querySelector('main').replaceChildren(...d.rooms.map(r=>{
+    const card=el('article','')
+    if(r.playing)card.className='live'
+    card.append(el('strong',r.playing?'LIVE   /   '+r.seconds+'s':'OPEN'),el('h2',({pulse:'Pulse Arena',apex:'Apex Rush',orbit:'Void Shift',office:'Office Mayhem',heist:'Neteam Heist',desk:'Last Desk Standing'})[r.game]),el('p',r.mode+'  /  '+r.map),el('small',r.players+' of 9 players  ·  '+r.watching+' watching  ·  '+r.waiting+' waiting'))
+    return card
+  }))
+ }catch{stats.textContent='Server unavailable. Reconnecting…';document.querySelector('main').replaceChildren()}
+ setTimeout(update,3000)
+}
+update()
+</script></html>

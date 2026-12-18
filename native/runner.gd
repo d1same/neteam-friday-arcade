@@ -144,6 +144,9 @@ func update(a,p,dt):
   var grip=Vector3(.069,-.117,.167) if s>0 else Vector3(-.044,-.125,-.086)
   var grip_at=a.rifle.position+a.rifle.basis*grip
   if not a.rifle.visible:grip_at=Vector3(.31*s,.79,.27 if seated else steps*along*.26)
+  if p.get("carrying") and not a.rifle.visible:grip_at=Vector3(.18*s,1.18,.39)
+  if p.get("progress"):grip_at=Vector3(.21*s,1.13+.05*sin(elapsed*21+s),.43)
+  if p.get("stun"):grip_at=Vector3(.41*s,1.35+sin(elapsed*14+s)*.31,.17)
   if p.get("emote") and s>0:grip_at=Vector3(.4+.14*sin(elapsed*12),1.86,.12)
   solve(limb.arm,grip_at,Vector3(s*.6,-1,-.36))
   # Orient the palm from the knuckle plane rather than the forearm axis.

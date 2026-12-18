@@ -15,13 +15,18 @@ function obstacle(field,p,radius) {
 }
 
 export function flightSpawn(m,p,index) {
-  if(!['rings','wings','ravine','meteor'].includes(m.mode))p.faction??=['boss','survival','invasion'].includes(m.mode)?0:index%2
+  if(!['rings','wings','ravine','meteor'].includes(m.mode))p.faction??=['boss','survival','invasion','rescue','campaign'].includes(m.mode)?0:index%2
   p.gate??=0;p.flare=0;p.regen=0
   const angle=tau*(index*4%9)/9+p.deaths*1.7
   const x=145*Math.cos(angle), z=118*Math.sin(angle), y=22*Math.sin(3*angle)
   Object.assign(p,{x,y,z,vx:0,vy:0,vz:0,yaw:Math.atan2(-x,-z),pitch:Math.atan2(-y,Math.hypot(x,z)),
     hp:5,dead:0,shield:1.5,cool:0,charge:0,lock:null,missile:0,guard:0,overdrive:0,dash:0,
     reflect:0,rearm:0,launch:0,bank:0,missileHeld:false,roll:0})
+  if(p.plane===2)p.hp=6
+  if(m.event?.deck){
+   p.x=-132+(index%3-1)*6;p.z=21-7*Math.floor(index/3);p.y=-18;p.yaw=Math.PI;p.pitch=.21
+   p.passenger=false
+  }
 }
 export function prepareFlight(m) {
   m.air=sector3D(m.mapId)
@@ -51,14 +56,14 @@ function move(m,p,i) {
   p.yaw=i.yaw
   p.pitch=clamp(i.pitch,-1.47,1.47)
   const f=forward(p), d=Math.max(1,Math.hypot(i.x,i.z))
-  if (i.dash && !p.dash) {p.dash=2.75;p.launch=.64;p.roll=.55}
-  const speed=p.launch?78:p.overdrive?51:37
+  if (i.dash && !p.dash) {p.dash=[2.75,2.42,3.15][p.plane||0];p.launch=.64;p.roll=.55}
+  const speed=(p.launch?78:p.overdrive?51:37)*[1,1.12,.9][p.plane||0]*(p.hp<=2?.91:1)
   const thrust=p.launch?1:i.z/d, strafe=i.x/d
   const v={x:f.x*thrust-Math.cos(p.yaw)*strafe*.74,y:f.y*thrust,z:f.z*thrust+Math.sin(p.yaw)*strafe*.74}
   p.bank+=(clamp(turn*6-i.x*.58,-.88,.88)-p.bank)*.13
   for(const [n,k] of axes.entries()){
     const limit=m.air.bounds[n]
-    p['v'+k]+=(v[k]*speed-p['v'+k])*.092
+    p['v'+k]+=(v[k]*speed-p['v'+k])*[.092,.129,.068][p.plane||0]
     p[k]=clamp(p[k]+p['v'+k]*dt,-limit,limit)
     if(Math.abs(p[k])===limit)p['v'+k]=0
   }
@@ -74,8 +79,8 @@ function move(m,p,i) {
   for(const [j,item] of m.air.supplies.entries()){
     if(m.respawns[j]>m.tick || dist(p,item)>5) continue
     if(item.kind==='repair'){
-      if(p.hp===5) continue
-      p.hp=5
+      if(p.hp===(p.plane===2?6:5)) continue
+      p.hp=p.plane===2?6:5
     }else p[item.kind]=item.kind==='guard'?4:8
     m.respawns[j]=m.tick+660
     m.events.push({...item,type:'pickup',id:p.id})
@@ -87,7 +92,7 @@ function move(m,p,i) {
     m.events.push({type:'parry',id:p.id})
   }
   p.regen+=dt
-  if(p.regen>=10&&p.hp<5){p.hp++;p.regen=0}
+  if(p.regen>=10&&p.hp<(p.plane===2?6:5)){p.hp++;p.regen=0}
   deflect(m,p,i)
 }
 function clearSight(field,p,q) {
@@ -171,10 +176,12 @@ export function flyStep(m,inputs,damage) {
     }
     const i=p.bot?bot(m,p,n,active):inputs.get(p.id)||{...empty(),yaw:p.yaw,pitch:p.pitch,cancelCharge:true}
     move(m,p,i)
+    if(m.event?.deck&&dist(p,m.event.deck)<16&&p.y< -18){p.y=-18;p.vy=0}
+    p.warning=m.bolts.some(b=>b.target===p.id)
     frames.push([p,i])
   }
   for(const [p,i] of frames){
-    if(!['rings','ravine','soccer','meteor'].includes(m.mode))weapons(m,p,i,active)
+    if(!['rings','ravine','soccer','meteor','rescue'].includes(m.mode))weapons(m,p,i,active)
     i.tap=false
   }
   m.bolts=m.bolts.filter(b=>advance(m,b,active,damage))

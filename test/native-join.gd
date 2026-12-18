@@ -9,7 +9,7 @@ func run():
  await create_timer(2).timeout
  guest.connect_to_url("ws://127.0.0.1:"+str(app.port)+"/ws")
  await create_timer(.5).timeout
- tx({"type":"hello","protocol":60,"key":Crypto.new().generate_random_bytes(16).hex_encode(),"name":"Tester","avatar":6})
+ tx({"type":"hello","protocol":70,"key":Crypto.new().generate_random_bytes(16).hex_encode(),"name":"Tester","avatar":6})
  await create_timer(.22).timeout
  tx({"type":"join","game":"pulse"})
  tx({"type":"mode","mode":"relay"})

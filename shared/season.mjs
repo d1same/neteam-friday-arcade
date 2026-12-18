@@ -6,11 +6,15 @@ export const catalog = {
   departments:['IT Departments','Three crews. Occupy the lit zone alone to earn points. The zone moves every 20 seconds.'],
   infected:['Infected','Red carriers spread the infection by tagging survivors. Stay clear until time runs out.'],
   escort:['Protect the CEO','Cyan escorts the gold CEO to the beacon. Amber must tag the CEO before extraction.'],
-  ladder:['Gun Progression','Earn a tag with each of the nine weapons in order. First through the arsenal wins.'],
+  ladder:['Gun Game','Earn a tag with each of the nine weapons in order. First through the arsenal wins.'],
   hide:['Hide & Seek','One seeker. Hide during the opening 15 seconds. A tag sends a hider out for the round.'],
   props:['Prop Hunt','Hide as office equipment. Press E to change disguise. One hunter has 90 seconds after setup.'],
   roof:['King of the Roof','Control the gold rooftop zone uncontested. Gravity weapons knock rivals away.'],
   last:['Last Employee','One life. Stay inside the shrinking perimeter. The last employee standing wins.'],
+  snipers:['Snipers Only','Railguns only. Hold Q to aim. Take the high ground.'],
+  juggernaut:['Juggernaut','Defeat the gold heavy to take its armor. Score a point every five seconds in power.'],
+  attack:['Attack & Defend','Cyan captures both stations in order. Amber must delay them until time expires.'],
+  range:['Shooting Range','Aim for the illuminated moving plates. Score as many hits as you can in 60 seconds.'],
   lunar:['Low Gravity','Long aerial arcs, air dashes, double jumps and one-shot lasers. First to 20.']
  },
  apex: {
@@ -20,7 +24,10 @@ export const catalog = {
   drift:['Drift King','Turn and hold Space at speed. Chain slides without crashing to increase your multiplier.'],
   knockout:['Elimination','Follow the gates. The last driver drops out every 20 seconds. Stay ahead.'],
   case:['Briefcase','Collect the gold case and deliver it to the green gate. Ram the carrier to steal it.'],
-  rally:['Battle Racing','Two laps. Collect crates along the route. Press E to deploy a shockwave, shield or surge.']
+  rally:['Battle Racing','Two laps. Collect crates along the route. Press E to deploy a shockwave, shield or surge.'],
+  royale:['Battle Royale','Race inside a shrinking demolition ring. Last vehicle running wins.'],
+  stunt:['Stunt Competition','Hit the ramps and land jumps with speed. Drift on landing for a combo.'],
+  pursuit:['Police Pursuit','Reach the gate before patrol cars, a helicopter and roadblocks stop you.']
  },
  orbit: {
   squad:['Team Dogfight','Cyan against amber. Knock out 12 enemy aircraft to win. Q deploys missile flares.'],
@@ -29,7 +36,9 @@ export const catalog = {
   rings:['Air Race','Thread the rings in order. Complete two circuits. Weapons off.'],
   siege:['Mothership','Destroy the opposing command ship while defending your own. Charge for extra damage.'],
   ...flightModes,
-  boss:['Raid','All pilots against the Sentinel. Break its hull together and dodge automatic turret fire.']
+  boss:['Raid','All pilots against the Sentinel. Break its hull together and dodge automatic turret fire.'],
+  rescue:['Rescue Flight','Launch from the carrier. Pick up the survivors and touch down slowly on the gold deck.'],
+  campaign:['Sky Campaign','Work together. Rescue survivors, destroy the shield nodes and disable the command ship.']
  }
 }
 export const roadMode = mode=>Object.hasOwn(catalog.apex,mode)

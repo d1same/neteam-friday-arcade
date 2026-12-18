@@ -39,6 +39,11 @@ var optic=0.0
 var elapsed=0.0
 var lamp
 var ambient
+var details=true
+var shadows=true
+var wet=true
+var sun
+var seven=preload("res://seven.gd").new()
 func group(parent,pos=Vector3.ZERO):
  var obj=Node3D.new()
  parent.add_child(obj)
@@ -88,6 +93,9 @@ func material(key):
     m.roughness_texture=tex
     m.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GRAYSCALE
     m.roughness=1.0
+   if wet and quality>0 and map_id in ["rainway","manhattan","cyber","after","treasury"]:
+    m.roughness=.39
+    m.metallic=.37
  materials[key]=m
  return m
 func shape(kind):
@@ -199,7 +207,7 @@ func build(data,info,q):
  e.tonemap_mode=Environment.TONE_MAPPER_FILMIC
  e.tonemap_exposure=.97
  e.tonemap_white=5
- e.glow_enabled=q>0
+ e.glow_enabled=details and q>0
  e.glow_intensity=.56
  e.glow_bloom=.045
  e.glow_hdr_threshold=1.08
@@ -215,12 +223,12 @@ func build(data,info,q):
  var w=WorldEnvironment.new()
  w.environment=e
  add_child(w)
- var sun=DirectionalLight3D.new()
+ sun=DirectionalLight3D.new()
  add_child(sun)
  sun.rotation_degrees=Vector3(-33,-53,0)
  sun.light_energy=1.06 if night else 1.82
  sun.light_color=Color("#a4c6ff" if night else "#ffe1bc")
- sun.shadow_enabled=game!="orbit"
+ sun.shadow_enabled=shadows and game!="orbit"
  sun.shadow_bias=.045
  sun.shadow_normal_bias=.98
  sun.directional_shadow_max_distance=[28,59,94,130][q]
@@ -241,6 +249,7 @@ func build(data,info,q):
    else:sector()
  season.build(self)
  expansion.build(self,info)
+ seven.build(self,info)
  curves.finish(self)
  bake()
 func skyline(origin,angle,wide,high,style):
@@ -283,6 +292,7 @@ func arena(data):
  for s in [-1,1]:
   var depth=44.0-gap
   var mid=s*(gap+depth*.5)
+  if map_id=="highrise":continue
   part(self,floor_mat+":12:"+str(int(depth/7)),Vector3(0,-.17,mid),Vector3(88,.34,depth))
   if gap:
    part(self,"facade:5:6",Vector3(0,-37,mid),Vector3(88,73.6,depth))
@@ -640,8 +650,8 @@ func actor(p):
   a.rifle=group(root)
   if expansion.office:
    a.rifle.visible=false
-   a.seated=mode=="chairs"
-   if mode=="chairs":expansion.chair(self,root)
+   a.seated=mode in ["chairs","cart"]
+   if mode in ["chairs","cart"]:expansion.chair(self,root)
   a.laser=laser.create(a.rifle,c,false)
   a.laser.rotation.y=PI
   a.laser.scale=Vector3.ONE*.72
@@ -651,6 +661,7 @@ func actor(p):
   var car=season.vehicle(self,p,c)
   root.add_child(car)
   a.car=car
+  a.trim=car.get_node("RearTrim")
   a.wheels=car.find_children("*","Node3D",true,false).filter(func(v):return v.is_in_group("wheels"))
   for obj in car.find_children("*","MeshInstance3D",true,false):
    obj.lod_bias=.65
@@ -710,6 +721,7 @@ func beam(e,local):
   start=shooter.emitter.global_position
   shooter.runner.rifle_kick=1.
  var end=Vector3(e.to[0],e.to[1],e.to[2])
+ if not e.get("target"):seven.impact(self,end)
  var holder=group(self)
  var color=season.colors[int(e.get("gun",0))] if local else "#ff522b"
  if e.get("shield"):color="#bd86ff"
@@ -788,7 +800,7 @@ func update_frame(frame,p,dt,aim):
   season.update(self,frame,p)
   return
  if game=="pulse":
-  cam.position=pos+Vector3.UP*(1.2 if mode=="chairs" else .96 if p.get("crouch") else 1.57)
+  cam.position=pos+Vector3.UP*(1.2 if mode in ["chairs","cart"] else .96 if p.get("crouch") else 1.57)
   cam.rotation=Vector3(p.pitch,p.yaw+PI,0)
   optic=lerpf(optic,1.0 if aim else 0.0,1-exp(-dt*17))
   cam.fov=lerpf(76,45,optic)
@@ -818,7 +830,20 @@ func update_frame(frame,p,dt,aim):
   a.root.visible=false
   if a.has("cable"):a.cable.visible=false
  for q in frame.players:
-  if q.get("left") or q.dead:continue
+  if q.get("left"):continue
+  if q.dead:
+   if game=="pulse" and details and actors.has(q.id) and q.id!=me:
+    var gone=actors[q.id]
+    if not gone.has("ended"):
+     gone.ended=elapsed
+     gone.origin=gone.root.position
+    var age=elapsed-gone.ended
+    if age<.8:
+     gone.root.visible=true;gone.tag.visible=false
+     var drop=mode in ["cart","collapse"]
+     gone.root.position=gone.origin+Vector3(0,(-18.*age*age if drop else .54*sin(PI*minf(1.,age*1.6))+.24),-age*1.47).rotated(Vector3.UP,q.yaw)
+     gone.root.rotation=Vector3(-minf(1.,age*2.24)*1.53,q.yaw,age*(6.7 if drop else .48))
+   continue
   if q.id==me and game=="pulse":
    if q.get("hook"):tether(own_cable,muzzle.global_position,q,.0037)
    continue
@@ -828,6 +853,7 @@ func update_frame(frame,p,dt,aim):
   var a=actors.get(q.id)
   if a==null:a=actor(q)
   var r=a.root
+  if a.has("ended"):a.erase("ended");r.rotation=Vector3.ZERO
   r.position=Vector3(q.x,q.y,q.z)
   r.rotation.y=q.yaw
   r.visible=true
@@ -835,6 +861,7 @@ func update_frame(frame,p,dt,aim):
   if q.has("faction"):a.tag.modulate=Color(tint(q))
   if game=="pulse":
    r.visible=q.id!=me
+   r.rotation.z=sin(elapsed*18)*.57 if q.get("stun") else 0.
    r.scale.y=lerpf(r.scale.y,.62 if q.get("crouch") else 1.,minf(1.,dt*18.))
    if r.visible:
     a.delay=a.get("delay",0.)+dt
@@ -856,6 +883,17 @@ func update_frame(frame,p,dt,aim):
    if q.id==me and district.camera==2:r.visible=true
    if q.get("cloak") and q.id!=me:r.visible=false
    a.stop.visible=bool(q.get("brake",false))
+   var damage=q.get("damage",0)
+   a.trim.visible=damage<80
+   a.trim.rotation.z=0. if damage<35 else .073
+   if details and damage>=80 and not a.get("shed"):
+    a.shed=elapsed
+    a.dropped=r.position+Vector3(0,.38,-2.31).rotated(Vector3.UP,r.rotation.y)
+    a.heading=r.rotation.y
+   if a.get("shed") and elapsed-a.shed<2.7:
+    var age=elapsed-a.shed
+    var where=a.dropped+Vector3(.92*age,maxf(-.29,2.9*age-7.*age*age),-1.24*age).rotated(Vector3.UP,a.heading)
+    prop("debris"+q.id,"#444b52",where,Vector3(1.77,.155,.28),"box").rotation.y=a.heading+minf(age,.72)*4.8
    if q.get("damage"):
     var dent=q.damage*.0007
     a.car.get_child(0).scale.z=1.-dent

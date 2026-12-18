@@ -75,6 +75,13 @@ func plane(w,p):
  r.add_child(body)
  body.rotation.y=PI
  var c=w.tint(p)
+ var model=int(p.get("plane",0))
+ if model:
+  body.scale.x=.86 if model==1 else 1.23
+  for s in [-1,1]:
+   var x=s*(2.24 if model==1 else 3.06)
+   w.part(r,c,Vector3(x,.11,-.48),Vector3(.19,.76,1.85),Vector3(.15,0,-s*.48))
+   w.part(r,"+#77ebff",Vector3(x,-.15,-1.29),Vector3(.19,.12,.42),Vector3.ZERO,"orb")
  for mesh in body.find_children("*","MeshInstance3D",true,false):
   for i in mesh.mesh.get_surface_count():
    var m=mesh.mesh.surface_get_material(i)

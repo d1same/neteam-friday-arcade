@@ -10,6 +10,8 @@ const shade="#101e30ed"
 const dark="#070f1d"
 const titles=["Marcus","Sophia","Arjun","Mia","Priya","James","Aisha","Kenji","Olivia"]
 const controls={
+ "heist":"WASD   Move     E   Interact / Vent     Click   Stun     Q   Jam cameras",
+ "desk":"WASD   Move     SPACE   Jump     SHIFT   Bump",
  "office":"WASD   Move    /    Mouse   Aim    /    E   Interact    /    Space   Jump    /    Shift   Dash    /    G   Wave",
  "pulse":"WASD  Move    /    Mouse  Aim    /    Left  Fire    /    Right  Grapple    /    Q  Sight    /    Space  Jump    /    Shift  Dash    /    E  Upload",
  "apex":"W  Accelerate    /    S  Brake    /    A D  Steer    /    Space  Drift    /    Shift  Nitro    /    E or click  Item    /    C  Camera",
@@ -21,7 +23,7 @@ var sound=preload("res://sound.gd").new()
 var cfg=ConfigFile.new()
 var profile_path="user://profile.cfg"
 var server="http://127.0.0.1:4802"
-var version="6.0.0"
+var version="7.0.0"
 var hub=preload("res://hub.gd").new()
 var month=false
 var invite={}
@@ -33,7 +35,7 @@ var bench_frames=0
 var theater=preload("res://reel.gd").new()
 var threat=""
 var inspect=false
-var look={"badge":"","plate":"","spoiler":1,"rim":0,"glow":0,"car":0,"hair":0,"style":0,"kit":0}
+var look={"plane":0,"livery":0,"badge":"","plate":"","spoiler":1,"rim":0,"glow":0,"car":0,"hair":0,"style":0,"kit":0}
 var gun=0
 var selecting=""
 var vote=""
@@ -56,6 +58,21 @@ var nickname=""
 var avatar=0
 var key=""
 var quality=1
+var video={"shadows":true,"wet":true,"details":true,"adaptive":true}
+var broadcast=false
+var voice_on=false
+var voice_status=""
+func toggle_voice():
+ if voice_on:
+  JavaScriptBridge.eval("window.neteamRadio?.close()")
+  voice_on=false
+  paint()
+  return
+ if not server.begins_with("https://"):
+  alert("Microphone access requires a trusted HTTPS server.")
+  return
+ send({"type":"voiceTicket"})
+var switch_at=0
 var sense=1.0
 var invert=false
 var volume=.83
@@ -102,7 +119,7 @@ func _ready():
   var location=JavaScriptBridge.get_interface("window").location
   server=location.origin
   requested_game=String(location.hash).trim_prefix("#")
-  if requested_game in ["apex","pulse","orbit","office"]:
+  if requested_game in ["apex","pulse","orbit","office","heist","desk"]:
    JavaScriptBridge.eval("history.replaceState(null,'',location.pathname+location.search)")
  cfg.load(profile_path)
  key=pref("key",Crypto.new().generate_random_bytes(16).hex_encode())
@@ -116,6 +133,7 @@ func _ready():
  sense=pref("sense",1.0)
  invert=pref("invert",false)
  quality=pref("quality",1)
+ for k in video:video[k]=pref(k,true)
  # Older builds auto-saved "full" even when nobody chose a window mode.
  # Only a deliberate F / Settings action overrides the new launch default.
  if not browser and pref("launch_fullscreen",true) and not "--windowed" in OS.get_cmdline_args():
@@ -134,6 +152,7 @@ func pref(k,v):
 func save():
  var opts={"key":key,"name":nickname,"avatar":avatar,"volume":volume,"sense":sense,"invert":invert,"quality":quality}
  opts.merge(look)
+ opts.merge(video)
  opts.music=sound.music
  opts.radio=sound.radio
  for k in opts:cfg.set_value("user",k,opts[k])
@@ -180,7 +199,7 @@ func poll(now):
   if not connected:
    if not browser:socket.set_no_delay(true)
    connected=true
-   send({"type":"hello","protocol":60,"web":browser,"key":key,"name":nickname,"avatar":avatar}.merged(look))
+   send({"type":"hello","protocol":70,"web":browser,"key":key,"name":nickname,"avatar":avatar}.merged(look))
   while socket and socket.get_available_packet_count()>0:
    var d=JSON.parse_string(socket.get_packet().get_string_from_utf8())
    if d and d is Dictionary:receive(d)
@@ -198,6 +217,14 @@ func receive(d):
   "welcome":
    me=d.id;link="PRACTICE" if offline else "LAN"
    if page=="scores":go("scores")
+  "voiceTicket":
+   if not world or not menu or info.spectating or typeof(d.ticket)!=TYPE_STRING or d.ticket.length()!=48 or not d.ticket.is_valid_hex_number():return
+   if browser:
+    voice_on=true
+    voice_status="Connecting"
+    JavaScriptBridge.eval("(()=>{const start=()=>window.neteamRadio.start('"+d.ticket+"');if(window.neteamRadio)return start();const s=document.createElement('script');s.src='/voice.js';s.onload=start;document.head.appendChild(s)})()")
+    paint()
+   else:OS.shell_open(server+"/voice.html#"+d.ticket)
   "pong":ping=Time.get_ticks_msec()-int(d.now)
   "lobby":
    lobby=d
@@ -218,15 +245,18 @@ func receive(d):
    invite={}
    theater.reset()
    missing=0;received=0;jitter=0.;inspect=false
-   if d.game=="office":
+   if d.game in ["office","heist","desk"]:
+    d.title=d.game
+    d.office=d.game!="heist"
+    data.modes.pulse[d.mode]=data.modes[d.game][d.mode]
     d.game="pulse"
-    d.office=true
-    data.modes.pulse[d.mode]=data.modes.office[d.mode]
    if world:finish()
    selecting="";vote="";gun=0
    info=d;yaw=d.yaw;pitch=d.get("pitch",0);follow=0;last_count=4
    world=preload("res://world.gd").new()
    add_child(world)
+   for k in ["details","wet","shadows"]:world.set(k,video[k])
+   broadcast=false
    world.build(data,d,quality)
    if d.mode=="relay":
     for site in world.level.get("sites",data.sites):
@@ -254,6 +284,7 @@ func receive(d):
     if e.type=="spawn" and e.id==me:yaw=e.yaw;pitch=e.get("pitch",0)
     fx.append(e)
   "end":
+   theater.archive()
    finish();result=d;page="results";paint()
    sound.callout("won" if d.rows.any(func(row):return row.id==me and row.win) else "over")
   "watchStopped":finish();paint()
@@ -271,6 +302,9 @@ func capture():
  need_lock=browser and wants
  Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if wants and not browser else Input.MOUSE_MODE_VISIBLE
 func finish():
+ if browser and voice_on:
+  JavaScriptBridge.eval("window.neteamRadio?.close()")
+  voice_on=false
  if world:world.queue_free()
  world=null;latest={};previous={};player={};view={};fx.clear();menu=false
  get_viewport().scaling_3d_scale=1
@@ -302,7 +336,7 @@ func label(s,x,y,w,h,size=18,c=white,align=0,strong=false):
  return element(l,x,y,w,h)
 func art(file,x,y,w,h,crop=true):
  var o=TextureRect.new()
- if browser and file.ends_with("-map.webp"):
+ if browser and (file.ends_with("-map.webp") or file in ["vanguard.webp","apex.webp","orbit.webp","office.webp","heist.webp","desk.webp"]):
   var id=file.trim_suffix("-map.webp")
   o.texture=previews.get(id,preload("res://art/skyline.webp"))
   if not previews.has(id):
@@ -313,10 +347,10 @@ func art(file,x,y,w,h,crop=true):
     if ok!=HTTPRequest.RESULT_SUCCESS or status!=200:return
     var img=Image.new()
     if img.load_webp_from_buffer(body)!=OK:return
-    if previews.size()>=4:previews.erase(previews.keys()[0])
+    if previews.size()>=12:previews.erase(previews.keys()[0])
     previews[id]=ImageTexture.create_from_image(img)
     o.texture=previews[id])
-   req.call_deferred("request",server+"/map-"+id+".webp")
+   req.call_deferred("request",server+("/map-"+id+".webp" if file.ends_with("-map.webp") else "/"+file))
  else:o.texture=load("res://art/"+file)
  o.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
  o.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED if crop else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -396,16 +430,18 @@ func paint():
  if selecting:picker(r)
  if not browser:button("EXIT",1268,751,118,get_tree().quit.bind(0),false,true,40)
 func home():
+ if FileAccess.file_exists(theater.local):button("LAST REEL",914,123,219,theater.watch_saved.bind(self))
  label("SELECT A GAME",53,102,800,83,58,white,0,true)
  if not browser:button("RETURN TO LAN" if offline else "OFFLINE PRACTICE",1160,123,224,switch_server)
  var i=0
- for g in ["pulse","apex","orbit","office"]:
-  var x=54+i*336
+ for g in ["pulse","apex","orbit","office","heist","desk"]:
+  var x=54+(i%3)*448
+  var y=179+(i/3)*274
   var game=data.games[g]
   var r=lobby.rooms[i] if lobby else null
   var live=r and r.playing
-  var cover=art(("vanguard" if g=="pulse" else g)+".webp",x,194,320,510)
-  cover.pivot_offset=Vector2(160,255)
+  var cover=art(("vanguard" if g=="pulse" else g)+".webp",x,y,435,262)
+  cover.pivot_offset=Vector2(217,131)
   var card=cover.create_tween().set_loops()
   card.tween_property(cover,"modulate",Color(.79,.85,.96),3.4+i*.61).set_trans(Tween.TRANS_SINE)
   card.tween_property(cover,"modulate",Color.WHITE,3.8+i*.61).set_trans(Tween.TRANS_SINE)
@@ -414,23 +450,23 @@ func home():
   shade_map.gradient.offsets=PackedFloat32Array([0.,.28,.57,1.])
   shade_map.gradient.colors=PackedColorArray([Color("#090b1024"),Color("#090b1000"),Color("#090b10ee"),Color("#090b10")])
   shade_map.fill_to=Vector2.DOWN
-  var fade=element(TextureRect.new(),x,194,320,510)
+  var fade=element(TextureRect.new(),x,y,435,262)
   fade.texture=shade_map
   fade.mouse_filter=Control.MOUSE_FILTER_IGNORE
-  box(x,194,320,3,game.color)
-  box(x+18,212,90,31,"#080c14e6")
-  box(x+30,225,6,6,"#ff6f57" if live else "#55e5ac" if r else dim)
-  label("CUP" if r and r.get("cup") else "LIVE" if live else "OPEN" if r else "LAN",x+46,212,60,31,14,white)
-  label(game.genre.to_upper(),x+21,457,284,26,14,game.color)
-  label(game.name.to_upper(),x+18,480,290,76,46,white,0,true)
+  box(x,y,435,3,game.color)
+  box(x+18,y+12,90,31,"#080c14e6")
+  box(x+30,y+25,6,6,"#ff6f57" if live else "#55e5ac" if r else dim)
+  label("CUP" if r and r.get("cup") else "LIVE" if live else "OPEN" if r else "LAN",x+46,y+12,60,31,14,white)
+  label(game.genre.to_upper(),x+18,y+94,388,24,13,game.color)
+  label(game.name.to_upper(),x+17,y+112,406,55,40,white,0,true)
   var status=link
-  if r:status=("Friday Cup   /   %d of 8"%r.cup if r.get("cup") else data.maps[g][r.mapId].name)+"   /   "+str(r.members.size())+" of 9 players"
-  label(status,x+21,551,287,39,15,white)
-  var enter=button("JOIN LIVE" if live else "ENTER ROOM",x+18,612,120 if live else 284,send.bind({"type":"join","game":g}),true,r!=null and r.members.size()<9,64)
+  if r:status=("Friday Cup   /   %d of %d"%[r.cup,r.total] if r.get("cup") else data.maps[g][r.mapId].name)+"   /   "+str(r.members.size())+" of 9 players"
+  label(status,x+19,y+165,403,27,15,white)
+  var enter=button("JOIN LIVE" if live else "ENTER ROOM",x+18,y+202,162 if live else 399,send.bind({"type":"join","game":g}),true,r!=null and r.members.size()<9,46)
   enter.get_theme_stylebox("normal").bg_color=Color(game.color)
   if live:
-   button("WATCH",x+145,612,81,send.bind({"type":"watch","game":g}),false,true,64)
-   button("NEXT",x+231,612,72,send.bind({"type":"queue","game":g}),false,true,64)
+   button("WATCH",x+188,y+202,108,send.bind({"type":"watch","game":g}),false,true,46)
+   button("NEXT",x+304,y+202,113,send.bind({"type":"queue","game":g}),false,true,46)
   i+=1
  if not me and not offline:button("RETRY",949,123,190,dial)
 func room(r):
@@ -446,7 +482,7 @@ func room(r):
  label(map.hint,71,329,857,46,16,white)
  var modes=data.modes[game]
  if game=="pulse" and host and not r.get("cup"):
-  button("FRIDAY CUP    /    8 ROUNDS",899,116,282,send.bind({"type":"cup"}))
+  button("FRIDAY CUP    /    SET UP",899,116,282,open_picker.bind("cup"))
  label("GAME MODE",76,387,395,32,15,ice)
  label("LOCATION",506,387,395,32,15,ice)
  button(modes[r.mode].name+"    ›",74,422,410,open_picker.bind("mode"),true,host and not r.get("cup"),59)
@@ -483,15 +519,29 @@ func customize(k,i):
  send({"type":"profile","name":nickname,"avatar":avatar}.merged(look))
  paint()
 func picker(r):
- if selecting not in ["style","trim","career","badge"] and not r:
+ if selecting not in ["style","trim","career","badge","video"] and not r:
   selecting=""
   return
  box(-1700,-800,4900,2400,"#020811dc").mouse_filter=Control.MOUSE_FILTER_STOP
  box(129,111,1182,583,"#101c2c")
  box(129,111,1182,4,amber)
- label({"style":"CREW & GARAGE","trim":"VEHICLE CUSTOMIZATION","badge":"DESIGN YOUR AVATAR","invite":"INVITE A COLLEAGUE","career":"MY CAREER","mode":"SELECT GAME MODE","map":"SELECT LOCATION"}[selecting],173,132,750,72,43,white,0,true)
+ label({"video":"GRAPHICS OPTIONS","style":"CREW & GARAGE","trim":"VEHICLES & AIRCRAFT","badge":"DESIGN YOUR AVATAR","invite":"INVITE A COLLEAGUE","career":"MY CAREER","cup":"CHOOSE YOUR TOURNAMENT","mode":"SELECT GAME MODE","map":"SELECT LOCATION"}[selecting],173,132,750,72,43,white,0,true)
  button("DONE",1087,148,178,open_picker.bind(""))
+ if selecting=="video":
+  var j=0
+  for k in video:
+   label({"shadows":"Sun shadows","wet":"Wet surface reflections","details":"Rain, glow, impact marks and sun movement","adaptive":"Adaptive resolution on Economy and Balanced"}[k],177,231+95*j,760,71,24,white)
+   button("ON" if video[k] else "OFF",965,241+95*j,279,func():video[k]=not video[k];save();paint(),video[k])
+   j+=1
+  return
  if selecting=="badge":hub.editor(self);return
+ if selecting=="cup":
+  var presets=["classic","lunch","all"]
+  for j in 3:
+   var id=presets[j]
+   button(["ORIGINAL   /   8 ROUNDS","LUNCH BREAK   /   4 ROUNDS","ALL SIX GAMES   /   6 ROUNDS"][j],180,235+j*119,422,func():send({"type":"cup","preset":id});open_picker(""),j==2,true,76)
+   label(["Laser, battle racing, disguise, squad and flag games","Dodgeball, snipers, stunt jumps and collapsing tiles","IT support, racing, heist, air soccer, heavy and survival"][j],632,235+j*119,638,76,20,white)
+  return
  if selecting=="invite":hub.invite(self);return
  if selecting=="career":hub.profile(self);return
  if selecting=="trim":
@@ -499,19 +549,21 @@ func picker(r):
   var plate=entry(look.plate,"Plate • 8 characters",176,268,368)
   plate.max_length=8
   button("SAVE PLATE",556,268,252,func():customize("plate",plate.text.to_upper()),true)
-  var lists={"rim":["5 spokes","8 spokes","12 spokes"],"spoiler":["Clean","Touring","Race"],"glow":["Off","Turquoise","Coral","Purple"]}
+  var lists={"livery":["Stock","Cyan","Ember","Ice"],"rim":["5 spokes","8 spokes","12 spokes"],"spoiler":["Clean","Touring","Race"],"glow":["Off","Turquoise","Coral","Purple"]}
   var j=0
   for k in lists:
-   label(k.to_upper(),174,326+j*98,502,37,16,ice)
+   label(k.to_upper(),174,323+j*78,502,37,16,ice)
    var w=650./lists[k].size()
-   for n in lists[k].size():button(lists[k][n],174+n*w,364+j*98,w-7,customize.bind(k,n),look[k]==n)
+   for n in lists[k].size():button(lists[k][n],174+n*w,358+j*78,w-7,customize.bind(k,n),look[k]==n,true,42)
    j+=1
+  for j2 in 3:button(["KESTREL","SWIFT","ATLAS"][j2],864+j2*136,520,132,customize.bind("plane",j2),look.plane==j2)
+  label("AIRCRAFT   /   BALANCED • AGILE • ARMORED",866,478,412,39,16,ice)
   button("BACK TO CREW",866,594,400,open_picker.bind("style"))
   return
  if selecting=="style":
-  button("WHEELS & PLATE",817,148,245,open_picker.bind("trim"))
+  button("CARS & AIRCRAFT",817,148,245,open_picker.bind("trim"))
   showroom()
-  var options={"style":["Original","Azure","Tangerine","Jade","Violet"],"hair":["Original","Beanie","Cap","Headset"],"kit":["ID badge","Tool pack","Glasses","Comms","Courier"],"car":data.cars}
+  var options={"style":["Original","Azure","Tangerine","Jade","Violet"],"hair":["Original","Beanie","Cap","Headset","Bun","Curls"],"kit":["ID badge","Tool pack","Glasses","Comms","Courier"],"car":data.cars}
   var j=0
   for k in options:
    label({"style":"Crew color","hair":"Headwear","kit":"Equipment","car":"Vehicle"}[k],174,211+j*111,623,38,18,ice)
@@ -523,13 +575,18 @@ func picker(r):
  var modes=selecting=="mode"
  var items=(data.modes[r.game] if modes else data.maps[r.game]).duplicate()
  if modes and r.game=="pulse":
-  for k in data.modes.office:items.erase(k)
+  for group in ["office","heist","desk"]:
+   for k in data.modes[group]:items.erase(k)
  var family=data.modes[r.game][r.mode].get("family","")
  var j=0
  for k in items:
   if not modes:
-   if r.mode=="ravine" and k!="canyon":continue
-   if items[k].get("tour") and r.mode not in ["sprint","rally","drift","knockout"]:continue
+   if r.game=="pulse" and k in ["treasury","highrise"]:continue
+   if r.game=="office" and k!=("highrise" if r.mode=="cart" else "floor"):continue
+   var fixed={"range":"terminal","attack":"manhattan","ravine":"canyon","rescue":"cloud","campaign":"cloud","royale":"park"}
+   if fixed.has(r.mode) and fixed[r.mode]!=k:continue
+   if r.mode in ["pursuit","stunt"] and not items[k].get("tour"):continue
+   if items[k].get("tour") and r.mode not in ["sprint","rally","drift","knockout","pursuit","stunt"]:continue
    if items[k].get("airOnly") and family!="air":continue
    if r.game=="apex":
     if family=="road" and k=="coast":continue
@@ -543,7 +600,7 @@ func picker(r):
  label("Hover for details. The host chooses for everyone in the room.",174,602,1080,53,18,dim)
 func showroom():
  var panel=SubViewportContainer.new()
- element(panel,864,210,401,324)
+ element(panel,864,210,401,255 if selecting=="trim" else 324)
  panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
  panel.stretch=true
  var stage=SubViewport.new()
@@ -617,7 +674,8 @@ func settings():
  var code=entry("","12-character code",79,621,394)
  button("LINK",485,621,189,func():send({"type":"pair","code":code.text.strip_edges().to_upper()}),true,not offline and not current(),50)
  label("VIDEO & INPUT",750,203,600,60,30,ice,0,true)
- button("BENCHMARK",1133,210,216,func():check_bench=3.;bench_frames=0;open_picker("style"))
+ button("GRAPHICS",975,210,173,open_picker.bind("video"))
+ button("BENCHMARK",1157,210,192,func():check_bench=3.;bench_frames=0;open_picker("style"))
  for i in 4:
   button(["ECONOMY","BALANCED","HIGH","ULTRA"][i],750+i*153,268,142,func():quality=i;save();paint(),quality==i)
  button("FULL SCREEN   /   F",750,334,293,fullscreen,DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -654,9 +712,9 @@ func board():
  button("THIS MONTH",682,123,216,func():month=not month;week=false;go("scores"),month)
  button("LAST 7 DAYS" if week else "ALL TIME",914,123,229,func():week=not week;month=false;go("scores"),week)
  button("PRACTICE" if solo else "RANKED",1161,123,222,func():solo=not solo;go("scores"),true,not offline)
- for i in 5:
-  var k=["","pulse","apex","orbit","office"][i]
-  button(data.games[k].name if k else "ALL GAMES",55+i*268,195,257,func():filter=k;go("scores"),filter==k)
+ for i in 7:
+  var k=["","pulse","apex","orbit","office","heist","desk"][i]
+  button(data.games[k].name if k else "ALL GAMES",55+i*191,195,184,func():filter=k;go("scores"),filter==k)
  box(54,266,864,441,shade)
  for i in 6:label(["RANK","PLAYER","PLAYED","WINS","AIM","XP"][i],[76,170,430,545,670,796][i],283,110,36,17,ice)
  var rows=scores.get("board",[])
@@ -686,7 +744,7 @@ func cast_vote(k):
 func results():
  if result.get("cup"):
   var c=result.cup
-  label("FRIDAY CUP     /     "+("FINAL" if c.final else "ROUND %d OF 8"%c.round),54,104,1260,76,52,white,0,true)
+  label("FRIDAY CUP     /     "+("FINAL" if c.final else "ROUND %d OF %d"%[c.round,c.total]),54,104,1260,76,52,white,0,true)
   box(54,189,1330,512,shade)
   for j in mini(9,c.board.size()):
    var u=c.board[j]
@@ -695,13 +753,19 @@ func results():
   label("AWARDS" if c.final else "NEXT    /    "+c.next,830,222,526,54,34,ice,0,true)
   if not c.final and not result.get("spectating"):
    label("Vote now. Next round starts automatically in 12s.",832,282,525,50,18,dim)
-   for j in 2:
+   for j in (1 if c.vote[0]==c.vote[1] else 2):
     var k=c.vote[j]
     button(data.maps[c.game][k].name,831,340+63*j,460,cast_vote.bind(k),vote==k)
   label("\n".join(c.awards),831,467,520,114,20,white)
   button("CONTINUE",1040,610,265,go.bind("lobby"),true)
   return
- label("MATCH RESULTS",54,104,1250,76,52,white,0,true)
+ var title="VICTORY" if result.rows.any(func(u):return u.id==me and u.win) else "MATCH RESULTS"
+ var heading=label(title,54,104,924,76,52,amber if title=="VICTORY" else white,0,true)
+ heading.position.x-=34
+ heading.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).tween_property(heading,"position:x",54.,.34)
+ var mvp=result.rows.filter(func(u):return not u.bot)
+ mvp.sort_custom(func(a,b):return a.xp>b.xp)
+ if mvp:label("MVP    /    "+mvp[0].name,777,110,570,61,32,ice,2,true)
  box(54,189,1330,505,shade)
  for j in result.rows.size():
   var u=result.rows[j]
@@ -766,6 +830,8 @@ func draw_hud():
   if info.spectating:
    button("JOIN LIVE",517,416,197,send.bind({"type":"join","game":info.get("room",info.game)}))
    button("QUEUE NEXT",725,416,198,func():send({"type":"queue","game":info.get("room",info.game)});toggle_menu())
+  elif not offline:
+   button("DISCONNECT VOICE" if voice_on else "ENABLE TEAM VOICE   /   MIC",517,416,406,toggle_voice,voice_on)
   button("STOP WATCHING" if info.spectating else "LEAVE MATCH",517,490,406,depart)
   banner=label(notice,507,550,427,86,16,amber,1)
   banner.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -800,7 +866,10 @@ func _input(e):
    if theater.showing:theater.stop(self)
    elif world:toggle_menu()
    else:go("lobby")
+  if world and info.spectating and e.keycode==KEY_B:
+   broadcast=not broadcast;switch_at=0
   if world and info.spectating and e.keycode in [KEY_LEFT,KEY_RIGHT]:
+   broadcast=false
    follow+=1 if e.keycode==KEY_RIGHT else -1
  if not world or menu or info.spectating:return
  if browser and need_lock:return
@@ -827,12 +896,20 @@ func _process(dt):
   if check_bench<=0:
    quality=0 if bench_frames<117 else 1 if bench_frames<180 else 2
    save();open_picker("");alert("3D preview   /   %d FPS   /   "%roundi(bench_frames/3.)+["Economy","Balanced","High"][quality])
+ if browser and voice_on and Engine.get_process_frames()%12==0:
+  voice_status=str(JavaScriptBridge.eval("window.neteamRadio?.status() || 'Connecting'"))
+  if menu and is_instance_valid(banner):banner.text=voice_status
  if theater.playing(self,dt):return
  if not world or not latest:return
  var a=latest.players.filter(func(q):return not q.get("left",false))
  if not a:return
  if info.spectating and a.any(func(q):return not q.get("bot")):
   a.sort_custom(func(x,y):return not x.get("bot") and y.get("bot",false))
+ if broadcast and info.spectating and latest.tick>=switch_at:
+  var picks=a.filter(func(q):return not q.dead and not q.get("out"))
+  picks.sort_custom(func(x,y):return (x.score+10000*int(x.get("carrying",false)))>(y.score+10000*int(y.get("carrying",false))))
+  if picks:follow=a.find(picks[0] if a[posmod(follow,a.size())]!=picks[0] or picks.size()==1 else picks[1])
+  switch_at=latest.tick+345
  var id=a[posmod(follow,a.size())].id if info.spectating else me
  var t=clampf((now-recv)*.06/maxf(1,latest.tick-previous.get("tick",latest.tick)),0,1)
  if info.game=="pulse":
@@ -854,7 +931,8 @@ func _process(dt):
      view.z=int(pressed(KEY_W) or pressed(KEY_UP))-int(pressed(KEY_S) or pressed(KEY_DOWN))
      view.slide=pressed(KEY_CTRL);view.jump=pressed(KEY_SPACE);view.dash=pressed(KEY_SHIFT)
     view.steps=clampf(render_tick-latest.tick+.5+minf(ping*.03,1.0),0.,5.)
-    if info.mode in ["hide","props"] and (not q.get("faction") or latest.tick<900) or info.mode=="chairs":view.steps=0
+    if info.mode in ["hide","props"] and (not q.get("faction") or latest.tick<900) or info.mode in ["chairs","cart"] or q.get("stun"):view.steps=0
+    if info.mode in world.seven.special:view.slide=false
     b=motion.project(world.level,info.mapId,q,view)
    b.yaw=yaw;b.pitch=pitch
   else:
@@ -870,7 +948,7 @@ func _process(dt):
   if id==q.id:player=b
   frame.players.append(b)
  if not player:return
- world.update_frame(frame,player,dt,not menu and pressed(KEY_Q))
+ world.update_frame(frame,player,dt,not menu and pressed(KEY_Q) and info.mode not in world.seven.special)
  if inspect and world.gun:
   world.gun.rotation.y+=.88
   world.gun.rotation.z+=.38
@@ -895,6 +973,11 @@ func _process(dt):
   if mine and e.type in ["tag","hit","pickup","core","flag","lap"]:
    marker=.22;message={"tag":"KNOCKOUT   +3" if info.game=="orbit" else "TAG   +1","hit":"HIT","pickup":"POWER UP","core":"CORE   +1","flag":"FLAG","lap":"CHECKPOINT" if world.variant else "LAP COMPLETE"}[e.type]
    until=now+820
+ for e in fx:
+  if e.get("id")!=id:continue
+  if e.type=="revenge":message="REVENGE   /   BONUS XP";until=now+1250
+  if e.type=="landing":message="LANDED   +%d"%e.value;until=now+1200
+  if e.type=="core" and info.mode in world.seven.special:message="OBJECTIVE COMPLETE"
  if fx.any(func(e):return e.type=="head" and e.get("id")==id):
   message="HEADSHOT";until=now+1000
  fx.clear()
@@ -905,7 +988,7 @@ func _process(dt):
  if not menu and not need_lock and not info.spectating and action_clock>=.016:
   action_clock=fmod(action_clock,.016);controls_now()
  perf_clock+=dt
- if perf_clock>1.6 and quality<=1:
+ if perf_clock>1.6 and quality<=1 and video.adaptive:
   var v=get_viewport()
   var fps=Engine.get_frames_per_second()
   v.scaling_3d_scale=clampf(v.scaling_3d_scale+(-.08 if fps<45 else .05 if fps>=59 else 0.),.48,.72 if quality==0 else 1.)
@@ -964,10 +1047,13 @@ func refresh(now):
  elif latest.tick<0 and not need_lock:
   var n=ceili(-latest.tick/60.)
   hud.status.text=str(n)
+  hud.status.scale=Vector2.ONE*(1.+.16*exp(-fposmod(float(latest.tick),60.)*.13))
+  hud.status.pivot_offset=hud.status.size*.5
   if last_count!=n:sound.play("select_002",-9);last_count=n
  elif last_count>0:
+  hud.status.scale=Vector2.ONE
   sound.play("confirmation_003",-7);last_count=0
- hud.toast.text=message if now<until else ""
+ hud.toast.text=message if now<until else world.level.name.to_upper()+"    /    "+data.modes[g][info.mode].name.to_upper() if latest.tick<0 else ""
  hud.red.color.a=hurt*.72
  hud.hit.text="×" if marker>0 and (g=="pulse" or world.wings) else ""
  var hint=controls[g] if latest.tick<245 or menu else "TAB   Standings    /    M   Audio    /    F   Full screen"
@@ -1052,12 +1138,13 @@ func refresh(now):
    var angle=wrapf(atan2(delta.x,delta.y)-(p.yaw if g=="pulse" else PI),-PI,PI)
    hint+=("RETURN HOME" if f.carrier==p.id else "ENEMY FLAG")+"   %d m   /   "%delta.length()+("AHEAD" if abs(angle)<.25 else "BEHIND" if abs(angle)>2.85 else "LEFT" if angle>0 else "RIGHT")
   else:hint+="FIRST TO 35"
- if info.get("cup"):hud.mode.text="CUP %d/8    /    "%info.cup+hud.mode.text
+ if info.get("cup"):hud.mode.text="CUP %d/%d    /    "%[info.cup,info.total]+hud.mode.text
  if world.wings:hint+="     Q   Flares"+("  %.1f"%p.flare if p.flare else "")
  if g=="pulse" and not team:hint="CTRL   Slide     G   Wave     SPACE   Jump ×2     RIGHT   Grapple     SHIFT   Dash     TAB   Scores"
  if latest.get("event"):hint=season_status(p,hint)
  if hud.has("blind") and hud.blind.visible:hud.count.text+="    /    CLICK TO AIM" if need_lock else ""
- hud.hint.text="LEFT / RIGHT    Switch view      ESC    Join or exit" if info.spectating else hint
+ if voice_on:hint=voice_status+"    /    ESC   Disconnect voice"
+ hud.hint.text=("B    Auto camera "+("ON" if broadcast else "OFF")+"      LEFT / RIGHT    Switch view      ESC    Join or exit") if info.spectating else hint
 
 func season_status(p,hint):
  var f=latest.event
@@ -1067,11 +1154,14 @@ func season_status(p,hint):
  hud.alert.text=f.label
  if p.get("out"):hud.status.text="OUT THIS ROUND"
  if p.get("raceTime") or p.get("finish"):hud.status.text="FINISHED"
+ if info.mode in ["vault","collapse","helpdesk","slacker","dodge","cart","coffee","outage"]:return world.seven.hud(self,p)
  if info.get("office"):return hub.office(self,p)
  if world.roam:
   hint="C   Camera     W S   Drive & reverse     A D   Turn     SPACE   Drift     SHIFT   Boost     E   Use item"
   hud.item.text="E   /   "+p.device if p.device else "%d POINTS"%p.score
   hud.sub.text="DAMAGE   %d%%"%p.damage
+  if mode=="royale":hud.item.text="HULL  %d%%"%p.hp
+  if mode=="stunt":hud.item.text="%d AIR PTS"%p.score
   if mode=="drift":hud.sub.text="CHAIN   ×%.1f"%minf(4.,1.+p.skid/90.)
   if mode=="case":hud.item.text="DELIVER" if p.get("caseHeld") else "STEAL"
   if mode=="chase":hud.item.text="POLICE" if side else "GETAWAY"
@@ -1103,13 +1193,21 @@ func season_status(p,hint):
  if markers.size():
   var gate=int(p.get("gate",0))
   goal=markers[gate%markers.size()]
-  if mode in ["sprint","rally","rings","ravine","knockout"]:
+  if mode in ["sprint","rally","rings","ravine","knockout","pursuit"]:
    hud.sub.text="GATE   %d / %d     LAP   %d"%[gate%markers.size()+1,markers.size(),1+floori(float(gate)/markers.size())]
   if mode=="case" and f.get("carrier"):
    if f.carrier==p.id:goal=markers[1]
    else:
     for q in latest.players:
      if q.id==f.carrier:goal=q
+ if f.get("deck") and not f.phase:
+  hud.item.text="LAND" if p.get("passenger") else "RESCUE"
+  hud.sub.text="Under 24 m/s • %.0f m/s"%Vector3(p.vx,p.vy,p.vz).length() if p.get("passenger") else "Fly through a gold ring"
+  if p.get("passenger"):goal=f.deck
+  else:
+   for v in markers:
+    if world.seven.pt(p).distance_to(world.seven.pt(v))<world.seven.pt(p).distance_to(world.seven.pt(goal)):goal=v
+ if p.get("warning"):hud.sub.text="MISSILE   /   Q FLARES"
  if f.get("ball"):goal=f.ball
  for v in f.get("vessels",[]):
   if v.side==side:continue

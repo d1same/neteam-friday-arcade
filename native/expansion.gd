@@ -113,7 +113,7 @@ func chair(w,root):
 func build(w,info):
  office=info.get("office",false)
  var id=w.map_id
- if id in ["rainway","glacier","storm","cyber","manhattan"] and w.quality>0:
+ if id in ["rainway","glacier","storm","cyber","manhattan"] and w.quality>0 and w.details:
   rain=CPUParticles3D.new()
   var snow=id=="glacier"
   rain.amount=[0,285,490,800][w.quality]
@@ -235,6 +235,7 @@ func update(w,f,p):
    traffic.append(model)
   traffic[j].position=pt(car)
   traffic[j].rotation.y=car.yaw
+ if office and w.mode in w.seven.special:return
  if office:
   for j in e.markers.size():
    var d=e.markers[j]

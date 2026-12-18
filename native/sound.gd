@@ -9,10 +9,12 @@ var foot=0.0
 var prior={}
 var playing=[]
 var mix
+var room
+var cues={}
 func _ready():
  AudioServer.add_bus()
  AudioServer.set_bus_name(1,"Street")
- var room=AudioEffectReverb.new()
+ room=AudioEffectReverb.new()
  room.room_size=.76
  room.damping=.55
  room.wet=.13
@@ -26,7 +28,7 @@ func set_level(value):
  AudioServer.set_bus_volume_db(0,linear_to_db(maxf(.00001,value)))
 func cache(key,loop=false):
  if streams.has(key):return streams[key]
- var path="res://audio/"+key+(".wav" if loop or key in ["discharge","glass"] or key.begins_with("beam") else ".ogg")
+ var path="res://audio/"+key+(".wav" if loop or key in ["discharge","glass"] or key.begins_with("beam") or key.begins_with("fx_") else ".ogg")
  if key.begins_with("radio/"):path="res://"+key+".wav"
  if not ResourceLoader.exists(path):return null
  var stream=load(path)
@@ -92,9 +94,23 @@ func stop():
  for o in playing:o.queue_free()
  playing.clear()
  prior={}
+ cues.clear()
 var passing={}
 func nearby(world,players,p):
- if world.game!="apex":return
+ room.wet=.24 if world.map_id in ["treasury","floor","terminal","subway","garage","warehouse","hq","data"] else .056
+ if world.game!="apex":
+  for q in players:
+   if q.id==p.id or q.dead or q.get("left") or world.elapsed<cues.get(q.id,0):continue
+   var at=Vector3(q.x,q.y,q.z)
+   var distance=world.cam.position.distance_to(at)
+   var speed=Vector2(q.vx,q.vz).length()
+   if world.wings and distance<28 and speed>22:
+    play("fx_pass",-7,1.,at)
+    cues[q.id]=world.elapsed+2.4
+   elif world.game=="pulse" and distance<23 and absf(q.vy)<.04 and speed>2.4 and not q.get("crouch"):
+    play("footstep_concrete_00"+str(randi()%4),-12,1.07,at)
+    cues[q.id]=world.elapsed+clampf(2.63/speed,.22,.47)
+  return
  for q in players:
   if q.id==p.id or q.dead or q.get("left"):continue
   var d=Vector2(p.x-q.x,p.z-q.z).length() if world.roam else p.s-q.s
@@ -152,7 +168,10 @@ func move(p,game,dt,snow):
  if game=="apex":
   var speed=p.speed
   var rpm=.52+fmod(speed,13.2)*.043+speed*.008
-  bed("motor",-16,rpm)
+  var model=int(p.get("car",0))
+  var tone=[1.,1.28,.79,.86,.7,1.47,.76][model]
+  bed("motor",-16,rpm*tone)
+  bed("fx_valves",-19 if model in [2,3,4,6] else -28,rpm*tone)
   bed("rpm",-13 if not p.get("brake") else -20,.52+rpm*.75)
   if int(speed/13.2)>int(prior.get("speed",0)/13.2):play("impactMetal_light_001",-13,.71)
   bed("whine",-27 if speed>7 else -46,rpm*1.25)
@@ -161,11 +180,16 @@ func move(p,game,dt,snow):
   if p.bump>prior.get("bump",0):play("impactMetal_heavy_000",-3,.72)
   if p.turbo>prior.get("turbo",0):play("thrusterFire_001",-4,.77)
  elif game=="orbit":
-  bed("orbit",-15,.77+vel*.021)
+  bed("orbit",-15,(.77+vel*.021)*[1.,1.18,.84][int(p.get("plane",0))])
+  if p.get("warning") and not prior.get("warning"):play("fx_lock",-7)
+  if p.get("passenger") and not prior.get("passenger"):play("confirmation_003",-6)
+  if p.get("dash",0)>prior.get("dash",0):play("fx_pass",-8,.74)
   bed("charge",-16 if p.charge>0 else -65,.85+p.charge*.022)
   if p.cool>prior.get("cool",0):play("laserSmall_002",-8,1.03)
  else:
   bed("traffic",-22)
+  if p.get("stun") and not prior.get("stun"):play("fx_lock",-9,.78)
+  if p.get("out") and not prior.get("out"):play("fx_pass",-9,.6)
   if p.get("energy"):bed("charge",-16,.8+p.energy*.021)
   elif loops.has("charge"):bed("charge",-70)
   if p.get("slide") and not prior.get("slide"):play("impactMetal_light_000",-10,.62)

@@ -53,7 +53,7 @@ try {
  await snap('lobby')
  assert(online,'No browser handshake')
  const game=process.argv[2]||'apex'
- await click(({pulse:204,apex:550,orbit:884,office:1220})[game],642)
+ await click(({pulse:150,apex:595,orbit:1040,office:150,heist:595,desk:1040})[game],['office','desk','heist'].includes(game)?677:408)
  await wait(()=>room,6500)
  await page.waitForTimeout(1000)
  await snap('room')

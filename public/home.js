@@ -14,7 +14,9 @@ const games=[
     ['Move','W A S D'],['Aim','Mouse'],['Fire laser','Left click'],['Grapple','Right click'],['Jump','Space'],['Dash','Shift'],['Sight','Q'],['Upload','E']]},
   {accent:'#c89dff',intro:'Weave through asteroid fields, lock missiles onto rivals and reflect incoming fire in Sky Duel.',keys:[
     ['Thrust / reverse','W / S'],['Strafe','A / D'],['Aim','Mouse'],['Fire','Left click'],['Charge shot','Hold Space'],['Lock-on missile','Right click'],['Reflect','E'],['Boost','Shift'],['Camera','C'],['Flares','Q']]},
-  {accent:'#79efbf',intro:'Save the servers, race office chairs or pass a smoldering laptop. Eight two-minute party games for the whole team.',keys:[['Move','W A S D'],['Jump','Space'],['Interact','E'],['Dash','Shift'],['Vote','Click']]}
+  {accent:'#79efbf',intro:'Save the servers, race office chairs or pass a smoldering laptop. Fourteen short party games for the whole team.',keys:[['Move','W A S D'],['Jump','Space'],['Interact','E'],['Dash','Shift'],['Vote','Click']]},
+  {accent:'#ff6777',intro:'Steal the access card, jam the cameras and run the vault drive past the security team.',keys:[['Move','W A S D'],['Interact / use vent','E'],['Stun','Click'],['Jam cameras','Q']]},
+  {accent:'#ffda6b',intro:'Jump the rotating sweeper and bump your colleagues off a collapsing floor above the skyline.',keys:[['Move','W A S D'],['Jump','Space'],['Bump','Shift']]}
 ]
 let index=0, rooms=[], clients=null
 const modal=document.querySelector('dialog')
@@ -38,9 +40,10 @@ function select(i){
     posters[n].classList.toggle('active',n===index)
   })
   document.documentElement.style.setProperty('--accent',games[index].accent)
-  const [first,second]=gameName(index).split(' ')
+  const [first,...second]=gameName(index).split(' ')
   const accent=document.createElement('em')
-  accent.textContent=second
+  accent.textContent=second.join(' ')
+  get('title').classList.toggle('long',index===5)
   get('title').replaceChildren(first+' ',accent)
   get('intro').textContent=games[index].intro
   get('page').textContent='0'+(index+1)
@@ -76,7 +79,7 @@ get('controls').onclick=()=>{
 }
 get('help').onclick=()=>dialog('How to play',
   '<p>Pick a game and enter its room. The first player chooses the map, mode and bots. Press Start Match when your crew is ready.</p>'+
-  '<p>Use a desktop keyboard and mouse. Turn on browser hardware acceleration. The first visit loads about 85 MB over the office network.</p>'+
+  '<p>Use a desktop keyboard and mouse. Turn on browser hardware acceleration. The first visit loads about 78 MB of core game files over the office network.</p>'+
   '<p>Click inside the game to aim. Press Esc for options. To spectate or wait for the next round, open the lobby.</p><a href="/play/">Open lobby</a>')
 get('windows').onclick=()=>dialog('Windows app',
   '<p>Play on this server or practice offline. Requires Windows 10 or 11 with OpenGL 3.3.</p>'+
@@ -122,7 +125,7 @@ async function loadBoard(){
   }catch{if(request===n)host.textContent='Could not load the leaderboard. Check your network connection.'}
 }
 get('leader').onclick=()=>{
-  dialog('Leaderboard','<select aria-label="Game" id="filter"><option value="all">All games</option><option value="apex">Apex Rush</option><option value="pulse">Pulse Arena</option><option value="orbit">Void Shift</option><option value="office">Office Mayhem</option></select><select aria-label="Period" id="period"><option value="all">All time</option><option value="week">Last 7 days</option><option value="month">This month</option></select><div id="table"></div>')
+  dialog('Leaderboard','<select aria-label="Game" id="filter"><option value="all">All games</option><option value="apex">Apex Rush</option><option value="pulse">Pulse Arena</option><option value="orbit">Void Shift</option><option value="office">Office Mayhem</option><option value="heist">Neteam Heist</option><option value="desk">Last Desk Standing</option></select><select aria-label="Period" id="period"><option value="all">All time</option><option value="week">Last 7 days</option><option value="month">This month</option></select><div id="table"></div>')
   get('filter').onchange=get('period').onchange=loadBoard
   loadBoard()
 }
