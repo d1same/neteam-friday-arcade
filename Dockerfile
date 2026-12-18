@@ -18,6 +18,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/server ./server
 COPY --from=build /app/shared ./shared
+COPY downloads ./downloads
 USER node
 EXPOSE 4802
 HEALTHCHECK --interval=30s --timeout=4s --start-period=5s --retries=3 CMD ["node","-e","fetch('http://127.0.0.1:4802/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

@@ -10,8 +10,6 @@ import {
   glow,
   pi,
   cyl,
-  canvasMap,
-  seeded,
   mesh,
   ball,
 } from './graphics.js'
@@ -19,52 +17,16 @@ import {
 // A single strip of varied offices tiles down the wall. Glass reflections
 // stay in the material, while interior luminance is independent of the sun.
 function floorplate() {
-  const random = seeded(312)
-  const map = canvasMap(1024, 512, (c) => {
-    for (let i = 0; i < 8; i++)
-      for (let j = 0; j < 4; j++) {
-        c.save()
-        c.translate(i * 128, j * 128)
-        const hue = random()
-        const sky = c.createLinearGradient(0, 0, 0, 128)
-        sky.addColorStop(0, hue > 0.82 ? '#ffc690' : hue > 0.45 ? '#7cbed6' : '#376986')
-        sky.addColorStop(0.8, '#0b223f')
-        c.fillStyle = sky
-        c.fillRect(0, 0, 128, 128)
-        c.fillStyle = hue > 0.82 ? '#fff6d6' : '#bcf7ff'
-        c.fillRect(12, 12, 104, 4)
-        c.fillRect(35, 26, 58, 2)
-        c.fillStyle = '#08172d'
-        c.fillRect(0, 95, 128, 33)
-        c.fillRect(0, 81, 128, 4)
-        for (let n = 0; n < 3; n++) {
-          const x = 11 + 38 * n
-          c.fillRect(x, 59, 30, 19)
-          c.fillRect(x + 12, 77, 5, 20)
-          c.fillStyle = random() > 0.43 ? '#62d5ff' : '#163450'
-          c.fillRect(x + 3, 62, 24, 12)
-          c.fillStyle = '#08172d'
-        }
-        if (hue < 0.5) {
-          c.fillStyle = '#193049bc'
-          for (let k = 0; k < 5 + 10 * hue; k++) c.fillRect(0, k * 7, 128, 5)
-        }
-        c.fillStyle = '#0e223c'
-        c.fillRect(0, 0, 128, 6)
-        c.fillRect(0, 0, 6, 128)
-        c.restore()
-      }
-  })
-  map.repeat.set(5.5, 4.5)
-  return surface(0xb5dfff, 0.46, 0.18, { map, emissiveMap: map, emissive: 0xa3a7ae })
+  const map = texture('facade', 4.5, 4.5)
+  return surface(0xd3eaff, 0.48, 0.21, { map, emissiveMap: map, emissive: 0xbbc5d2 })
 }
 
 // The two roof groups face each other. Nothing spans the gulf, even at street level.
 export function airgap(scene, stage, level, halos, textPlane) {
   const facade = floorplate()
-  const concrete = texture('cement', 12, 4)
-  const plates = texture('alloy', 4, 2)
-  const roof = surface(0x8c99a8, 0.28, 0.64, { map: concrete, bumpMap: concrete, bumpScale: 0.12 })
+  const concrete = texture('deck', 11, 4)
+  const plates = texture('cladding', 1, 0.4)
+  const roof = surface(0xc9d6de, 0.36, 0.36, { map: concrete, bumpMap: concrete, bumpScale: 0.12 })
   const panel = surface(0xc4d2e4, 0.44, 0.35, { map: plates, bumpMap: plates, bumpScale: 0.12 })
   const ink = surface(0x111d30, 0.59, 0.27)
   const glass = surface(0x234460, 0.75, 0.16)
@@ -91,7 +53,15 @@ export function airgap(scene, stage, level, halos, textPlane) {
       const tower = group(side, x, h, z)
       tower.rotation.y = (x < 0 ? 1 : -1) * 1.23
       box(tower, glass, 0, -36, 0, 15, 72, 14)
-      mesh(tower, new T.PlaneGeometry(15, 72), facade, 0, -36, 7.04)
+      // Wrap the interiors around each tower with the same bay spacing as the HQ.
+      for (let n = 0; n < 4; n++) {
+        const side = group(tower)
+        side.rotation.y = (n * pi) / 2
+        const pane = new T.PlaneGeometry(n % 2 ? 14 : 15, 72)
+        const uv = pane.attributes.uv
+        for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 0.168)
+        mesh(side, pane, facade, 0, -36, n % 2 ? 7.52 : 7.02)
+      }
       for (let k = 0; k < 9; k++) {
         box(tower, ink, 0, -k * 8, 0, 15.6, 0.69, 14.56)
         if (!(k % 3)) box(tower, neon, 0, -k * 8 - 0.33, 0, 15.64, 0.085, 14.66)
@@ -133,6 +103,18 @@ export function airgap(scene, stage, level, halos, textPlane) {
       const front = d / 2
       box(g, ink, 0, h / 2, 0, w, h, d, 0.07)
       if (kind === 'case') {
+        for (const s of [-1, 1]) {
+          const corner = group(g, 0, 0, s * (front + 0.06))
+          if (s < 0) corner.rotation.y = pi
+          box(corner, ink, 0, h * 0.48, 0, w * 0.46, h * 0.44, 0.05, 0.02)
+          for (let n = 0; n < 7; n++) {
+            box(corner, frame, (n - 3) * 0.245, h * 0.48, 0.041, 0.135, h * 0.32, 0.055).rotation.z = -0.28
+          }
+          for (const i of [-1, 1]) {
+            box(corner, paint, i * w * 0.38, h * 0.49, 0.04, 0.102, h * 0.71, 0.07)
+            box(corner, white, i * w * 0.38, h * 0.79, 0.077, 0.104, 0.049, 0.016)
+          }
+        }
         box(g, panel, 0, h * 0.5, 0, w + 0.03, h * 0.68, d + 0.03, 0.065)
         for (const n of [-1, 1]) box(g, frame, n * 1.2, h * 0.5, 0, 0.19, h, d + 0.095)
         box(g, neon, 0, h - 0.16, 0, w + 0.05, 0.081, d + 0.05)
@@ -171,6 +153,7 @@ export function airgap(scene, stage, level, halos, textPlane) {
         const uv = sheet.getAttribute('uv')
         for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) / 6)
         mesh(g, sheet, facade, 0, h / 2 + 0.06, front + 0.032)
+        textPlane(g, 'Neteam Solutions', 0, 8.45, front + 0.36, 11, 1.45)
         const brand = s < 0 ? 'N   /   CLOUD  OPERATIONS' : 'N   /   NETWORK  SERVICES'
         box(g, ink, 0, 6.2, front + 0.15, 21, 3.2, 0.33)
         textPlane(g, brand, 0, 6.2, front + 0.34, 20, 2.93, fg)
@@ -253,10 +236,18 @@ export function grapples(scene, glove) {
         cord.rotation.x = pi / 2
         const band = ring(root, light(0xffffff, 2), 0, 0, 0, 0.24, 0.032)
         band.rotation.x = 0
+        const anchor = group(root)
+        for (let j = 0; j < 3; j++) {
+          const claw = group(anchor)
+          claw.rotation.z = (j * 2 * pi) / 3
+          box(claw, core, 0, 0.22, 0, 0.058, 0.24, 0.068).rotation.x = 0.53
+          box(claw, core, 0, 0.31, 0.074, 0.066, 0.068, 0.114)
+        }
+        glow(anchor, 0xffab22, 0, 0, -0.12, 1.8, 0.67)
         const bead = ball(root, core, 0, 0, 0, 0.074)
-        cables.set(q.id, (cable = { root, cord, band, bead }))
+        cables.set(q.id, (cable = { root, cord, band, bead, anchor }))
       }
-      const { root, cord, band, bead } = cable
+      const { root, cord, band, bead, anchor } = cable
       root.visible = true
       if (q === eye) root.position.copy(glove.origin())
       else root.position.set(q.x, q.y + 1.33, q.z)
@@ -267,6 +258,10 @@ export function grapples(scene, glove) {
       cord.scale.y = length
       band.position.z = Math.max(0, length - 0.09)
       bead.position.z = length * (0.12 + 0.88 * ((now * 1.6) % 1))
+      anchor.position.z = length - 0.16
+      anchor.rotation.z = now * 4
+      anchor.scale.setScalar(0.93 + Math.sin(now * 14) * 0.07)
+      bead.scale.z = 0.24
       band.scale.setScalar(1 + 0.21 * Math.sin(now * 14))
     }
   }

@@ -40,6 +40,13 @@ test('grapple crosses open air, releases, respects solid cover and ignores the s
   assert.equal(q.hook, null)
   assert.ok(q.hookCool > 0)
 })
+test('grapple can be steered and a dash releases it', () => {
+  const p = { ...make(), x: 0, z: -25 }
+  walk(p, { ...empty(), hook: true, x: 1 })
+  assert.ok(p.hook && p.vx < 0 && p.vz > 20)
+  walk(p, { ...empty(), dash: true })
+  assert.equal(p.hook, null)
+})
 test('all Airgap game modes complete with bots', () => {
   for (const mode of ['solo', 'teams', 'relay']) {
     const m = createMatch(

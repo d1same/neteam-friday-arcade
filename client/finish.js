@@ -35,11 +35,33 @@ void main(){
 const combine = `
 uniform sampler2D frame, shine, halo;
 uniform float intensity;
+uniform sampler2D depth;
+uniform vec2 pixel;
+uniform float nearZ;
 varying vec2 coord;
+float eyeDepth(vec2 p){
+  float z=texture2D(depth,p).r;
+  return nearZ/(1.-z*(1.-nearZ/1100.));
+}
+// Opposing samples cancel the slope of flat roads and building faces.
+// Reject large depth discontinuities to avoid halos around silhouettes.
+float crease(vec2 axis,float z){
+  vec2 d=vec2(eyeDepth(coord+axis),eyeDepth(coord-axis))-z;
+  vec2 valid=1.-smoothstep(vec2(.22),vec2(.84),abs(d)/max(.09,z*.09));
+  return clamp(-dot(d,valid)/(z*.025)-.035,0.,1.);
+}
 void main(){
   vec3 c=texture2D(frame,coord).rgb;
   vec3 light=texture2D(shine,coord).rgb+.72*texture2D(halo,coord).rgb;
+  if(nearZ>0.){
+    float z=eyeDepth(coord);
+    vec2 r=pixel*clamp(85./z,2.,11.);
+    float ao=crease(vec2(r.x,0.),z)+crease(vec2(0.,r.y),z)+crease(r*.53,z)+crease(vec2(-r.x,r.y)*.53,z);
+    c*=1.-ao*.13*(1.-smoothstep(26.,72.,z));
+  }
   c+=intensity*light;
+  // Split-tone the image in linear light. Preserve neutral HUD whites.
+  c*=mix(vec3(.89,.97,1.08),vec3(1.09,1.025,.956),smoothstep(.02,.65,dot(c,vec3(.22,.7,.08))));
   // Gentle shoulder on highlights keeps paint and glowing trim distinct.
   vec3 over=max(c-.73,0.);
   c=min(c,.73)+.27*over/(over+.27);
@@ -56,12 +78,13 @@ export function finish(renderer, game) {
       type: T.HalfFloatType,
       depthBuffer: main,
       samples: main ? Math.min(2, renderer.capabilities.maxSamples) : 0,
-      resolveDepthBuffer: false,
+      resolveDepthBuffer: main && game !== 'orbit',
     })
   const main = fbo(true),
     small = fbo(),
     mid = fbo(),
     wide = fbo()
+  if (game !== 'orbit') main.depthTexture = new T.DepthTexture(1, 1)
   const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), null)
   quad.frustumCulled = false
@@ -77,6 +100,9 @@ export function finish(renderer, game) {
   const blurPass = pass(blur, { frame: null, stepUV: new T.Vector2() })
   const composite = pass(combine, {
     frame: main.texture,
+    nearZ: game === 'orbit' ? 0 : game === 'pulse' ? 0.045 : 0.26,
+    depth: main.depthTexture,
+    pixel: bright.uniforms.texel.value,
     shine: small.texture,
     halo: wide.texture,
     intensity: game === 'orbit' ? 0.78 : game === 'pulse' ? 0.29 : 0.28,

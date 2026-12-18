@@ -74,7 +74,7 @@ export function shipyard(scene, stage, level, textPlane) {
         for (let j = -7; j <= 7; j++) box(side, metal, j * 0.309, 0.022, 0.7, 0.089, 0.006, 0.3)
         box(side, black, 0, 3.66, 0.21, 3, 0.14, 0.52)
         box(side, white, 0, 3.59, 0.46, 2.58, 0.08, 0.06)
-        if (h >= 5.5) textPlane(side, 'NETEAM   /   PIER  09', 0, 4.19, 0.12, 5.7, 0.83, '#fff7e7', '#17343e')
+        if (h >= 5.5) textPlane(side, 'Neteam Solutions', 0, 4.19, 0.12, 5.7, 0.83, '#fff7e7', '#17343e')
         textPlane(side, '0' + ((n % 9) + 1), L * 0.34, 2.24, 0.04, 1.5, 1.45, '#162a35', '#f1ad24')
       }
     } else {

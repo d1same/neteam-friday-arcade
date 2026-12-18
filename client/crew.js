@@ -4,12 +4,12 @@ import { config } from './audio.js'
 
 // Skin, hair, workwear and trousers follow the portrait sheet (row major).
 const fabrics = [
-  [0x965636, 0x241c1b, 0x47ae2b, 0x293345],
-  [0xf5bd96, 0x1d1b25, 0x0ccacc, 0x263954],
+  [0x965636, 0x241c1b, 0x294934, 0x293345],
+  [0xf5bd96, 0x1d1b25, 0x116675, 0x263954],
   [0xf1b38a, 0xad4c17, 0x244478, 0x9c7547],
   [0x8e4a35, 0x231a22, 0x8f46be, 0x242336],
   [0xffc29f, 0xf5b852, 0x942049, 0x334975],
-  [0xe7ad89, 0xb5b6bd, 0x568de1, 0x273859],
+  [0xe7ad89, 0xb5b6bd, 0x2e528a, 0x273859],
   [0xb36a45, 0x231c22, 0xf3ac24, 0x3c3336],
   [0xce845e, 0x2d2021, 0x087773, 0x374051],
   [0xffc2a3, 0x9d371a, 0xe02e4e, 0x2a2732],
@@ -129,6 +129,8 @@ export function colleague(scene, color, id = 0) {
     w = slim ? 0.219 : id === 2 ? 0.277 : 0.248
   const band = id === 4 ? surface(0xfa3088) : dark
 
+  // The same eye line is used for all nine staff roles. Vary jaw, cheek and neck proportions.
+  head.scale.set(slim ? 0.88 : id === 5 ? 0.98 : 0.94, slim ? 0.91 : 0.95, 0.94)
   // A sculpted jaw and neck, separate brows, eyelids, nose, lips and ears.
   cyl(body, skin, 0, 1.49, 0, 0.091, 0.106, 0.22)
   ball(head, skin, 0, 0.014, 0, 0.174, 0.208, 0.171)
@@ -136,10 +138,10 @@ export function colleague(scene, color, id = 0) {
   ball(head, skin, 0, -0.048, 0.174, 0.025, 0.032, 0.032)
   for (const s of [-1, 1]) {
     ball(head, skin, s * 0.166, -0.028, 0, 0.032, 0.049, 0.023)
-    ball(head, white, s * 0.071, 0.003, 0.158, 0.037, 0.02, 0.014)
-    ball(head, dark, s * 0.071, 0.003, 0.169, 0.016, 0.018, 0.009)
+    ball(head, white, s * 0.071, 0.003, 0.158, 0.033, 0.015, 0.013)
+    ball(head, dark, s * 0.071, 0.003, 0.169, 0.014, 0.014, 0.009)
     ball(head, white, s * 0.067, 0.009, 0.177, 0.005, 0.005, 0.003)
-    ball(head, hair, s * 0.07, 0.05, 0.15, 0.052, 0.012, 0.013).rotation.z = s * 0.13
+    ball(head, hair, s * 0.07, 0.05, 0.15, 0.046, 0.009, 0.012).rotation.z = s * 0.13
     if (id === 3 || id === 6 || id === 8)
       ring(head, gold, s * 0.18, -0.084, 0.01, 0.026, 0.005).rotation.x = 0
     if (id === 1 || id === 5) {
@@ -322,6 +324,15 @@ export function colleague(scene, color, id = 0) {
     ball(sleeve, dark, -s * 0.064, 0.322, 0.012, 0.029, 0.052, 0.03).rotation.z = 0.56 * s
     cyl(sleeve, trim, 0, 0.219, 0, 0.075, 0.076, 0.024)
     if (s < 0) {
+      box(sleeve, dark, 0, 0.511, -0.078, 0.114, 0.394, 0.134, 0.02)
+      box(sleeve, white, 0, 0.516, -0.082, 0.129, 0.247, 0.116, 0.018)
+      box(sleeve, dark, 0, 0.55, -0.159, 0.064, 0.047, 0.072, 0.01)
+      for (const sign of [-1, 1]) {
+        box(sleeve, trim, sign * 0.066, 0.506, -0.099, 0.009, 0.217, 0.032)
+        box(sleeve, accent, sign * 0.052, 0.664, -0.134, 0.015, 0.123, 0.011)
+      }
+      cyl(sleeve, accent, 0, 0.713, -0.087, 0.043, 0.043, 0.029, 12)
+      cyl(sleeve, dark, 0, 0.747, -0.087, 0.047, 0.047, 0.036, 12)
       box(sleeve, white, 0, 0.264, -0.071, 0.151, 0.237, 0.098, 0.025)
       box(sleeve, dark, 0, 0.322, -0.086, 0.125, 0.188, 0.117, 0.025)
       for (let j = 0; j < 3; j++) box(sleeve, accent, 0, 0.236 + j * 0.032, -0.144, 0.072, 0.014, 0.007)
@@ -345,6 +356,37 @@ export function colleague(scene, color, id = 0) {
   box(body, trim, 0.016, 1.115, 0.203, 0.113, 0.038, 0.006)
   box(body, dark, 0.016, 1.064, 0.204, 0.067, 0.013, 0.008)
   box(body, accent, 0, 1.27, -0.169, 0.29, 0.044, 0.021, 0.009)
+  // Tailored field harness and role-coded radio pack. This is part of the
+  // skinned cloth mesh so shoulder motion carries the hardware with it.
+  const webbing = surface(0x253140),
+    alloy = surface(0x6d7888)
+  for (const s of [-1, 1]) {
+    box(body, webbing, s * 0.142, 1.226, -0.132, 0.061, 0.429, 0.059, 0.014).rotation.z = -s * 0.12
+    box(body, webbing, s * 0.15, 1.416, 0, 0.065, 0.065, 0.294, 0.023)
+    box(body, dark, s * 0.168, 1.352, 0.132, 0.061, 0.118, 0.038, 0.011).rotation.z = -s * 0.28
+    box(body, alloy, s * 0.164, 1.329, 0.155, 0.066, 0.027, 0.014, 0.003)
+    box(body, webbing, s * 0.139, 1.021, -0.14, 0.078, 0.127, 0.073, 0.011)
+    box(body, dark, s * 0.139, 1.034, -0.18, 0.078, 0.023, 0.014)
+    const guard = arms[s > 0 ? 1 : 0]
+    box(guard, dark, s * 0.068, -0.012, 0.006, 0.053, 0.113, 0.141, 0.022)
+    box(guard, trim, s * 0.095, -0.012, 0.006, 0.012, 0.066, 0.103, 0.005)
+    for (let i = 0; i < 3; i++)
+      box(guard, white, s * 0.103, -0.012, (i - 1) * 0.023, 0.007, 0.043, 0.011).rotation.x = 0.37
+    const leg = legs[s > 0 ? 1 : 0]
+    box(leg, webbing, s * 0.074, -0.188, 0.02, 0.084, 0.173, 0.15, 0.018)
+    box(leg, dark, s * 0.112, -0.153, 0.02, 0.023, 0.052, 0.161, 0.008)
+    box(knees[s > 0 ? 1 : 0], webbing, 0, -0.02, 0.06, 0.152, 0.144, 0.094, 0.027)
+    box(knees[s > 0 ? 1 : 0], dark, 0, -0.043, 0.109, 0.096, 0.033, 0.017, 0.006)
+  }
+  box(body, dark, 0, 1.222, -0.185, 0.258, 0.342, 0.12, 0.035)
+  box(body, webbing, 0, 1.22, -0.245, 0.218, 0.292, 0.04, 0.021)
+  box(body, trim, 0, 1.275, -0.271, 0.166, 0.095, 0.018, 0.007)
+  for (const s of [-1, 1]) box(body, white, s * 0.034, 1.275, -0.282, 0.015, 0.07, 0.009)
+  box(body, white, 0, 1.275, -0.282, 0.015, 0.09, 0.009).rotation.z = -0.86
+  for (let j = 0; j < 4; j++)
+    box(body, j === 0 ? accent : dark, 0, 1.18 - j * 0.022, -0.271, 0.146, 0.012, 0.018)
+  cyl(body, dark, -0.096, 1.435, -0.211, 0.006, 0.009, 0.22, 6)
+  box(body, accent, 0, 1.352, -0.264, 0.202, 0.019, 0.018)
   const detail = finish(root, [body, head, ...arms, ...legs, ...knees], accent)
   const shield = ball(
     root,
@@ -371,6 +413,12 @@ export function colleague(scene, color, id = 0) {
     body.position.y = rise
     head.position.y = 1.662 + rise
     head.rotation.x = -0.65 * q.pitch
+    const bank = side * stride * 0.082
+    body.rotation.z = bank
+    body.position.x = bank * 1.04
+    body.rotation.y = step * 0.11
+    head.position.x = -bank * 0.55
+    head.rotation.y = -step * 0.043
     head.rotation.z = -side * stride * 0.095
     for (let j = 0; j < 2; j++) {
       const s = j ? 1 : -1
@@ -380,7 +428,7 @@ export function colleague(scene, color, id = 0) {
       knees[j].rotation.x = bend
       arms[j].position.y = 1.347 + rise
       arms[j].rotation.x = j
-        ? step * 0.37 - 0.23 * air
+        ? step * 0.27 - 0.23 * air - (q.hook ? 0.85 : 0.13)
         : -q.pitch * 0.88 - 0.12 - Math.max(0, q.cool - (q.bot ? 0.9 : 0.41)) * 1.1
       arms[j].rotation.z = s * (0.065 * stride + 0.19 * air)
     }

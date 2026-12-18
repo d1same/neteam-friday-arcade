@@ -8,3 +8,10 @@ docs
 .env
 *.log
 public/*.png
+!public/company.png
+sdk
+windows
+downloads/*
+!downloads/NeteamArcadeSetup.exe
+!downloads/release.json
+!downloads/.keep

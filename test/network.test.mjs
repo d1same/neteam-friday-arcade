@@ -193,6 +193,21 @@ test('nine independent clients join, start, move, reconnect and leave all three 
       send(extra, { type: 'leave' })
       await left
     }
+    // A fresh desktop installation can link once. Neither the browser key
+    // nor the LAN history is copied to the new machine.
+    const browser = sockets[0]
+    const issued = wait(browser, (d) => d.type === 'pairCode')
+    send(browser, { type: 'pairCode' })
+    const { code } = await issued
+    const granted = wait(extra, (d) => d.type === 'linked')
+    send(extra, { type: 'pair', code })
+    const link = await granted
+    assert.notEqual(link.key, browser.key)
+    const invalid = wait(sockets[1], (d) => d.type === 'error')
+    send(sockets[1], { type: 'pair', code })
+    assert.match((await invalid).message, /expired/)
+    const paired = await connect(10, link.key)
+    assert.equal(paired.player, browser.player)
   } finally {
     for (const ws of sockets) ws.terminate()
     child.kill()

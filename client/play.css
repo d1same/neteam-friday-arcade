@@ -822,3 +822,13 @@ body.playing {
     }
   }
 }
+.aim.grabbable,
+.aim.tethered {
+  outline: 1.5px dashed #ffcd60cb;
+  outline-offset: 6px;
+  border-radius: 50%;
+}
+.aim.tethered {
+  outline: 2px solid #ffb22a;
+  outline-offset: 9px;
+}

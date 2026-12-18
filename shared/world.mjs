@@ -18,6 +18,7 @@ export const games = {
       ['Space', 'Jump'],
       ['Shift', 'Air dash'],
       ['Right click', 'Grapple'],
+      ['Q', 'Optic'],
     ],
   },
   apex: {
@@ -125,8 +126,11 @@ function grapple(p, i) {
     return
   }
   const speed = Math.min(45, 12 + d * 3)
-  p.vx = (dx / d) * speed
-  p.vz = (dz / d) * speed
+  // Limited lateral control lets runners arc around a rooftop edge. Taper
+  // steering on the final approach to avoid circling the anchor.
+  const side = clamp(i.x || 0, -1, 1) * Math.min(10, d * 0.7)
+  p.vx = (dx / d) * speed - Math.cos(i.yaw) * side
+  p.vz = (dz / d) * speed + Math.sin(i.yaw) * side
   p.vy = (dy / d) * speed + Math.min(4, d * 0.25)
 }
 export function walk(p, i) {

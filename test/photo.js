@@ -19,7 +19,8 @@ const cameras = {
 window.photograph = async (game, key) => {
   Math.random = seeded(27)
   const canvas = document.createElement('canvas')
-  document.body.replaceChildren(canvas)
+  document.body.querySelector('canvas')?.remove()
+  document.body.append(canvas)
   const level = game === 'orbit' ? flightField(key, 4) : { ...maps[game][key], mode: 'solo' }
   warmMap(game, level)
   await document.fonts.load('italic 900 126px Brand')
@@ -67,6 +68,7 @@ window.photograph = async (game, key) => {
     scene(state, p, 2 + n / 60, 1 / 60, [])
     if (cameras[key]) {
       const [x, y, z, a, b, c] = cameras[key]
+      for (const child of camera.children) if (child !== env.scene.userData.dome) child.visible = false
       camera.position.set(x, y, z)
       camera.lookAt(a, b, c)
     }

@@ -183,7 +183,7 @@ export const arenas = {
 export const fields = {
   belt: {
     name: 'Outer Belt',
-    sky: 'galaxy',
+    sky: 'orbital',
     hint: 'Use the sparse asteroid belt as cover while collecting cores.',
     rocks,
   },

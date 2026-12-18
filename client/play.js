@@ -26,7 +26,7 @@ import {
   dt,
   cornerSpeed,
 } from '../shared/world.mjs'
-import { config, save, motor, tone, unlock } from './audio.js'
+import { discharge, config, save, motor, tone, unlock } from './audio.js'
 import './play.css'
 import { mouseControls, bindMouseControls } from './mouse.js'
 
@@ -152,7 +152,9 @@ export function play({ game, yaw, mapId, seats, initialPing, mode, spectating = 
     sampleStart = last,
     refresh = 0,
     markerUntil = 0,
-    localFlash = 0,
+    optic = 0,
+    localFlash = -Infinity,
+    hooked = false,
     fire = false,
     charging = false,
     lastCharge = 0,
@@ -265,9 +267,9 @@ export function play({ game, yaw, mapId, seats, initialPing, mode, spectating = 
     mouseX = e.clientX
     mouseY = e.clientY
     if (fps && (lock() || !canvas.requestPointerLock)) {
-      yaw -= e.movementX * 0.0022 * config.sensitivity
+      yaw -= e.movementX * 0.0022 * config.sensitivity * (1 - 0.46 * optic)
       pitch = clamp(
-        pitch + (config.invertY ? 1 : -1) * e.movementY * 0.0022 * config.sensitivity,
+        pitch + (config.invertY ? 1 : -1) * e.movementY * 0.0022 * config.sensitivity * (1 - 0.46 * optic),
         -1.51,
         1.51,
       )
@@ -295,10 +297,10 @@ export function play({ game, yaw, mapId, seats, initialPing, mode, spectating = 
       yaw = steer(i, m, x, z, yaw)
     }
     i.yaw = yaw
-    if (fps && i.fire && view) {
+    if (fps && (i.fire || i.hook) && view) {
       lastSend = -Infinity
       send({ type: 'input', ...i, yaw: shownYaw, pitch: shownPitch, view })
-      if (!pilot?.dead && !pilot?.cool && snap.tick > 0 && performance.now() - localFlash > 570)
+      if (i.fire && !pilot?.dead && !pilot?.cool && snap.tick > 0 && performance.now() - localFlash > 570)
         localFlash = performance.now()
     } else {
       // TCP delivers changes in order. Refresh a held control well within
@@ -353,6 +355,7 @@ export function play({ game, yaw, mapId, seats, initialPing, mode, spectating = 
         } else if (e.action === 'return' && mine) flash('Flag returned', now)
       }
       if (e.type === 'ray') {
+        if (mine && fps) discharge()
         tone(1460, 85, 0.19, 'sawtooth', mine ? 0.068 : 0.014)
         if (mine) {
           if (e.shield) flash('Shielded', now)
@@ -519,7 +522,14 @@ export function play({ game, yaw, mapId, seats, initialPing, mode, spectating = 
         state.team,
       )
     if (fps) {
-      $('.aim').classList.toggle('cool', p.cool > 0)
+      const reticle = $('.aim')
+      const anchor = !p.dead && !p.hook && !p.hookCool && trace(p, [], true)
+      reticle.classList.toggle('grabbable', !!anchor)
+      reticle.classList.toggle('tethered', !!p.hook)
+      if (p.hook && !hooked) tone(275, 1140, 0.2, 'triangle', 0.11)
+      if (!p.hook && hooked) tone(990, 270, 0.12, 'sine', 0.066)
+      hooked = !!p.hook
+      reticle.classList.toggle('cool', p.cool > 0)
       $('.aim').classList.toggle('confirmed', now < markerUntil)
     }
     if (state.team) {
@@ -673,7 +683,9 @@ export function play({ game, yaw, mapId, seats, initialPing, mode, spectating = 
       }
       shownYaw = p.yaw
       shownPitch = p.pitch
-      state.kick = Math.max(0, 1 - (ms - localFlash) / 120)
+      optic += ((keys.has('KeyQ') && !p.dead ? 1 : 0) - optic) * (1 - Math.exp(-delta * 19))
+      state.optic = optic
+      state.kick = Math.max(0, 1 - (ms - localFlash) / 205)
     }
     effects(state, p, now, events)
     draw(state, p, now, delta, events)

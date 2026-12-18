@@ -115,7 +115,7 @@ export function arena({ scene, camera, burst }, me, level) {
   if (level.gap) airgap(scene, stage, level, halos, textPlane)
   else if (level.sky === 'harbor') shipyard(scene, stage, level, textPlane)
   else {
-    const tiles = texture('paving', 16, 16)
+    const tiles = texture('deck', 12, 12)
     const floor = surface(polar ? 0xc5ebff : night ? 0x7680ac : 0xb7d2e4, 0.38, night ? 0.21 : 0.4, {
       map: tiles,
       bumpMap: tiles,
@@ -132,7 +132,7 @@ export function arena({ scene, camera, burst }, me, level) {
           box(stage, cyan, j, 0.014, s * i, 2.4, 0.008, 0.055)
         }
       }
-    const panelMap = texture('alloy'),
+    const panelMap = texture('cladding'),
       wall = surface(polar ? 0xc3e7f9 : night ? 0x59628c : 0x98adc1, 0.37, 0.44, {
         map: panelMap,
         bumpMap: panelMap,
@@ -147,7 +147,7 @@ export function arena({ scene, camera, burst }, me, level) {
           box(sign, black, 0, h * 0.49, d * 0.5 + 0.05, w * 0.75, 1.81, 0.076, 0.036)
           textPlane(
             sign,
-            'ICE   //   0' + (1 + (x > 0 ? 1 : 0) + (z > 0 ? 2 : 0)),
+            (polar ? 'ICE' : night ? 'GRID' : 'HQ') + '   //   0' + (1 + (x > 0 ? 1 : 0) + (z > 0 ? 2 : 0)),
             0,
             h * 0.49,
             d * 0.5 + 0.095,
@@ -208,7 +208,16 @@ export function arena({ scene, camera, burst }, me, level) {
         for (let j = -1; j < 2; j++) box(side, amber, i * 26 + j * 0.8, 3, -27.46, 0.44, 4, 0.08)
       }
       box(side, black, 0, 6, -30.1, 13, 2.4, 0.5)
-      textPlane(side, n % 2 ? 'NETEAM  //  09' : level.name.toUpperCase(), 0, 6, -29.83, 12.8, 2.3, '#69ffff')
+      textPlane(
+        side,
+        n % 2 ? 'Neteam Solutions' : level.name.toUpperCase(),
+        0,
+        6,
+        -29.83,
+        12.8,
+        2.3,
+        '#69ffff',
+      )
       box(side, steel, 0, 7.28, -30, 32, 0.4, 0.6)
       box(side, white, 0, 7.2, -29.65, 30, 0.1, 0.08)
     }
@@ -280,7 +289,14 @@ export function arena({ scene, camera, burst }, me, level) {
     const eye = state.follow || p
     camera.position.set(eye.x, eye.y + 1.57, eye.z)
     camera.rotation.set(eye.pitch, eye.yaw + pi, 0, 'YXZ')
-    glove.animate(eye, now, Math.max(kick, state.kick || 0))
+    if (state.optic !== undefined) {
+      const fov = 79 - 31 * state.optic
+      if (Math.abs(camera.fov - fov) > 0.001) {
+        camera.fov = fov
+        camera.updateProjectionMatrix()
+      }
+    }
+    glove.animate(eye, now, Math.max(kick, state.kick || 0), state.optic)
     updateHooks(state.players, eye, now)
     rush(now, eye.dead ? 0 : eye.hook ? 0.83 : eye.launch ? 0.59 : 0, delta)
     kick = Math.max(0, kick - delta * 8)

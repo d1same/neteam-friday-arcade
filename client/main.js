@@ -1,6 +1,11 @@
 import './style.css'
+import './edition.css'
+import { native, version, offline, server, switchMode, practiceSession } from './desktop.js'
+let installer = false
 import { mouseControls, bindMouseControls } from './mouse.js'
 import {
+  Download,
+  Monitor,
   Gamepad2,
   Trophy,
   History,
@@ -69,7 +74,7 @@ let id,
   mapFilter = '',
   modeFilter = '',
   week = false,
-  practice = false,
+  practice = !!offline,
   scores = { board: [], history: [] }
 let toastTimer
 function toast(message) {
@@ -96,8 +101,9 @@ const profile = (p) =>
 const action = (label, i, op, cls = 'btn') =>
   `<button class="${cls}" data-act="${op}" title="${label}" aria-label="${label}">${icon(i)}${cls.includes('square') ? '' : label}</button>`
 const label = (k) => `<span class="genre">${icon(symbols[k], 17)}${games[k].genre}</span>`
-const theme = (k) => `--accent:${games[k].color};--art:url(/${k}.webp)`
-const invite = () => action('Invite players', UserPlus, 'invite', 'btn invite')
+const theme = (k) => `--accent:${games[k].color};--art:url(/${k === 'pulse' ? 'vanguard' : k}.webp)`
+const invite = () =>
+  offline ? '<small>Offline</small>' : action('Invite players', UserPlus, 'invite', 'btn invite')
 const title = (t) => `<h1>${t}<span class="slashes"><i></i><i></i><i></i></span></h1>`
 const controls = (k, mode) =>
   `<div class="controls">${games[k].controls
@@ -105,7 +111,7 @@ const controls = (k, mode) =>
     .map(([a, b]) => `<span><kbd>${a}</kbd>${b}</span>`)
     .join('')}</div>`
 function status() {
-  const html = `<b class="dot ${connected ? '' : 'off'}"></b>${connected ? 'LAN online' : replaced ? 'Inactive tab' : 'Connecting…'}${connected && ping != null ? `<span class="latency">${icon(Signal, 16)}${ping} ms</span>` : ''}`
+  const html = `<b class="dot ${connected ? '' : 'off'}"></b>${offline ? 'Offline practice' : connected ? 'LAN online' : replaced ? 'Inactive tab' : 'Connecting…'}${!offline && connected && ping != null ? `<span class="latency">${icon(Signal, 16)}${ping} ms</span>` : ''}`
   document.querySelectorAll('.server').forEach((el) => (el.innerHTML = html))
 }
 function header() {
@@ -116,7 +122,7 @@ function header() {
     `${action(config.sound ? 'Mute sound' : 'Enable sound', config.sound ? Volume2 : VolumeX, 'sound', 'square')}${action('Settings', Settings, 'settings', 'square')}<button data-act="profile" class="me" title="Edit profile">${portrait(color)}<strong>${name}</strong>${icon(ChevronDown, 15)}</button>`
 }
 function lobby() {
-  return `<div class="head">${title('Game lobby')}<span class="server"></span></div>
+  return `<div class="head">${title(offline ? 'Practice studio' : 'Game lobby')}<div class="edition">${version ? action(offline ? 'Back to LAN' : 'Offline practice', Monitor, 'switch') : installer ? `<a class="install btn" href="/NeteamArcadeSetup.exe" download>${icon(Download, 17)}Install for Windows</a>` : ''}<span class="server"></span></div></div>
   <section class="games">${Object.entries(games)
     .map(([k, g]) => {
       const r = rooms.find((r) => r.game === k),
@@ -134,9 +140,13 @@ function lobby() {
     </article>`
     })
     .join('')}</section>
-  <section class="people"><div class="row"><h3>${icon(Users, 22)}Online players <small>${online.length}</small></h3>${invite()}</div>
+  ${
+    offline
+      ? '<p class="hint">Local practice · Results stay on this computer. Return to LAN for multiplayer and team rankings.</p>'
+      : `<section class="people"><div class="row"><h3>${icon(Users, 22)}Online players <small>${online.length}</small></h3>${invite()}</div>
     <div class="players">${online.map((p) => `<div class="person">${portrait(p.avatar)}<div><div class="who"><strong>${p.name}</strong>${p.id === id ? '<small>You</small>' : ''}</div><span><b class="dot"></b>${p.watching ? 'Watching ' + games[p.watching].name : p.queued ? 'Waiting for ' + games[p.queued].name : p.game ? games[p.game].name : 'In lobby'}</span></div></div>`).join('')}</div>
   </section>`
+  }`
 }
 function waitingRoom() {
   const { game, waiting, members, playing, mapId } = queued
@@ -163,7 +173,7 @@ function room() {
   <article class="poster brief" style="--art:url(/map-${joined.mapId}.webp)">
     <div class="art"></div>
     <div class="location"><span>${icon(symbols[k], 18)}${g.name}</span><span>${k === 'apex' ? '3 laps' : gameModes[k][joined.mode].name}</span></div>
-    <div class="caption"><span class="genre">${icon(Flag, 16)}${k === 'apex' ? 'Circuit' : k === 'orbit' ? 'Sector' : 'Arena'} 0${Object.keys(maps[k]).indexOf(joined.mapId) + 1}</span><h2>${maps[k][joined.mapId].name}</h2><p>${host ? 'Start when your team is ready. Late arrivals can take a bot’s place or watch live.' : 'You’re in. The host will start the match when everyone has joined.'}${joined.waiting.length ? ' · ' + joined.waiting.length + ' waiting for a seat' : ''}</p></div></article>
+    <div class="caption"><span class="genre">${icon(Flag, 16)}${k === 'apex' ? 'Circuit' : k === 'orbit' ? 'Sector' : 'Arena'} 0${Object.keys(maps[k]).indexOf(joined.mapId) + 1}</span><h2>${maps[k][joined.mapId].name}</h2><p>${offline ? 'Choose your map, mode and computer rivals. Practice scores stay on this PC.' : host ? 'Start when your team is ready. Late arrivals can take a bot’s place or watch live.' : 'You’re in. The host will start the match when everyone has joined.'}${joined.waiting.length ? ' · ' + joined.waiting.length + ' waiting for a seat' : ''}</p></div></article>
   <div class="panel">
     <div class="row"><h3>Waiting room <small>${joined.members.length}/9</small></h3>${invite()}</div>
     ${mapPicker(joined, host)}
@@ -180,7 +190,7 @@ function room() {
       .join('')}</select><div class="counter">
     <button class="square" data-act="minus" aria-label="Remove bot" ${!host || !joined.bots ? 'disabled' : ''}>${icon(Minus)}</button>${joined.bots}<button class="square" data-act="plus" aria-label="Add bot" ${!host || joined.members.length + joined.bots >= 9 ? 'disabled' : ''}>${icon(Plus)}</button></div></div>
     <h4>Controls</h4>${controls(k, joined.mode)}
-    <p class="hint">${joined.members.length === 1 ? 'Solo results go to Practice. A second player makes it a LAN match.' : 'LAN match · Results count toward the leaderboard.'}</p>
+    <p class="hint">${offline ? 'Offline · No network required' : joined.members.length === 1 ? 'Solo results go to Practice. A second player makes it a LAN match.' : 'LAN match · Results count toward the leaderboard.'}</p>
     <button class="launch" data-act="start" ${host ? '' : 'disabled'}>${host ? 'Start match' : 'Waiting for host'}${icon(Play, 18)}</button>
   </div></section>`
 }
@@ -214,7 +224,7 @@ function stats() {
             )
             .join('')}</select>`
         : ''
-    }${segment('LAN matches', 'Practice', practice, 'practice')}${segment('All time', 'Last 7 days', week, 'week')}</div>
+    }${offline ? 'Local practice · Last 250 matches' : segment('LAN matches', 'Practice', practice, 'practice')}${segment('All time', 'Last 7 days', week, 'week')}</div>
     ${rows.length ? (list ? board(rows) : historyList(rows)) : `<div class="panel blank">${icon(pages[page], 44)}<h3>No ${practice ? 'practice' : 'LAN'} matches yet</h3><p>${practice ? 'Finish a solo round to see your results here.' : 'Finish a round with two or more players to earn a place here.'}</p><button class="btn primary" data-page="Lobby">Go to lobby ${icon(ArrowRight)}</button></div>`}
     <p class="hint">${list ? 'Earn 10 XP per match, 25 per win and 2 per point or 10 per lap. Bots never enter the leaderboard.' : 'Showing the latest 40 matches. Select a match to see the full results.'}</p>`
 }
@@ -226,7 +236,7 @@ function historyList(rows) {
   return rows
     .map(
       ({ ended, game: k, mapId, mode, results: r }) =>
-        `<details class="panel" style="${theme(k)}"><summary><span class="thumb" style="--art:url(/map-${mapId}.webp)"></span><strong>${games[k].name} · ${maps[k][mapId].name}${k !== 'apex' ? ' · ' + gameModes[k][mode].name : ''}</strong><span>${new Date(ended).toLocaleString()}</span><b>${r[0]?.win ? 'Winner · ' + (r[0].team == null ? r[0].name : teamNames[r[0].team]) : 'Round complete'}</b>${icon(ChevronDown)}</summary>${resultRows(r, k, mode)}</details>`,
+        `<details class="panel" style="${theme(k)}"><summary><span class="thumb" style="--art:url(/map-${mapId}.webp?v=2)"></span><strong>${games[k].name} · ${maps[k][mapId].name}${k !== 'apex' ? ' · ' + gameModes[k][mode].name : ''}</strong><span>${new Date(ended).toLocaleString()}</span><b>${r[0]?.win ? 'Winner · ' + (r[0].team == null ? r[0].name : teamNames[r[0].team]) : 'Round complete'}</b>${icon(ChevronDown)}</summary>${resultRows(r, k, mode)}</details>`,
     )
     .join('')
 }
@@ -248,16 +258,29 @@ function send(d) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(d))
 }
 function connect() {
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws')
+  ws = offline ? practiceSession() : new WebSocket(server.replace(/^http/, 'ws') + '/ws')
   ws.onopen = () => send({ type: 'hello', name, avatar: color, auto: localStorage.arcadeAvatar == null, key })
   ws.onmessage = (e) => {
     const d = JSON.parse(e.data)
     switch (d.type) {
+      case 'pairCode':
+        show(
+          'Link to Windows',
+          `<p>In the Windows app, open Settings and select Link browser profile. Enter this private code within two minutes and keep this tab open.</p><h1>${d.code.match(/.{4}/g).join(' ')}</h1><p>Only enter this code on your own PC. Your session moves to Windows after linking.</p>`,
+        )
+        break
+      case 'linked':
+        localStorage.arcadeKey = d.key
+        localStorage.arcadeName = d.name
+        localStorage.arcadeAvatar = d.avatar
+        location.reload()
+        break
       case 'welcome':
         connected = true
+        installer = !!d.desktop
         id = d.id
         if (d.avatar != null) color = Number((localStorage.arcadeAvatar = d.avatar))
-        url = d.url || location.origin
+        url = d.url || server
         send({ type: 'ping', now: performance.now() })
         if (page !== 'Lobby') requestScores()
         break
@@ -323,7 +346,7 @@ function connect() {
   ws.onclose = () => {
     connected = false
     stop()
-    modal.close()
+    if (!version) modal.close()
     rooms = []
     online = []
     joined = queued = null
@@ -358,6 +381,22 @@ document.addEventListener('click', async (e) => {
   tone(500, 700, 0.07, 'sine', 0.045)
   const { act, page: to, game } = b.dataset
   if (to) return go(to)
+  if (act === 'switch') return switchMode()
+  if (act === 'pairCode') return send({ type: 'pairCode' })
+  if (act === 'pair') {
+    show(
+      'Link browser profile',
+      `<p>Open Settings in your browser lobby and select Link to Windows. This switches to that player's leaderboard entry. Existing results stay separate.</p><form><label>One-time code<input id="pair" autocomplete="off" required maxlength="14" /></label><button class="launch">Link and reconnect</button></form>`,
+    )
+    $('#pair').focus()
+    $('form').onsubmit = (e) => {
+      e.preventDefault()
+      send({ type: 'pair', code: $('#pair').value.toUpperCase().replace(/\s/g, '') })
+    }
+    return
+  }
+  if (act === 'updates') return native('updates')
+  if (act === 'fullscreen') return native('fullscreen')
   if (act === 'close') modal.close()
   if (act === 'join' || act === 'watch' || act === 'queue') join(game, act)
   if (act === 'leave') go('Lobby')
@@ -431,7 +470,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'settings') {
     show(
       'Settings',
-      `<label>Graphics quality<select id="quality">${['High', 'Balanced', 'Performance'].map((q) => `<option ${q === config.quality ? 'selected' : ''}>${q}</option>`).join('')}</select></label>${mouseControls()}<p>Press F for fullscreen, M for sound and Tab for scores during a match. Use a keyboard and mouse to play.</p>${action('Done', Check, 'close', 'btn primary')}`,
+      `${version ? `<div class="desktop-settings"><strong>Neteam Arcade · v${version}</strong>${action('Check for updates', Download, 'updates')}${action('Fullscreen', Monitor, 'fullscreen')}</div>` : ''}<label>Graphics quality<select id="quality">${['High', 'Balanced', 'Performance'].map((q) => `<option ${q === config.quality ? 'selected' : ''}>${q}</option>`).join('')}</select></label>${mouseControls()}<p>Press F for fullscreen, M for sound and Tab for scores during a match. Use a keyboard and mouse to play.</p>${!offline && connected && !joined && !queued && (version || installer) ? (version ? action('Link browser profile', Users, 'pair') : action('Link to Windows', Monitor, 'pairCode')) : ''} ${action('Done', Check, 'close', 'btn primary')}`,
     )
     $('#quality').onchange = (e) => {
       config.quality = e.target.value
@@ -468,3 +507,4 @@ modal.onclick = (e) => {
 }
 render()
 connect()
+if (!offline) native('startup')

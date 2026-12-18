@@ -5,6 +5,7 @@ export class Scores {
     this.db = new DatabaseSync(file)
     this.db.exec(`
       PRAGMA journal_mode=WAL;
+      CREATE TABLE IF NOT EXISTS devices(device TEXT PRIMARY KEY,player TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS matches(
         id INTEGER PRIMARY KEY, ended INTEGER,game TEXT,ranked INTEGER,results TEXT
       );
@@ -32,6 +33,12 @@ export class Scores {
         .some((c) => c.name === 'mode')
     )
       this.db.exec("ALTER TABLE matches ADD COLUMN mode TEXT DEFAULT 'solo'")
+  }
+  linkedPlayer(id) {
+    return this.db.prepare('SELECT player FROM devices WHERE device=?').get(id)?.player || id
+  }
+  link(id, player) {
+    this.db.prepare('INSERT INTO devices (device,player) VALUES (?,?)').run(id, player)
   }
   save(game, rows, time = Date.now(), mapId = legacyMap[game], mode = 'solo') {
     const people = rows.filter((p) => !p.bot),

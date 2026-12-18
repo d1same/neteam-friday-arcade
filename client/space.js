@@ -1,6 +1,19 @@
 import { stations, items } from './pickups.js'
 import { clamp } from '../shared/world.mjs'
-import { T, texture, seeded, surface, light } from './graphics.js'
+import {
+  T,
+  texture,
+  seeded,
+  surface,
+  light,
+  group,
+  mesh,
+  box,
+  ring,
+  pi,
+  batch,
+  canvasMap,
+} from './graphics.js'
 import { fleet } from './fleet.js'
 import { sector } from './sectors.js'
 
@@ -136,6 +149,40 @@ export function space({ scene, camera, burst }, me, level) {
   rim.position.set(10, -2, 6)
   scene.add(rim)
   const updateRocks = asteroidBelt(scene, camera, rocks, stone, profile)
+  // Neteam orbital relays sit below the flight plane and mark the edges of playable space.
+  const relays = group(scene)
+  const steel = surface(0x596884, 0.49, 0.43),
+    ceramic = surface(0xcbd1da, 0.31, 0.26)
+  const cells = surface(0x183472, 0.45, 0.38)
+  const lamp = light(profile.edge, 2.3)
+  const decal = new T.MeshBasicMaterial({
+    map: canvasMap(768, 144, (c) => {
+      c.fillStyle = '#0e1b37'
+      c.fillRect(0, 0, 768, 144)
+      c.fillStyle = '#f77327'
+      c.fillRect(16, 20, 12, 104)
+      c.fillStyle = '#edffff'
+      c.font = 'bold 65px Arial'
+      c.fillText('NETEAM SOLUTIONS', 49, 93, 675)
+    }),
+  })
+  for (const s of [-1, 1]) {
+    const g = group(relays, s * (halfX + 4), -5, 0)
+    for (const sign of [-1, 1]) {
+      const wing = group(g, 0, 0, sign * 7)
+      box(wing, ceramic, 0, 0, 0, 0.53, 0.46, 12)
+      for (let j = 0; j < 5; j++) {
+        box(wing, steel, 0, 0.1, j * 1.78 - 3.6, 4.55, 0.15, 1.72)
+        for (let k = -3; k <= 3; k++) box(wing, cells, k * 0.629, 0.2, j * 1.78 - 3.6, 0.57, 0.14, 1.59)
+      }
+      box(wing, lamp, 0, 0.21, sign * 4.5, 4.57, 0.09, 0.082)
+    }
+    ring(g, steel, 0, 0, 0, 3, 0.39)
+    ring(g, lamp, 0, 0.364, 0, 3, 0.054)
+    box(g, ceramic, 0, 0, 0, 4.9, 1.46, 2.13, 0.23)
+    mesh(g, new T.PlaneGeometry(5.42, 1.12), decal, 0, 0.8, 0).rotation.x = -pi / 2
+  }
+  batch(relays)
   const field = perimeter(scene, halfX, halfZ, stone, profile)
   const ripples = []
   function wave(x, z, color) {

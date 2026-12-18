@@ -1,7 +1,8 @@
+import { sampleInput } from '../shared/input.mjs'
 import http from 'node:http'
 import { mkdirSync, createReadStream, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { games, clamp, empty } from '../shared/world.mjs'
 import { createMatch, step, standings, joinLive } from './match.mjs'
@@ -16,13 +17,31 @@ const types = {
   '.js': 'text/javascript',
   '.css': 'text/css',
   '.webp': 'image/webp',
+  '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
 }
+const installer = 'NeteamArcadeSetup.exe'
+const desktop = statSync('downloads/' + installer, { throwIfNoEntry: false })?.isFile()
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0]
   if (url === '/health') return res.end('ok')
   const file = url === '/' ? 'index.html' : url.slice(1)
+  if (desktop && (file === installer || file === 'release.json')) {
+    const path = 'downloads/' + file
+    const size = statSync(path, { throwIfNoEntry: false })?.size
+    if (!size) {
+      res.writeHead(404)
+      return res.end()
+    }
+    res.writeHead(200, {
+      'Content-Length': size,
+      'Cache-Control': 'no-store',
+      'Content-Type': file === installer ? 'application/octet-stream' : 'application/json',
+      ...(file === installer ? { 'Content-Disposition': 'attachment; filename="' + installer + '"' } : {}),
+    })
+    return createReadStream(path).pipe(res)
+  }
   const mime = types[extname(file)]
   if (!mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
     res.writeHead(404)
@@ -227,6 +246,33 @@ function update(u, d) {
   u.name = name || 'Player ' + u.id.slice(0, 3).toUpperCase()
   u.avatar = Math.round(number(d.avatar, 0, 8))
 }
+const deviceId = (key) => createHash('sha256').update(key).digest('hex').slice(0, 14)
+// Only the issuing socket can grant access. Never share its long-lived secret.
+function pair(u, d) {
+  const now = Date.now()
+  if (u.game || u.watching || u.queued)
+    return send(u, { type: 'error', message: 'Return to the lobby before linking.' })
+  if (d.type === 'pairCode') {
+    const code = randomBytes(6).toString('hex').toUpperCase()
+    u.pair = { code, until: now + 120000 }
+    return send(u, { type: 'pairCode', code })
+  }
+  if (now < (u.nextLink || 0))
+    return send(u, { type: 'error', message: 'Wait a moment before trying another code.' })
+  u.nextLink = now + 1500
+  const source = [...users.values()].find(
+    (p) => p !== u && p.ws && p.pair?.until > now && p.pair.code === d.code,
+  )
+  if (!source || source.game || source.watching || source.queued)
+    return send(u, {
+      type: 'error',
+      message: 'Invalid or expired code. Keep the browser lobby open and try again.',
+    })
+  source.pair = null
+  const key = randomBytes(16).toString('hex')
+  scores.link(deviceId(key), source.id)
+  send(u, { type: 'linked', key, name: source.name, avatar: source.avatar })
+}
 wss.on('connection', (ws) => {
   let u
   ws.alive = true
@@ -244,13 +290,15 @@ wss.on('connection', (ws) => {
     if (!d || typeof d !== 'object') return
     if (!u) {
       if (d.type !== 'hello' || typeof d.key !== 'string' || !/^[a-f0-9]{32}$/.test(d.key)) return ws.close()
-      const id = createHash('sha256').update(d.key).digest('hex').slice(0, 14)
+      const id = scores.linkedPlayer(deviceId(d.key))
+
       u = users.get(id) || { id }
       if (u.ws) {
         send(u, { type: 'replaced' })
         u.ws.close()
       }
       clearTimeout(u.timeout)
+      u.pair = null
       u.ws = ws
       users.set(id, u)
       if (!u.game && !u.watching) {
@@ -262,7 +310,7 @@ wss.on('connection', (ws) => {
           u.avatar = Array.from({ length: 9 }, (_, n) => n).find((n) => !inUse.has(n)) ?? u.avatar
         }
       }
-      send(u, { type: 'welcome', id, avatar: u.avatar, url: process.env.ARCADE_URL || '' })
+      send(u, { type: 'welcome', desktop, id, avatar: u.avatar, url: process.env.ARCADE_URL || '' })
       const current = rooms.get(u.game || u.watching)
       if (current?.match) sendStart(u, current)
       lobby()
@@ -270,6 +318,7 @@ wss.on('connection', (ws) => {
     }
     if (u.ws !== ws) return
     const r = rooms.get(u.game)
+    if (d.type === 'pairCode' || d.type === 'pair') return pair(u, d)
     if (d.type === 'ping') send(u, { type: 'pong', now: d.now })
     if (d.type === 'profile' && !r?.match) {
       update(u, d)
@@ -335,28 +384,7 @@ wss.on('connection', (ws) => {
     if (d.type === 'start' && r.members[0] === u) start(r)
     if (d.type === 'input' && r.match) {
       const old = r.inputs.get(u.id)
-      const sample = {
-        x: number(d.x, -1, 1),
-        z: number(d.z, -1, 1),
-        yaw: number(d.yaw, -1e5, 1e5),
-        pitch: number(d.pitch, -1.54, 1.54),
-        jump: !!d.jump,
-        use: !!d.use,
-        hook: !!d.hook,
-        charge: !!d.charge,
-        cancelCharge: !!d.cancelCharge,
-        dash: !!d.dash,
-        fire: !!d.fire,
-
-        view: d.view,
-        at: performance.now(),
-      }
-      // Preserve the click's view even if pointerup and a mouse move
-      // arrive before the next simulation tick.
-      const tap = old?.tap || (sample.fire && !old?.fire ? { ...sample } : false)
-      const hookTap =
-        old?.hookTap || (sample.hook && !old?.hook ? { yaw: sample.yaw, pitch: sample.pitch } : false)
-      r.inputs.set(u.id, { ...sample, tap, hookTap })
+      r.inputs.set(u.id, sampleInput(d, old))
     }
   })
   ws.on('close', () => {

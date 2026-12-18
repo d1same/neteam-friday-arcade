@@ -3,7 +3,10 @@ import { cpSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'no
 import { gzipSync } from 'node:zlib'
 mkdirSync('dist', { recursive: true })
 // Keep original artwork available to artists, ship only full-resolution WebP.
-cpSync('public', 'dist', { recursive: true, filter: src => !src.endsWith('.png') })
+cpSync('public', 'dist', {
+  recursive: true,
+  filter: (src) => !src.endsWith('.png') || src.endsWith('company.png'),
+})
 for (const [src, dest] of Object.entries({
   '@fontsource-variable/inter/files/inter-latin-wght-normal': 'inter',
   '@fontsource/barlow-condensed/files/barlow-condensed-latin-800-italic': 'condensed',
@@ -11,7 +14,7 @@ for (const [src, dest] of Object.entries({
 }))
   copyFileSync('node_modules/' + src + '.woff2', 'dist/' + dest + '.woff2')
 await build({
-  entryPoints: ['client/main.js'],
+  entryPoints: ['client/main.js', 'client/practice.js'],
   external: ['/*.woff2', '/*.webp'],
   outdir: 'dist',
   minify: true,

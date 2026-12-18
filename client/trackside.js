@@ -47,7 +47,13 @@ export function trackArt(track, roadMat, repeats) {
       c.restore()
       c.fillStyle = '#f5fcff'
       c.font = 'italic 900 88px Brand, Arial'
-      c.fillText(i ? track.name.toUpperCase() : 'NETEAM   RACING', i ? 427 : 512, y, i ? 515 : 668)
+      c.fillText(i ? track.name.toUpperCase() : 'NETEAM SOLUTIONS', i ? 427 : 512, y, i ? 515 : 668)
+      const logo = document.querySelector('.wordmark')
+      if (!i && logo?.naturalWidth) {
+        c.fillStyle = '#f7f9ff'
+        c.fillRect(169, y - 64, 686, 128)
+        c.drawImage(logo, 310, y - 62, 404, 124)
+      }
       if (i) {
         c.fillStyle = accent
         c.fillRect(726, y - 50, 125, 100)
@@ -138,7 +144,7 @@ function shoreline(scene, track, at, black) {
     }
   })
   sea.repeat.set(23, 23)
-  const water = surface(0xffffff, 0.34, 0.31, { map: sea })
+  const water = surface(0xffffff, 0.53, 0.21, { map: sea, bumpMap: sea, bumpScale: 0.21 })
   const waves = mesh(scene, new T.PlaneGeometry(1400, 1400), water, 0, -5.8, 0)
   waves.rotation.x = -pi / 2
   waves.castShadow = waves.receiveShadow = false
@@ -163,6 +169,23 @@ function shoreline(scene, track, at, black) {
     cyl(tower, beacon, 0, 20.48, 0, 1.65, 1.65, 3.23, 12)
     for (let j = 0; j < 8; j++)
       box(tower, black, Math.cos((j * pi) / 4) * 1.68, 20.45, Math.sin((j * pi) / 4) * 1.68, 0.16, 3.45, 0.16)
+    for (let k = 0; k < 18; k++) {
+      const a = (k * pi) / 9
+      box(tower, black, Math.sin(a) * 2.58, 19.38, Math.cos(a) * 2.58, 0.069, 1.26, 0.069)
+      for (const y of [19.4, 19.98])
+        box(
+          tower,
+          black,
+          Math.sin(a + 0.1745) * 2.55,
+          y,
+          Math.cos(a + 0.1745) * 2.55,
+          0.923,
+          0.076,
+          0.07,
+        ).rotation.y = a + 0.1745
+    }
+    for (let k = 0; k < 5; k++)
+      cyl(tower, black, 0, k * 4 + 2.4, 0, 3.98 - 0.5 * k, 3.98 - 0.5 * k, 0.083, 24)
     cyl(tower, red, 0, 23.07, 0, 0.32, 2.47, 2.09, 12)
     cyl(tower, black, 0, 24.91, 0, 0.065, 0.112, 2.38, 6)
   }

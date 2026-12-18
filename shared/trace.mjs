@@ -26,9 +26,17 @@ function avatar(o, d, q) {
   const s = x * d[0] + y * d[1] + z * d[2]
   const h = 0.253 ** 2 - (x * x + y * y + z * z - s * s)
   const helmet = h >= 0 && s + Math.sqrt(h) > 0 ? Math.max(0, s - Math.sqrt(h)) : Infinity
-  const torso = box(o, d, [q.x - 0.368, q.y + 0.73, q.z - 0.325], [q.x + 0.368, q.y + 1.48, q.z + 0.325])
-  const legs = box(o, d, [q.x - 0.254, q.y, q.z - 0.243], [q.x + 0.254, q.y + 0.74, q.z + 0.243])
-  return Math.min(helmet, torso, legs)
+  // Intersect in the target's own frame. Shoulders turn with the runner.
+  // Shoulder plates and trousers have different widths than chest and hips.
+  const a = q.yaw || 0,
+    c = Math.cos(a),
+    sn = Math.sin(a)
+  const local = [-x * c + z * sn, o[1] - q.y, -x * sn - z * c]
+  const ray = [d[0] * c - d[2] * sn, d[1], d[0] * sn + d[2] * c]
+  const shoulders = box(local, ray, [-0.364, 1.18, -0.17], [0.364, 1.464, 0.19])
+  const torso = box(local, ray, [-0.268, 0.78, -0.227], [0.268, 1.4, 0.21])
+  const legs = box(local, ray, [-0.244, 0, -0.178], [0.244, 0.81, 0.206])
+  return Math.min(helmet, shoulders, torso, legs)
 }
 const collisionBoxes = new WeakMap()
 function surfaces(map, grapple) {

@@ -4,3 +4,7 @@ data/
 reports/
 .env
 *.log
+sdk/
+downloads/*
+!downloads/.keep
+windows/out/

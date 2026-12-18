@@ -158,6 +158,23 @@ function car(scene) {
       mesh(parts, rimHoop, chrome, s * 1.119, 0.365, z).rotation.y = pi / 2
     }
   }
+  // Heat extractor vanes, underbody diffuser and active rear light bar.
+  for (const side of [-1, 1]) {
+    for (let j = 0; j < 6; j++) {
+      box(parts, chrome, side * (0.46 + j * 0.078), 0.798, -2.195, 0.033, 0.032, 0.018)
+      box(parts, black, side * (0.46 + j * 0.078), 0.245, -2.22, 0.036, 0.16, 0.21).rotation.x = -0.23
+    }
+    for (let j = 0; j < 3; j++) {
+      const z = -1.88 + j * 0.081
+      box(parts, black, side * 0.69, 0.939, z, 0.35, 0.038, 0.059, 0.013).rotation.x = 0.1
+    }
+    box(parts, chrome, side * 1.04, 0.981, 0.46, 0.21, 0.078, 0.015, 0.006)
+    box(parts, paint, side * 0.99, 1.19, -2.066, 0.041, 0.093, 0.31, 0.009).rotation.x = 0.18
+    box(parts, red, side * 0.54, 1.132, -2.136, 0.61, 0.017, 0.009)
+    for (let j = 0; j < 5; j++) box(parts, chrome, side * 0.85, 0.986, -2 + j * 0.039, 0.021, 0.015, 0.017)
+  }
+  box(parts, black, 0, 0.78, -2.201, 0.57, 0.065, 0.021, 0.009)
+  box(parts, red, 0, 0.786, -2.213, 0.5, 0.023, 0.013)
   batch(parts)
   for (const panel of parts.children) panel.castShadow = panel.material === paint || panel.material === rubber
   const spokes = new T.Group()
@@ -244,7 +261,7 @@ function fleet(scene) {
         c.fillText('N', 5, 32, 32)
         c.fillStyle = '#f7f7ee'
         c.font = 'italic 900 47px Brand,Arial'
-        c.fillText('RUSH   ' + String(index + 1).padStart(2, '0'), 53, 32, 192)
+        c.fillText('NETEAM  ' + String(index + 1).padStart(2, '0'), 53, 32, 192)
       }),
     })
     const decals = group(parts)
@@ -252,6 +269,20 @@ function fleet(scene) {
     for (const s of [-1, 1]) {
       mesh(decals, new T.PlaneGeometry(1.02, 0.25), badge, s * 1.009, 0.55, 0.222).rotation.y = (s * pi) / 2
     }
+    const decal = new T.MeshBasicMaterial({
+      map: canvasMap(512, 80, (c) => {
+        c.fillStyle = '#090e16'
+        c.fillRect(0, 0, 512, 80)
+        c.fillStyle = '#fff'
+        c.font = 'italic 900 50px Brand,Arial'
+        c.textBaseline = 'middle'
+        c.fillText('NETEAM SOLUTIONS', 16, 41, 480)
+        c.fillStyle = '#fb6723'
+        c.fillRect(0, 0, 9, 80)
+      }),
+    })
+    const logo = mesh(decals, new T.PlaneGeometry(1.21, 0.23), decal, 0, 1.159, -1.98)
+    logo.rotation.set(-pi / 2 + 0.07, 0, pi)
     batch(decals)
     const { bodyPaint, brake } = local
     const lights = body.children.filter((obj) => obj.isSprite)
@@ -269,7 +300,7 @@ function circuit(scene, track) {
     random = seeded(9117)
   const night = track.sky === 'midnight',
     alpine = track.sky === 'ridge'
-  const asphalt = texture('tarmac', 4, 1)
+  const asphalt = texture('asphalt', 3, 1)
   // Sample a lane only once. Several road strips share the same edge.
   const samples = 800
   const edges = new Map()
@@ -306,12 +337,12 @@ function circuit(scene, track) {
     // darken themselves or the surface directly beneath them.
     strip.castShadow = a === b
   }
-  const roadMat = surface(night ? 0x8082ab : 0xaaaabc, night ? 0.32 : 0.15, night ? 0.43 : 0.67, {
+  const roadMat = surface(night ? 0x9299bb : 0xaab6c4, night ? 0.36 : 0.17, night ? 0.3 : 0.47, {
     map: asphalt,
-    bumpMap: config.quality === 'High' ? asphalt : null,
-    bumpScale: 0.013,
+    bumpMap: asphalt,
+    bumpScale: 0.061,
   })
-  const repeats = 215
+  const repeats = Math.round(L / 7.5)
   const { panel, accent } = trackArt(track, roadMat, repeats)
   const silver = surface(0xa7a6aa, 0.65, 0.35),
     black = surface(0x21212e),
@@ -449,6 +480,23 @@ function circuit(scene, track) {
 export function race({ scene, camera, burst }, id, track) {
   const { road } = track
   const animate = circuit(scene, track)
+  // A running set of rubber marks at the rear contact patches. Recycle slots instead of
+  // creating new meshes as players complete laps.
+  const rubber = new T.InstancedMesh(
+    new T.PlaneGeometry(0.226, 1.16).rotateX(-pi / 2),
+    new T.MeshBasicMaterial({ color: 0x080b11, transparent: true, opacity: 0.42, depthWrite: false }),
+    360,
+  )
+  // Compile the instanced skid material during the countdown. The first
+  // contact should only update a matrix, even on a cold driver cache.
+  rubber.setMatrixAt(0, new T.Matrix4().makeScale(0, 0, 0))
+  rubber.count = 1
+  rubber.frustumCulled = false
+  rubber.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  const stamp = new T.Object3D(),
+    last = new Map()
+  let head = 0
+  scene.add(rubber)
   const rush = velocity(camera, 0x9cdeff)
   const getCars = fleet(scene),
     farDistance = config.quality === 'Performance' ? 26 : 46,
@@ -456,13 +504,13 @@ export function race({ scene, camera, burst }, id, track) {
     updateRoadworks = roadworks(scene, track)
   return (state, p, now, delta) => {
     const cars = getCars(state.players.length)
-    const behind = road(p.s - 8.25, p.lane * 0.83),
+    const behind = road(p.s - 7.34, p.lane * 0.83),
       target = road(p.s, p.lane),
       ahead = road(p.s + 7, p.lane * 0.71)
     const dx = target.x - behind.x,
       dz = target.z - behind.z
     const span = Math.hypot(dx, dz)
-    camera.position.set(behind.x, 3.47 + p.y * 0.79, behind.z)
+    camera.position.set(behind.x, 2.94 + p.y * 0.79, behind.z)
     animate(now, camera)
     updateRoadworks(state.renderTick)
     for (const [index, q] of state.players.entries()) {
@@ -480,6 +528,24 @@ export function race({ scene, camera, burst }, id, track) {
       q.obscured = obscures
       root.visible = !q.left && !obscures && d2 < 420 * 420
       if (!root.visible) continue
+      if (
+        (q.brake || Math.abs(q.side) > 7) &&
+        q.y < 0.05 &&
+        q.speed > 8 &&
+        Math.abs((last.get(q.id) ?? -1000) - q.s) > 0.7
+      ) {
+        last.set(q.id, q.s)
+        for (const offset of [-0.86, 0.86]) {
+          const point = road(q.s - 1.39, q.lane + offset)
+          stamp.position.set(point.x, 0.022, point.z)
+          stamp.rotation.y = a.angle
+          stamp.updateMatrix()
+          rubber.setMatrixAt(head, stamp.matrix)
+          head = (head + 1) % 360
+          rubber.count = Math.min(360, Math.max(head, rubber.count, head === 0 ? 360 : 0))
+        }
+        rubber.instanceMatrix.needsUpdate = true
+      }
       paint.color.set(q.id === id ? 0xff5a06 : q.color)
       parts.visible = d2 < farDistance * farDistance
       far.visible = !parts.visible
@@ -524,7 +590,7 @@ export function race({ scene, camera, burst }, id, track) {
       jets.scale.z = 1.55 + 0.23 * Math.sin(now * 37 + index) + 0.14 * Math.sin(now * 83)
       if (parts.visible && q.bump > 0.25) burst(a.x, 0.36, a.z, 0xffac35, 3, 4)
     }
-    camera.lookAt(ahead.x, 0.34 + p.y * 0.45, ahead.z)
+    camera.lookAt(ahead.x, 0.55 + p.y * 0.45, ahead.z)
     camera.rotateZ(clamp(-p.side * 0.0026, -0.045, 0.045))
     camera.fov += (58 + p.speed * 0.13 + (p.turbo ? 7 : 0) - camera.fov) * Math.min(1, delta * 5)
     camera.updateProjectionMatrix()

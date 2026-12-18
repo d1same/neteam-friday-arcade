@@ -15,6 +15,8 @@ export function arenaSigns() {
   })
   const mat = new T.MeshBasicMaterial({ map, side: T.DoubleSide })
   return (parent, text, x, y, z, w, h, fg = '#ffffff', bg = '#10131c') => {
+    const logo = text === 'Neteam Solutions' && document.querySelector('.wordmark')
+    if (logo?.naturalWidth) bg = '#eff6fa'
     const key = [text, fg, bg, w, h].join('|')
     if (!labels.has(key)) {
       const size = Math.min(1024, Math.max(192, Math.ceil(w * 76)))
@@ -29,7 +31,14 @@ export function arenaSigns() {
       canvas.textAlign = 'center'
       canvas.textBaseline = 'middle'
       canvas.font = 'italic 900 88px Brand,Arial'
-      canvas.fillText(text, left + size / 2, top + row / 2, size * 0.9)
+      if (logo?.naturalWidth) {
+        const logoWidth = Math.min(size * 0.87, row * 2.85)
+        canvas.drawImage(logo, left + (size - logoWidth) * 0.5, top + 2, logoWidth, row - 4)
+        for (const sign of [-1, 1]) {
+          canvas.fillStyle = sign > 0 ? '#14548c' : '#ff6623'
+          canvas.fillRect(left + size * 0.5 + sign * size * 0.41 - 6, top + 16, 12, row - 32)
+        }
+      } else canvas.fillText(text, left + size / 2, top + row / 2, size * 0.9)
       const panel = new T.PlaneGeometry(w, h)
       const uv = panel.getAttribute('uv')
       for (let i = 0; i < uv.count; i++)

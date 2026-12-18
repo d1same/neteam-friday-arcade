@@ -1,5 +1,11 @@
 # Artwork and game environments
 
+## Windows edition
+
+The 2.0 client uses the Neteam Solutions [official logo](https://www.neteamsolutions.com/images/neteam-logo-600.png) for the lobby and in-engine signs. The following original, generated assets ship as WebP files. Vanguard is the Pulse Arena cover. Skyline and Orbital are environmental backdrops, Facade supplies the office interiors, Deck and Cladding cover arena surfaces, Asphalt is the racing surface and Visor is the NX-27 receiver panel. The 3D carbine, sight, capacitor, recoil slide, hand, characters, ships, cars and track furniture are constructed in game code.
+
+## Earlier artwork
+
 The built-in imagegen tool generated the original illustrations, including the first three lobby covers. City, Coast, Galaxy, Midnight, Harbor and Ridge provide the distant environments. Paving, Alloy, Tarmac, Basalt, Cement and Freight cover the 3D models. The originals are preserved as PNG files. The build serves full-resolution WebP versions encoded at quality 89.
 
 The waiting room and match history use game renders from `test/photo.js`. Run `node test/covers.mjs` after building to capture the eleven maps into `reports/`. Review them before copying the selected `map-*.webp` files to `public/`.

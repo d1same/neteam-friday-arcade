@@ -42,7 +42,7 @@ export function mapPicker({ game, mapId, members, bots, mode }, host) {
   )
     .map(
       ([key, level]) =>
-        `<button data-act="map" data-map="${key}" aria-pressed="${mapId === key}" ${host ? '' : 'disabled'} style="--sky:url(/map-${key}.webp)">${preview(game, level)}<span>${level.name}</span></button>`,
+        `<button data-act="map" data-map="${key}" aria-pressed="${mapId === key}" ${host ? '' : 'disabled'} style="--sky:url(/map-${key}.webp?v=2)">${preview(game, level)}<span>${level.name}</span></button>`,
     )
     .join('')}</div>
   <p class="hint course-tip">${game === 'orbit' ? `${level.halfX * 2} × ${level.halfZ * 2} m · ${mode === 'ctf' ? 'Two bases' : level.coreCount + ' cores'} · ` : ''}${game === 'pulse' ? '88 × 88 m · ' : ''}${level.hint}</p>`

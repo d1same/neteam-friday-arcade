@@ -1,6 +1,16 @@
 # Neteam Arcade
 
-Three original multiplayer games for the Neteam Solutions LAN. Host one Docker container, open the lobby in a desktop browser and play with up to nine people per game. Artwork, fonts, sounds and game code run locally after installation.
+Three original multiplayer games for the Neteam Solutions LAN. One Docker server hosts Windows and browser players together, with up to nine players per game plus spectators.
+
+## Windows edition
+
+Open the LAN lobby, click **Install for Windows** and run **NeteamArcadeSetup.exe**. The per-user setup adds Desktop and Start menu shortcuts. Use Windows 10/11 x64 with .NET Framework 4.8, the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) and a WebGL 2 capable graphics driver. The game uses the system web renderer and ships local maps, textures, fonts and a practice simulation. **Offline practice** works without a server connection and keeps the last 250 results on this PC.
+
+To keep an existing profile, open **Settings → Link to Windows** in the browser lobby. Leave it open and enter the private code in **Settings → Link browser profile** in Windows within two minutes. This moves the active session and associates the Windows device with the existing server identity. It does not merge two sets of earlier results.
+
+The client checks for updates at startup. **Settings → Check for updates** repeats the check. Accept an update to download, verify, install and relaunch. Keep the current installation in place. The MSI replaces it inside a rollback transaction. Uninstall from Windows Installed apps. The local profile and server history are separate from installed program files.
+
+The installer is specific to a LAN address and release key. See [building and maintaining the Windows release](windows/README.md). A generic Docker image built without the installer serves the browser games only.
 
 ![Live match options in Neteam Arcade](docs/live.jpg)
 
@@ -50,7 +60,7 @@ One hit scores a tag. Pick a mode in the waiting room.
 
 Team modes need at least two participants, including bots. Look for matching armbands and name colors. Friendly tags are disabled.
 
-Use WASD to move, Space to jump and Shift to dash, including in midair. Glowing pads launch you across gaps or over cover. Right-click a surface to [grapple](docs/grapple.jpg) toward it. Right-click again to release early. Click once to capture the mouse, then aim and click or hold to tag. Esc releases the mouse. In **Settings** or the in-game **Menu**, set sensitivity and turn on **Invert mouse Y** to look up by pulling back. The browser saves these preferences. The cyan dial on the glove refills between shots.
+Use WASD to move, Space to jump and Shift to dash, including in midair. Glowing pads launch you across gaps or over cover. Right-click a surface to [grapple](docs/grapple.jpg) toward it. Right-click again to release early. Click once to capture the mouse, then aim and click or hold to tag. Esc releases the mouse. In **Settings** or the in-game **Menu**, set sensitivity and turn on **Invert mouse Y** to look up by pulling back. The browser saves these preferences. Hold **Q** to align the NX-27 sight and reduce aim sensitivity. The cyan strip shows recharge. The amber ring marks a valid grapple surface. Steer with A/D while attached or dash to release.
 
 Each arena measures 88 × 88 units.
 
@@ -104,7 +114,7 @@ The field scales once at the start, counting both human pilots and bots. A singl
 
 The waiting room shows an in-engine preview for each map. The browser preloads the selected map’s textures as the room fills. The game uses full-resolution WebP art, precompressed browser bundles, shared mesh buffers, lower detail for distant models and a dashboard that reuses its controls.
 
-High quality adds a glow around bright lights and lasers on supported hardware. Balanced keeps shadows and reflections at a lower resolution. Performance reduces rendering resolution and skips dynamic shadows, environment reflections and bloom. Change quality in lobby Settings before joining a match. If frame rates stay low, the game automatically lowers render resolution and can disable bloom for the match.
+High quality adds glow, depth-based contact shading on 3D tracks and arenas, and cinematic color grading on supported hardware. Balanced keeps shadows and reflections at a lower resolution. Performance reduces rendering resolution and skips dynamic shadows, environment reflections and bloom. Change quality in lobby Settings before joining a match. If frame rates stay low, the game automatically lowers render resolution and can disable bloom for the match.
 
 ## Run with Docker
 
@@ -138,7 +148,7 @@ This is a fresh arcade. Stop the prior service using the same port, or choose a 
 
 The server simulates all games at 60 ticks per second. It sends 30 snapshots per second for Pulse Arena and Void Shift and 20 for Apex Rush. It owns movement, collisions, hits, timers and scores. For laser tags, the server reconstructs the camera and interpolated players at the time of the displayed frame, checks cover and tests the head, torso and legs. This compensation is limited to 200 ms. Older or invalid views use current positions. Clothing and hair are cosmetic. Watch round-trip latency in ms and local rendering speed in FPS in the match HUD. Try Performance quality if FPS is low. A disconnected player has 12 seconds to return to an active match in the same browser.
 
-The server stores completed matches in `/data/arcade.db` in the Docker volume. Recreating the container keeps standings. A profile is tied to this browser's local storage for this hostname and port. Clearing it or moving to another device creates a new identity. Names are display labels and can repeat.
+The server stores completed matches in `/data/arcade.db` in the Docker volume. Recreating the container keeps standings. Each browser or Windows profile stores its own local device key. A linked device uses the same player ID on the server. Clearing it or moving to another device creates a new identity. Names are display labels and can repeat.
 
 - **LAN matches** require two or more human finishers. **Practice** keeps solo results separate. Bots can win a round but never appear on the cumulative leaderboard.
 - Every completed game earns 10 XP. A win against opponents adds 25 XP. A lap earns 10 XP and a tag, relay point or space point earns 2 XP.

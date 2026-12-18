@@ -1,0 +1,77 @@
+body {
+  background:
+    radial-gradient(ellipse at 75% 1%, #142e4a 0, transparent 54%),
+    linear-gradient(140deg, #141c29, #070c14 78%);
+  background-attachment: fixed;
+}
+header {
+  background: #09121ded;
+  border-bottom-color: #263851;
+}
+.brand img.wordmark {
+  width: 148px;
+  height: 52px;
+  object-fit: contain;
+  margin: 0 12px 0 0;
+  padding: 0 9px;
+  background: #eef4fa;
+  border-radius: 9px;
+}
+.brand span {
+  color: #fff;
+  letter-spacing: 0.025em;
+}
+.edition,
+.desktop-settings {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.desktop-settings {
+  margin: 18px 0;
+}
+.edition .btn {
+  font-size: 13px;
+  background: #172c44;
+  border-color: #365577;
+  text-decoration: none;
+  color: #ebf6ff;
+}
+.edition .btn:hover {
+  background: #22517c;
+}
+.poster {
+  box-shadow:
+    0 12px 35px #01081580,
+    inset 0 0 0 1px #d8e8ff30;
+}
+.poster .art {
+  background-position: center 30%;
+}
+@media (max-width: 1100px) {
+  .brand span {
+    display: none;
+  }
+  .brand img.wordmark {
+    width: 118px;
+    height: 42px;
+    margin-right: 0;
+  }
+}
+@media (max-width: 740px) {
+  .head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .edition {
+    gap: 10px;
+  }
+  .edition .btn {
+    padding: 6px 10px;
+  }
+  .brand img.wordmark {
+    width: 95px;
+    height: 36px;
+  }
+}

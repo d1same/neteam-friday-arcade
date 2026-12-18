@@ -33,7 +33,7 @@ try {
   await page.route('**/photo.html', (route) =>
     route.fulfill({
       contentType: 'text/html',
-      body: '<!doctype html><link rel="stylesheet" href="/main.css"><body></body>',
+      body: '<!doctype html><link rel="stylesheet" href="/main.css"><body><img hidden class="wordmark" src="/company.png"></body>',
     }),
   )
   await page.goto('http://localhost:' + port + '/photo.html')
@@ -43,7 +43,7 @@ try {
     for (const key of Object.keys(levels)) {
       if (wanted.length && !wanted.includes(key)) continue
       const image = await page.evaluate(([g, k]) => window.photograph(g, k), [game, key])
-      assert.ok(image.length > 12000, key + ' cover is missing')
+      assert.ok(image.length > 12000, errors.join(' ') + key + ' cover is missing')
       writeFileSync('reports/map-' + key + '.webp', Buffer.from(image, 'base64'))
       console.log(key, Math.round((image.length * 0.75) / 1024) + ' KiB')
     }

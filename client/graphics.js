@@ -11,6 +11,7 @@ export function group(parent, x = 0, y = 0, z = 0) {
   return g
 }
 export function surface(color, metalness = 0.25, roughness = 0.53, options = {}) {
+  if (config.quality === 'Performance' && options.bumpMap) options = { ...options, bumpMap: null }
   return new T.MeshStandardMaterial({ color, metalness, roughness, ...options })
 }
 export const light = (color, power = 1) =>
@@ -83,7 +84,7 @@ const signs = new Map(),
 function imageAsset(name) {
   if (!decoded.has(name)) {
     const img = new Image()
-    img.src = '/' + name + '.webp'
+    img.src = '/' + (name === 'city' ? 'skyline' : name) + '.webp'
     decoded.set(name, img)
   }
   return decoded.get(name)
@@ -93,10 +94,11 @@ function imageAsset(name) {
 export function warmMap(game, level) {
   const names = [level.sky]
   if (game === 'orbit') names.push('basalt')
-  else if (game === 'apex') names.push('tarmac', 'basalt')
+  else if (game === 'apex') names.push('asphalt', 'basalt')
   else if (level.sky === 'harbor') names.push('alloy', 'cement', 'tarmac', 'freight')
-  else if (level.gap) names.push('alloy', 'cement')
-  else names.push('alloy', 'paving')
+  else if (level.gap) names.push('cladding', 'deck', 'facade')
+  else names.push('cladding', 'deck')
+  if (game === 'pulse') names.push('visor')
   for (const key of decoded.keys()) if (!names.includes(key)) decoded.delete(key)
   for (const name of names)
     if (!decoded.has(name))
@@ -355,8 +357,8 @@ export function world(canvas, key, level) {
     scene.environmentIntensity = night ? 1.8 : race ? 1.16 : 0.78
     scene.environmentRotation.y = race ? 1.95 : 0.4
     scene.fog = new T.FogExp2(
-      night ? 0x4a3f80 : alpine ? 0xbddfff : race ? 0xffbd98 : 0x85d9ee,
-      race ? 0.0044 : 0.007,
+      night ? 0x4a3f80 : alpine ? 0xbddfff : race ? 0xffbd98 : 0xadc7df,
+      race ? 0.0044 : 0.0051,
     )
   }
   scene.add(
@@ -367,10 +369,10 @@ export function world(canvas, key, level) {
     ),
   )
   const sun = new T.DirectionalLight(
-    space ? 0xffe1ff : night ? 0xaacaff : alpine ? 0xfff8ee : race ? 0xffcb85 : 0xfff1d8,
-    space ? 3.1 : night ? 1.7 : race ? 2.75 : 2.3,
+    space ? 0xffe1ff : night ? 0xaacaff : alpine ? 0xfff8ee : race ? 0xffd3a2 : 0xffddab,
+    space ? 3.1 : night ? 1.7 : race ? 3.04 : 3.25,
   )
-  const sunPos = race ? new T.Vector3(50, 23, -34) : new T.Vector3(-22, 34, -16)
+  const sunPos = race ? new T.Vector3(50, 23, -34) : new T.Vector3(-37, 22, -24)
   sun.position.copy(sunPos)
   scene.add(sun, sun.target)
   if (!space && config.quality !== 'Performance') {
@@ -380,12 +382,13 @@ export function world(canvas, key, level) {
     sun.shadow.mapSize.setScalar(config.quality === 'High' ? 2048 : 1024)
     Object.assign(sun.shadow.camera, { left: -43, right: 43, top: 43, bottom: -43, near: 0.1, far: 148 })
     sun.shadow.camera.updateProjectionMatrix()
-    sun.shadow.normalBias = 0.028
+    sun.shadow.normalBias = 0.019
     sun.shadow.bias = -0.00018
   }
   // A single reusable instance buffer for impacts and sparks, even in a full room.
   const particles = [],
     pool = new T.InstancedMesh(new T.OctahedronGeometry(1), light(0xffffff), 512)
+  pool.setColorAt(0, new T.Color(0xffffff))
   pool.instanceMatrix.setUsage(T.DynamicDrawUsage)
   pool.count = 0
   pool.frustumCulled = false
@@ -413,10 +416,18 @@ export function world(canvas, key, level) {
   // Reduce fragment load only after multiple slow windows. Ignore loading,
   // inactive tabs and individual hitches. A new match resets this budget.
   let renderScale = 1,
+    fastWindows = 0,
     slowWindows = 0,
     disableBloom = false
   function budget(fps) {
-    if (document.hidden || !fps || fps >= 45) {
+    if (!document.hidden && fps >= 58 && renderScale < 1) {
+      if (++fastWindows >= 12) {
+        renderScale = Math.min(1, renderScale + 0.06)
+        fastWindows = 0
+        resize()
+      }
+    } else fastWindows = 0
+    if (document.hidden || !fps || fps >= 47) {
       slowWindows = 0
       return
     }
@@ -425,11 +436,14 @@ export function world(canvas, key, level) {
     if (renderScale > 0.72) {
       renderScale = Math.max(0.7, renderScale * 0.84)
       resize()
-    } else if (post) disableBloom = true
+    } else if (post && !disableBloom) {
+      disableBloom = true
+      post.dispose()
+    }
   }
   function resize() {
     const aspect = innerWidth / innerHeight
-    const maxPixels = config.quality === 'High' ? 3840000 : config.quality === 'Balanced' ? 2304000 : 1296000
+    const maxPixels = config.quality === 'High' ? 3200000 : config.quality === 'Balanced' ? 1800000 : 960000
     renderer.setPixelRatio(
       Math.min(
         Math.sqrt(maxPixels / (innerWidth * innerHeight)),
@@ -438,7 +452,7 @@ export function world(canvas, key, level) {
       ) * renderScale,
     )
     renderer.setSize(innerWidth, innerHeight, false)
-    post?.resize()
+    if (!disableBloom) post?.resize()
     if (space) {
       const half = Math.max(34, 24 * aspect)
       Object.assign(camera, { left: -half, right: half, top: half / aspect, bottom: -half / aspect })
@@ -492,7 +506,7 @@ export function world(canvas, key, level) {
     scene.environment?.dispose()
     sky.dispose()
     sun.shadow.dispose()
-    post?.dispose()
+    if (!disableBloom) post?.dispose()
     // Instanced trails own extra attribute buffers.
     scene.traverse((o) => {
       if (o.isInstancedMesh) o.dispose()

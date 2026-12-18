@@ -38,6 +38,16 @@ function hull() {
     box(panels, edge, side * 1.2, 0.1, -0.68, 0.13, 0.12, 0.36).rotation.y = -side * 0.43
     box(body, armor, side * 0.106, 0.495, 0.39, 0.035, 0.03, 0.35).rotation.y = side * -0.18
   }
+  // Diverging forward spars and a segmented hot core behind each engine.
+  for (const s of [-1, 1]) {
+    box(body, steel, s * 0.53, 0.086, 0.64, 0.18, 0.12, 1.08, 0.044).rotation.y = s * 0.026
+    box(panels, paint, s * 0.53, 0.172, 0.65, 0.118, 0.09, 0.87, 0.028)
+    box(panels, edge, s * 0.53, 0.219, 0.82, 0.043, 0.012, 0.37)
+    for (let j = 0; j < 4; j++) {
+      box(body, steel, s * 0.51, 0.14, -0.82 - j * 0.07, 0.35 - j * 0.029, 0.29 - j * 0.023, 0.033)
+      box(panels, edge, s * 0.51, 0.14, -0.844 - j * 0.07, 0.31 - j * 0.028, 0.25 - j * 0.024, 0.022)
+    }
+  }
   return [batch(body), batch(panels)]
 }
 

@@ -82,6 +82,13 @@ test('a grazing ray beside the helmet misses and a centered one hits', () => {
   assert.equal(trace(p, [q]).hit, q.id)
   assert.equal(trace(p, [{ ...q, x: 0.32 }]).hit, null)
 })
+test('body hits follow the visible shoulder when a runner turns sideways', () => {
+  const p = { x: 0, y: 0, z: -12, pitch: Math.atan2(-0.22, 8), yaw: 0, id: 'p', mapId: 'bridge' }
+  const q = { x: 0.32, y: 0, z: -4, id: 'q', yaw: 0 }
+  assert.equal(trace(p, [q]).hit, q.id)
+  assert.equal(trace(p, [{ ...q, yaw: Math.PI / 2 }]).hit, null)
+  assert.equal(trace(p, [{ ...q, x: 0, yaw: Math.PI / 2 }]).hit, q.id)
+})
 test('relay requires 180 uncontested ticks, freezes between rounds and reverses roles', () => {
   const m = createMatch('pulse', roster.slice(0, 2), 'port', 'relay')
   const [a, b] = m.players

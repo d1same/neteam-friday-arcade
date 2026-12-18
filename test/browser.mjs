@@ -130,6 +130,14 @@ try {
     if (game === 'pulse') {
       await page.mouse.click(570, 367)
       await page.waitForFunction(() => !!document.pointerLockElement, null, { timeout: 4000 })
+      await page.keyboard.down('q')
+      await page.waitForTimeout(420)
+      await captureOptic()
+      await page.keyboard.up('q')
+      await page.waitForTimeout(420)
+      async function captureOptic() {
+        await page.screenshot({ path: 'reports/optic.jpg', quality: 91 })
+      }
       async function move() {
         const old = pitch
         await page.mouse.move(570, 397)
