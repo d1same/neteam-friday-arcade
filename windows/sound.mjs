@@ -44,6 +44,14 @@ bake('traffic',18,(t,s,l,m,h)=>{
 })
 bake('orbit',6,(t,s,l,m)=>l*1.6+.3*s(47,t)+.19*s(94,t,.6*s(1,t))+.07*s(189,t)+.055*s(235,t)+m*.17)
 bake('charge',2,(t,s,l,m)=>.29*s(224,t)+.22*s(227,t)+.19*s(446,t,.6*s(43,t))+.09*m)
+bake('glass',1.25,(t,s,l,m,h)=>{
+ let v=(h+2*m)*Math.exp(-20*t)
+ for(let i=1;i<=24;i++){
+  const d=t-.001*i*i
+  if(d>0)v+=(.17*s(1610+i*167,d)+.32*h)*Math.exp(-d*22-1.6*t)
+ }
+ return v
+})
 // Discharge transient, resonant cavity and rising capacitor recharge.
 // Integrate the sweep frequency for a clean phase at every sample.
 bake('discharge',.57,(t,s,l,m,h)=>{

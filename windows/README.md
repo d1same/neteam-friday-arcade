@@ -14,7 +14,8 @@ Use Windows x64, PowerShell 7, Node 24 x64, .NET Framework 4.8 and a recent .NET
 ```powershell
 npm ci
 npm test
-pwsh -File windows/build.ps1 -Server http://arcade.lan:4802 -Version 3.2.1
+pwsh -File windows/build.ps1 -Server http://arcade.lan:4802 -Version 4.0.0
+pwsh -File windows/web.ps1
 pwsh -File windows/verify.ps1 -BuildDir 'windows/out/<version-guid>'
 ```
 
@@ -41,6 +42,12 @@ Copy-Item test/native-motion.gd,test/native-demo.gd,test/native-rig.gd native/
 ```
 
 The replay fixtures include strafing, stairs, dash, jumps, pad launches, an attached hook and a fall into the gap. They compare the camera origin with the server reconstruction, excluding live network delay and packet loss. The demo uses deliberately scripted movement and wall shots with scoring disabled. Frame timing from movie export is unsuitable for performance measurements.
+
+## Browser package
+
+Place the same verified template archive at sdk/Godot_v4.5.1-stable_export_templates.tpz or extract templates/web_nothreads_release.zip under sdk/godot. Run windows/web.ps1 in the same checkout. It exports the single-threaded WebGL 2 build and precompresses the engine, game pack and loader. Keep the whole downloads/play directory together. Test with npm run build, npx playwright install chromium and node test/web4.mjs with arguments apex, apex roam, pulse hq and orbit separately on a Windows GPU machine. For the original cockpit, steering wheel, train and jet models, run `blender --background --python windows/studio.py -- native/models` from the repository root with Blender 4.3. To add a real Windows pilot to the Sky Duel browser test, set CROSSPLAY_EXE to the full path of the packaged game/Arcade.exe before running node test/web4.mjs orbit.
+
+The HTTP fallback in windows/web.mjs is specific to the verified Godot 4.5.1 single-thread loader. It supports private IPv4 LAN addresses and the local test name arcade.test in browsers with Web Audio and ScriptProcessor. Web Audio samples play without the AudioWorklet position meter. Use HTTPS for DNS hostnames and when the browser removes ScriptProcessor support. Browser matches wait up to 25 seconds for first frames before starting the countdown.
 
 ## Publish
 

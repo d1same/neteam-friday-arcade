@@ -250,7 +250,7 @@ export const circuits = {
     (a) => [170 * sin(a) + 30 * sin(3 * a), 132 * cos(a) + 29 * cos(2 * a + 0.7)],
   ),
   neon: track(
-    'Neon Run',
+    'Midnight District',
     'midnight',
     'Weave between gates and moving barriers. Clean passes earn nitro.',
     (a) => [162 * sin(a) + 29 * sin(3 * a + 0.5), 125 * cos(a) + 38 * cos(3 * a - 0.25)],
@@ -352,16 +352,18 @@ export const modes = {
   },
 }
 const orbitModes = {
+  wings: { name: 'Sky Duel', hint: 'Fly in 3D. Mouse aims, W/S thrust, Shift boost, hold Space to charge, right click fires a locked missile. First to 10 knockouts.' },
   flux: { name: 'Flux Run', hint: 'Hold the moving ring alone for a point each second. Collect cores and score knockouts. Tap E to reflect shots. First to 60 wins.' },
   solo: { name: 'Core rush', hint: 'Collect gold cores and score knockouts. First to 60 points wins.' },
   ctf: modes.ctf,
 }
 const raceModes = {
+  roam: { name: 'Free drive', hint: 'Explore Midnight District. Turn freely at junctions, drift, dodge traffic and change camera with C. Unranked.' },
   clash: { name: 'Circuit Clash', hint: 'Drive through a glowing capsule. E or click uses your item. Draft rivals and release a charged drift for a boost. Three laps to win.' },
   solo: { name: 'Classic', hint: 'Race three laps. Dodge roadblocks, jump the ramps and pass through cyan gates to refill nitro.' },
 }
 export const gameModes = { pulse: modes, orbit: orbitModes, apex: raceModes }
-export const defaultMode = { pulse: 'solo', orbit: 'flux', apex: 'clash' }
+export const defaultMode = { pulse: 'solo', orbit: 'wings', apex: 'clash' }
 export const teamColors = ['#46edff', '#ff994f']
 export const teamNames = ['Cyan', 'Amber']
 export const sites = [
@@ -425,12 +427,33 @@ arenas.port = {
   ],
 }
 
+// Operations floor. Racks protect the two short lanes, with stairs to
+// the server gallery and six glass partitions across the approaches.
+const campus = [[0,0,38,5,5.2,4.58,'bridge'],[0,0,6.4,6.4,2.24,0,'case']]
+const glass = []
+for(const s of [-1,1]) {
+  campus.push([s*22,0,8,22,5.2,0,'base'],[s*38,0,5,15,4,0,'rack'])
+  for(const z of [-1,1]) {
+    for(let j=0;j<11;j++) campus.push([s*22,z*(11.42+j*.84),5,.84,5.2-j*.475,0,'step'])
+    campus.push([s*13,z*15,4.7,3.3,2.8,0,'rack'],[s*32,z*25,4,8,3.12,0,'rack'],
+      [s*9,z*28,6,2.3,1.16,0,'desk'],[s*29,z*6,3.6,3.6,3.1,0,'pillar'])
+    glass.push([s*9,z*28,5.72,.08,2.98,1.16])
+  }
+  glass.push([0,s*11,10,.08,3.25,0])
+}
+arenas.hq={
+ name:'Neteam HQ', sky:'city',
+ hint:'Shatter lit glass to open a firing lane. Take the mezzanine or flank through the server racks.',
+ blocks:campus, glass, pads:[[-31,15],[31,15],[-31,-15],[31,-15]],
+ spawns:[[0,-35],[0,35],[18,-30],[-18,30],[-18,-30],[18,30],[22,0,5.2],[-22,0,5.2],[0,0,5.2]]
+}
+
 // Optional eighth entry is the corner radius in metres. The renderer, player
 // movement, bot routes and ray tests all use this same horizontal footprint.
 for (const [id, map] of Object.entries(arenas)) {
   map.blocks = map.blocks.map((b) => {
     const [x, z, w, d, top, bottom = 0, type = ''] = b
-    if (['office', 'step', 'bridge', 'base', 'roof', 'back'].includes(type)) return b
+    if (['office', 'step', 'bridge', 'base', 'roof', 'back', 'rack', 'desk'].includes(type)) return b
     const limit = Math.min(w, d) / 2
     let curve = limit
     if (type === 'warehouse') curve = Math.min(1.3, limit * 0.58)

@@ -8,8 +8,13 @@ var quality=1
 var level
 var game
 var clash=false
+var roam=false
+var wings=false
+var district=preload("res://district.gd").new()
+var sky_duel=preload("res://sky_duel.gd").new()
 const effects=preload("res://arcade.gd")
 var arcade=effects.new()
+var campus=preload("res://campus.gd").new()
 var map_id
 var night
 var duration=0.0
@@ -144,6 +149,8 @@ func build(data,info,q):
  quality=q
  game=info.game
  clash=info.get("mode")=="clash"
+ roam=info.get("mode")=="roam"
+ wings=info.get("mode")=="wings"
  map_id=info.mapId
  rng.seed=map_id.hash()
  level=data.maps[game][map_id].duplicate(true)
@@ -200,8 +207,12 @@ func build(data,info,q):
  cam.current=true
  match game:
   "pulse":arena(data);carbine()
-  "apex":circuit()
-  "orbit":sector()
+  "apex":
+   district.build(self,roam)
+   if not roam:circuit()
+  "orbit":
+   if wings:sky_duel.build(self)
+   else:sector()
  curves.finish(self)
  bake()
 func skyline(origin,angle,wide,high,style):
@@ -234,11 +245,12 @@ func street_lamp(pos,yaw):
  part(self,black,pos+Vector3.UP*6+f*.83,Vector3(.16,.13,1.9),r)
  part(self,"+#fff0ca",pos+Vector3.UP*5.92+f*1.34,Vector3(.28,.06,.82),r)
 func arena(data):
+ if map_id=="hq":campus.build(self)
  var gap=level.get("gap",0)
  var dock=map_id=="port"
  var ice=map_id=="reactor"
  var hue=gold if dock else cyan
- var floor_mat="deck" if gap or ice else "asphalt" if dock else "cement"
+ var floor_mat="deck" if gap or ice or map_id=="hq" else "asphalt" if dock else "cement"
  for s in [-1,1]:
   var depth=44.0-gap
   var mid=s*(gap+depth*.5)
@@ -280,6 +292,9 @@ func arena(data):
   if bot==0 and h>1:
    part(self,"#333942",Vector3(p.x,.006,p.z),Vector3(size.x+.24,.009,size.z+.24))
   var style=b[6] if b.size()>6 else ""
+  if style=="rack":
+   campus.rack(self,p,size)
+   continue
   var office=style=="office"
   var glass=style=="suite" or (h>=4 and not dock and not ice)
   var finish="facade:5:1" if office else "freight" if dock and h>2 else "brick" if glass and style=="base" else "retail" if glass else "cladding"
@@ -364,8 +379,10 @@ func band(a,b,y,h,tint,freq):
  st.generate_tangents()
  var node=MeshInstance3D.new()
  node.mesh=st.commit()
- node.material_override=material(tint)
- node.material_override.cull_mode=BaseMaterial3D.CULL_DISABLED
+ if night and tint.begins_with("asphalt"):node.material_override=district.road_mat
+ else:
+  node.material_override=material(tint)
+  node.material_override.cull_mode=BaseMaterial3D.CULL_DISABLED
  node.cast_shadow=0
  add_child(node)
 func circuit():
@@ -602,7 +619,10 @@ func actor(p):
     if mat and "Paint 1" in mat.resource_name:
      var paint=mat.duplicate()
      paint.albedo_color=Color(c)
-     paint.metallic=.63
+     paint.clearcoat_enabled=true
+     paint.clearcoat=.87
+     paint.clearcoat_roughness=.12
+     paint.metallic=.55
      paint.roughness=.21
      obj.set_surface_override_material(i,paint)
   for s in [-1,1]:
@@ -726,6 +746,9 @@ func update_frame(frame,p,dt,aim):
  elapsed+=dt
  var pos=Vector3(p.x,p.y,p.z)
  var me=p.id
+ if wings:
+  sky_duel.update(self,frame,p,dt)
+  return
  if game=="pulse":
   cam.position=pos+Vector3.UP*1.57
   cam.rotation=Vector3(p.pitch,p.yaw+PI,0)
@@ -741,11 +764,8 @@ func update_frame(frame,p,dt,aim):
     rays.remove_at(j)
    else:draw_ray(ray)
  elif game=="apex":
-  var rear=road(p.s-7.15,p.lane*.85,2.64+p.y*.78)
-  cam.position=rear
-  cam.look_at(road(p.s+8,p.lane*.75,.52+p.y*.43))
-  cam.rotate_object_local(Vector3.BACK,-p.side*.002)
-  cam.fov=lerpf(cam.fov,59+p.speed*.144+(7 if p.turbo else 0),minf(1,dt*6))
+  district.view(self,p,dt)
+  district.move(self,frame)
   for pair in hardware:
    var g=pair[1]
    if g[2]=="sweep":pair[0].position=road(g[0]*level.length,4.85*sin(maxf(0,frame.tick)/60*1.02+g[0]*19),.52)
@@ -776,10 +796,12 @@ func update_frame(frame,p,dt,aim):
    if q.get("hook"):
     tether(a.cable,a.emitter.global_position,q,.017)
   elif game=="apex":
-   var a0=point(q.s,q.lane)
+   var a0=Vector3(q.x,q.yaw,q.z) if roam else point(q.s,q.lane)
    r.position=Vector3(a0.x,q.y+.04,a0.z)
    r.rotation=Vector3(.038 if q.get("brake") else -.023 if q.turbo else 0,a0.y-q.side*.011,q.side*.003)
-   r.visible=(q.id==me or (q.s>p.s-3.3 and r.position.distance_to(cam.position)>4.6 and r.position.distance_to(cam.position)<135))
+   var dist=r.position.distance_to(cam.position)
+   r.visible=district.camera<2 if q.id==me else (dist>2.42 and dist<150 and (roam or q.s>p.s-4.1))
+   if q.id==me and district.camera==2:r.visible=true
    a.stop.visible=bool(q.get("brake",false))
    if clash and r.visible:arcade.car(self,q,r)
    for jet in a.glow:jet.visible=bool(q.turbo)
@@ -793,6 +815,7 @@ func update_frame(frame,p,dt,aim):
    a.shield.visible=q.shield>0 or q.guard>0
    a.charge.visible=q.charge>0
    a.charge.scale=Vector3.ONE*(.17+q.charge*.012)
+ if game=="pulse" and map_id=="hq":campus.animate(self,frame,dt)
  if clash:arcade.race(self,frame,p)
  if game=="orbit":
   arcade.sector(self,frame,p,dt)

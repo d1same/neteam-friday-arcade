@@ -20,7 +20,9 @@ func run():
  for game in ["pulse","apex","orbit"]:
   app.send({"type":"join","game":game})
   app.send({"type":"bots","count":8})
-  if game=="pulse":app.send({"type":"mode","mode":"ctf"})
+  if game=="pulse":
+   app.send({"type":"map","mapId":"hq"})
+   app.send({"type":"mode","mode":"ctf"})
   await create_timer(.38).timeout
   await snap("room-"+game)
   app.send({"type":"start"})

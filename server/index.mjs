@@ -15,6 +15,8 @@ mkdirSync(dir, { recursive: true })
 const scores = new Scores(join(dir, 'arcade.db'))
 const types = {
   '.html': 'text/html',
+  '.wasm': 'application/wasm',
+  '.pck': 'application/octet-stream',
   '.js': 'text/javascript',
   '.css': 'text/css',
   '.webp': 'image/webp',
@@ -26,7 +28,33 @@ const installer = 'NeteamArcadeSetup.exe'
 const desktop = !practice && statSync('downloads/' + installer, { throwIfNoEntry: false })?.isFile()
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0]
+  if (url === '/favicon.ico') {res.writeHead(204);return res.end()}
   if (url === '/health') return res.end('ok')
+  if (!practice && url === '/play') {
+    res.writeHead(302,{Location:'/play/'})
+    return res.end()
+  }
+  if (!practice && url.startsWith('/play/')) {
+    const asset = url.slice(6) || 'index.html'
+    if (!/^index(?:\.audio(?:\.position)?\.worklet)?\.(?:js|wasm|html|pck|png)$/.test(asset)) {
+      res.writeHead(404)
+      return res.end()
+    }
+    const raw='downloads/play/'+asset
+    const zipped=/\bgzip\b/i.test(req.headers['accept-encoding'] || '') && statSync(raw+'.gz',{throwIfNoEntry:false})?.isFile()
+    const path=zipped?raw+'.gz':raw
+    const info=statSync(path,{throwIfNoEntry:false})
+    if (!info?.isFile()) { res.writeHead(404);return res.end() }
+    const etag='W/"'+info.size+'-'+info.mtimeMs+'"'
+    res.setHeader('Cache-Control','no-cache')
+    res.setHeader('Vary','Accept-Encoding')
+    res.setHeader('ETag',etag)
+    if (req.headers['if-none-match']===etag) {res.writeHead(304);return res.end()}
+    if (zipped) res.setHeader('Content-Encoding','gzip')
+    res.writeHead(200,{'Content-Type':types[extname(asset)],'Content-Length':info.size})
+    if(req.method==='HEAD')return res.end()
+    return createReadStream(path).on('error',()=>res.destroy()).pipe(res)
+  }
   const file = url === '/' ? 'index.html' : url.slice(1)
   if (desktop && (file === installer || file === "NeteamArcade.msi" || file === 'release.json')) {
     const path = 'downloads/' + file
@@ -39,7 +67,7 @@ const server = http.createServer((req, res) => {
       'Content-Length': size,
       'Cache-Control': 'no-store',
       'Content-Type': file !== 'release.json' ? 'application/octet-stream' : 'application/json',
-      ...(file !== 'release.json' ? { 'Content-Disposition': 'attachment; filename="' + installer + '"' } : {}),
+      ...(file !== 'release.json' ? { 'Content-Disposition': 'attachment; filename="' + file + '"' } : {}),
     })
     return createReadStream(path).pipe(res)
   }
@@ -81,7 +109,7 @@ const users = new Map(),
       {
         game,
         mode: defaultMode[game],
-        mapId: Object.keys(maps[game])[0],
+        mapId: game === 'apex' ? 'neon' : Object.keys(maps[game])[0],
         members: [],
         spectators: new Set(),
         waiting: [],
@@ -124,6 +152,7 @@ function sendStart(u, r) {
     mode: match.mode,
     mapId: match.mapId,
     spectating: !!u.watching,
+    pitch: match.players.find((p) => p.id === u.id)?.pitch ?? 0,
     yaw: match.players.find((p) => p.id === u.id)?.yaw ?? 0,
   })
 }
@@ -177,6 +206,7 @@ function leave(u) {
   if (r) {
     r.members = r.members.filter((x) => x !== u)
     r.inputs.delete(u.id)
+    r.match?.loading?.delete(u.id)
     const p = r.match?.players.find((x) => x.id === u.id)
     if (p) p.left = true
     if (!r.members.length) {
@@ -187,6 +217,7 @@ function leave(u) {
         r.difficulty = 'mixed'
         r.mode = defaultMode[r.game]
         if (r.game === 'pulse') r.mapId = 'gap'
+        if (r.game === 'apex') r.mapId = 'neon'
       }
     }
     u.game = null
@@ -226,9 +257,13 @@ function start(r) {
       message: 'Add at least one bot or another player for a team match.',
     })
   r.match = createMatch(r.game, roster, r.mapId, r.mode, r.difficulty)
+  // A cold WebGL scene can take longer to compile than the countdown.
+  // Only wait for original players, never an observer or a live join.
+  r.match.loading = new Set(r.members.filter(u=>u.web).map(u=>u.id))
+  r.match.deadline = performance.now()+25000
   r.inputs.clear()
   for (const p of r.match.players) {
-    r.inputs.set(p.id, { ...empty(), yaw: p.yaw })
+    r.inputs.set(p.id, { ...empty(), yaw: p.yaw, pitch: p.pitch })
     if (!p.bot) sendStart(users.get(p.id), r)
   }
   lobby()
@@ -293,7 +328,7 @@ wss.on('connection', (ws) => {
       if (d.type !== 'hello' || typeof d.key !== 'string' || !/^[a-f0-9]{32}$/.test(d.key)) return ws.close()
       const id = scores.linkedPlayer(deviceId(d.key))
 
-      const compatible = d.protocol === 32
+      const compatible = d.protocol === 40
       const existing = users.get(id)
       if (!compatible && (existing?.game || existing?.watching || existing?.queued)) {
         ws.send(JSON.stringify({ type: 'error', message: 'Open Settings and check for updates to play on this LAN.' }))
@@ -301,6 +336,7 @@ wss.on('connection', (ws) => {
       }
       u = existing || { id }
       u.compatible = compatible
+      u.web = d.web === true
       if (u.ws) {
         send(u, { type: 'replaced' })
         u.ws.close()
@@ -327,6 +363,7 @@ wss.on('connection', (ws) => {
     if (u.ws !== ws) return
     const r = rooms.get(u.game)
     if (d.type === 'pairCode' || d.type === 'pair') return pair(u, d)
+    if (d.type === 'loaded') r?.match?.loading.delete(u.id)
     if (d.type === 'ping') send(u, { type: 'pong', now: d.now })
     if (d.type === 'profile' && !r?.match) {
       update(u, d)
@@ -365,6 +402,7 @@ wss.on('connection', (ws) => {
       Object.hasOwn(maps[r.game], d.mapId)
     ) {
       r.mapId = d.mapId
+      if (r.mode === 'roam' && d.mapId !== 'neon') r.mode = 'clash'
       lobby()
     }
     if (
@@ -375,6 +413,7 @@ wss.on('connection', (ws) => {
       Object.hasOwn(gameModes[r.game], d.mode)
     ) {
       r.mode = d.mode
+      if (d.mode === 'roam') r.mapId = 'neon'
       if (d.mode === 'relay') r.mapId = 'port'
       lobby()
     }
@@ -445,9 +484,14 @@ setInterval(() => {
             charge: false,
             cancelCharge: true,
           })
-      if (step(m, r.inputs)) {
+      const loading = m.loading.size > 0 && performance.now() < m.deadline
+      if (loading) {
+        if (performance.now() < m.nextPreview) continue
+        m.nextPreview = performance.now()+250
+      }
+      if (!loading && step(m, r.inputs)) {
         const rows = standings(m)
-        scores.save(r.game, rows, Date.now(), m.mapId, m.mode)
+        if (m.mode !== 'roam') scores.save(r.game, rows, Date.now(), m.mapId, m.mode)
         const result = { type: 'end', game: r.game, mapId: m.mapId, mode: m.mode, rows }
         for (const u of r.members) send(u, result)
         closeAudience(r, result)
@@ -457,7 +501,7 @@ setInterval(() => {
       } else if (m.tick % (m.game === 'apex' ? 3 : 2) === 0) {
         const { tick, end, players, events, cores, bolts } = m
         const msg = JSON.stringify(
-          { type: 'frame', team: m.team, flux: m.flux, respawns: m.respawns, tick, end, players, events, cores, bolts },
+          { type: 'frame', loading, shattered: m.shattered, traffic: m.traffic, team: m.team, flux: m.flux, respawns: m.respawns, tick, end, players, events, cores, bolts },
           (_, v) => (typeof v === 'number' ? Math.round(v * 10000) / 10000 : v),
         )
         for (const { ws } of [...r.members, ...r.spectators])
@@ -467,7 +511,7 @@ setInterval(() => {
     }
   }
 }, 5)
-server.listen(practice ? 0 : Number(process.env.PORT || 4802), practice ? '127.0.0.1' : '0.0.0.0', () => {
+server.listen(practice ? 0 : Number(process.env.PORT || 4802), practice || process.env.LOOPBACK_ONLY === '1' ? '127.0.0.1' : '0.0.0.0', () => {
   if (practice) {
     writeFileSync(process.argv[4], String(server.address().port))
     const parent = Number(process.argv[3])

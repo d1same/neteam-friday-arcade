@@ -1,16 +1,18 @@
-# Neteam Arcade 3
+# Neteam Arcade 4
 
-A Windows x64 game client for the Neteam Solutions LAN. The native Godot application renders the games, handles input and mixes the audio. A Node 24 server in Docker runs the authoritative simulation and keeps the SQLite standings. Each game supports up to nine players plus spectators.
+A shared browser and Windows x64 game client for the Neteam Solutions LAN. The native Godot application renders the games, handles input and mixes the audio. A Node 24 server in Docker runs the authoritative simulation and keeps the SQLite standings. Each game supports up to nine players plus spectators.
 
 ## Install and play
 
-Visit your LAN server from a Windows 10 or 11 PC with .NET Framework 4.8 and an OpenGL 3.3 driver. Run **Install for Windows** while connected to the LAN. The alternative **Offline MSI** contains all game files. Setup creates Desktop and Start menu shortcuts. You can uninstall from Windows Installed apps.
+Open **Play in browser** on the LAN landing page or visit **/play/** in a WebGL 2 browser. Enable hardware acceleration. Click inside the game to aim and press F to go fullscreen. A refresh checks for updates. The first load fetches around 85 MB. The browser and Windows clients use the same maps, rooms and standings. Offline practice requires Windows.
 
-Update all players and spectators to 3.2.1 before the next LAN session. Older clients can still access the update and profile linking screens. Accept the update offered at startup. Leave the old installation in place. For subsequent releases the app checks at launch or under **Settings → Check for updates**. The installer is tied to a specific server address and release key.
+For the native app visit your LAN server from a Windows 10 or 11 PC with .NET Framework 4.8 and an OpenGL 3.3 driver. Run **Install for Windows** while connected to the LAN. The alternative **Offline MSI** contains all game files. Setup creates Desktop and Start menu shortcuts. You can uninstall from Windows Installed apps.
 
-The web page only serves downloads and account linking. To transfer a browser profile, use **Link my old player** in the original browser on the original LAN address, then enter the code in **Settings** in the Windows app within two minutes. To link a second native installation, use **Get code for another PC** on the first. Codes move access to the existing identity and do not merge separate histories. The old Windows WebView profile is separate. Version 3 starts a new native profile unless linked.
+Update all players and spectators to 4.0.0 before the next LAN session. Older clients can still access the update and profile linking screens. Accept the update offered at startup. Leave the old installation in place. For subsequent releases the app checks at launch or under **Settings → Check for updates**. The installer is tied to a specific server address and release key.
 
-In **Settings** choose your name and character, aim sensitivity, vertical inversion, volume and quality. Adaptive changes rendering scale with measured frame rate. Economy uses a lower internal resolution. High adds multisampling. The game opens fullscreen by default starting in 3.2.1. Press F or use the Full Screen setting to switch modes and save that choice for the next launch. Press M to mute, Tab for scores or Esc for match options.
+To transfer a legacy browser profile, use **Link my old player** in the original browser on the original LAN address, then enter the code in **Settings** in the Windows app within two minutes. To link a second native installation, use **Get code for another PC** on the first. Codes move access to the existing identity and do not merge separate histories. The old Windows WebView profile is separate. Version 3 starts a new native profile unless linked.
+
+In **Settings** choose your name and character, aim sensitivity, vertical inversion, volume and quality. Adaptive changes rendering scale with measured frame rate. Economy uses a lower internal resolution. High adds multisampling. The Windows game opens fullscreen by default starting in 3.2.1. Press F or use the Full Screen setting to switch modes and save that choice for the next launch. Press M to mute, Tab for scores or Esc for match options.
 
 ## Play with colleagues
 
@@ -18,9 +20,9 @@ In **Settings** choose your name and character, aim sensitivity, vertical invers
 
 | Game | Controls | Maps |
 | --- | --- | --- |
-| Pulse Arena | WASD, mouse aim, left click fire, right click grapple, Q sight, Space jump, Shift dash, E upload | Airgap, Skybridge, Pulse Plaza, Ice Station, Breakwater |
-| Apex Rush | W accelerate, S brake, A/D steer, Space drift, Shift nitro, E or click to use a gadget | Sunset Coast and Neon Run |
-| Void Shift | Mouse aim, W/S forward and reverse, A/D strafe, left click fire, Space hold and release charge, Shift dash, E reflect | Outer Belt and The Eye |
+| Pulse Arena | WASD, mouse aim, left click fire, right click grapple, Q sight, Space jump, Shift dash, E upload | Airgap, Skybridge, Pulse Plaza, Ice Station, Breakwater, Neteam HQ |
+| Apex Rush | W accelerate, S brake, A/D steer, Space drift, Shift nitro, E or click to use a gadget, C camera | Sunset Coast and Midnight District |
+| Void Shift | Mouse aim, W/S forward and reverse, A/D strafe, left click fire, Space hold and release charge, Shift dash, E reflect, right click locked missile and C camera in Sky Duel | Outer Belt and The Eye |
 
 Glacier Pass and Twin Rift have been retired. Their match records remain in the standings.
 
@@ -36,7 +38,11 @@ Pulse supports free-for-all, team tag, capture the flag and relay siege. Pulse c
 | Trap | Drops a mine for eight seconds. Change lanes or jump over it. |
 | Leap | Jumps ahead with a burst of speed. Keep steering through the cyan gates. |
 
-**Flux Run** is the default Void Shift mode. Hold the ring alone for a full second to gain one point. Rivals interrupt progress. Every ten seconds the ring takes three seconds to travel to the next pocket. Cores score one point and knockouts score three. A fully charged impact sends a shockwave out six metres, pushing nearby rivals and dealing one hull damage. First to 60 wins, or highest score at time. Core Rush and Capture the Flag remain available. In all three modes, tap E to return incoming bolts for 0.45 seconds, with a five-second cooldown.
+**Free drive** opens a separate grid in Midnight District for ten minutes of unranked driving with traffic. W/S drive forward and reverse, A/D turn, Space drifts and Shift boosts.
+
+**Sky Duel** is the default Void Shift mode. Fly in three dimensions, lock missiles onto visible targets, reflect incoming shots and collect repair, guard and overdrive. Ten knockouts win. A full charge takes 1.2 seconds at normal power and deals five damage.
+
+**Flux Run** uses the top-down view. Hold the ring alone for a full second to gain one point. Rivals interrupt progress. Every ten seconds the ring takes three seconds to travel to the next pocket. Cores score one point and knockouts score three. A fully charged impact sends a shockwave out six metres, pushing nearby rivals and dealing one hull damage. First to 60 wins, or highest score at time. Core Rush and Capture the Flag remain available. In all three modes, tap E to return incoming bolts for 0.45 seconds, with a five-second cooldown.
 
 Use **Standings** to switch between seven days and all time, by game and ranking category. **Offline practice** starts a local simulation restricted to loopback with its own database.
 
@@ -51,6 +57,6 @@ npm test
 docker compose -f docker-compose.yml -f docker-compose.build.yml up --build -d
 ```
 
-Build the Windows release first to include downloads. [Windows build and release guide](windows/README.md). Generic GHCR builds omit LAN-specific binaries. Avoid replacing the LAN image with a generic image unless you also mount your downloads. Keep the server on the trusted office network. Use HTTPS with a trusted certificate if deploying behind a reverse proxy. Back up /data before changing the deployment. Never remove the standings volume during updates.
+Build the Windows and web releases first to include both downloads and browser play. [Windows build and release guide](windows/README.md). Generic GHCR builds omit LAN-specific binaries. Avoid replacing the LAN image with a generic image unless you also mount your downloads. Keep the server on the trusted office network. Use HTTPS with a trusted certificate if deploying behind a reverse proxy. Back up /data before changing the deployment. Never remove the standings volume during updates.
 
-The native scene and UI code is in native/. The old client/ renderer is retained for reference only. Only the steering test reference enters the Docker build stage. No browser gameplay code ships in the server or installer. See [native asset credits](docs/native-credits.txt).
+The native scene and UI code is in native/. The old client/ renderer is retained for reference only. Only the steering test reference enters the Docker build stage. The browser build is served from downloads/play/. See [native asset credits](docs/native-credits.txt).

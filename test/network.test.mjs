@@ -40,7 +40,7 @@ test('nine independent clients join, start, move, reconnect and leave all three 
       ws.key = key
       await once(ws, 'open')
       const answer = wait(ws, (d) => d.type === 'welcome')
-      send(ws, { type: 'hello', protocol: index === 10 ? undefined : 32, key, name: 'LAN ' + index })
+      send(ws, { type: 'hello', protocol: index === 10 ? undefined : 40, web: index === 1, key, name: 'LAN ' + index })
       ws.player = (await answer).id
       return ws
     }
@@ -72,7 +72,7 @@ test('nine independent clients join, start, move, reconnect and leave all three 
       const notLive = wait(extra, (d) => d.type === 'error')
       send(extra, { type: 'watch', game })
       await notLive
-      const mapId = { pulse: 'reactor', apex: 'neon', orbit: 'eye' }[game]
+      const mapId = { pulse: 'reactor', apex: 'coast', orbit: 'eye' }[game]
       const all = Promise.all(
         sockets
           .slice(0, 9)
@@ -95,8 +95,13 @@ test('nine independent clients join, start, move, reconnect and leave all three 
       send(host, { type: 'start' })
       for (const d of await starts) {
         assert.equal(d.mapId, mapId)
-        assert.equal(d.mode, { pulse: 'teams', apex: 'clash', orbit: 'flux' }[game])
+        assert.equal(d.mode, { pulse: 'teams', apex: 'clash', orbit: 'wings' }[game])
       }
+      const preview = await wait(host, d => d.type === 'frame' && d.loading)
+      assert.equal(preview.tick,-180)
+      const active = wait(host, d=>d.type==='frame' && !d.loading)
+      send(sockets[1],{type:'loaded'})
+      assert((await active).tick>-180)
       send(host, { type: 'map', mapId: { pulse: 'plaza', apex: 'coast', orbit: 'belt' }[game] })
       for (const f of await frames) {
         assert.equal(f.players.length, 9)

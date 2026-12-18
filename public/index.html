@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Neteam Solutions | Arcade for Windows</title>
+<title>Neteam Solutions | Arcade</title>
 <style>
 @font-face{font-family:race;src:url(/condensed.woff2)}
 *{box-sizing:border-box}body{margin:0;background:#050c18;color:#f5f9ff;font:17px/1.6 system-ui,sans-serif}
@@ -16,15 +16,19 @@ p{color:#cfdeec;text-wrap:pretty}a,button{color:#eef6fc;font:22px race,sans-seri
 </style>
 <main><section>
 <img src="/company.png" alt="Neteam Solutions">
-<small>OFFICE LAN &nbsp; / &nbsp; WINDOWS x64</small>
+<small>OFFICE LAN &nbsp; / &nbsp; BROWSER + WINDOWS</small>
 <h1>NETEAM<br>ARCADE</h1>
 <p>Choose your crew in Pulse Arena, chase a podium in Apex Rush or fight for the flag in Void Shift. Join up to nine players on the office network or train offline.</p>
+<a id="web" style="background:#ffba4a;color:#071323" href="/play/" hidden>PLAY IN BROWSER</a>
 <div id="download">Checking the local release…</div>
 <p id="details"></p>
 <footer>Open Neteam Arcade from the Start menu. The app checks for updates on launch and in Settings. Keep the LAN connection open during setup.</footer>
 <button hidden id="pair" style="display:none">LINK MY OLD PLAYER</button><output id="status" aria-live="polite"></output>
 </section></main>
 <script>
+const web=document.querySelector('#web')
+web.style.display='none'
+fetch('/play/',{method:'HEAD'}).then(r=>{if(r.ok){web.hidden=false;web.style.display='inline-block'}})
 const area=document.querySelector('#download'), details=document.querySelector('#details'), pair=document.querySelector('#pair'), note=document.querySelector('#status')
 fetch('/release.json',{cache:'no-store'}).then(r=>r.json()).then(r=>{
  area.innerHTML='<a href="/NeteamArcadeSetup.exe">INSTALL FOR WINDOWS</a><a href="/NeteamArcade.msi">OFFLINE MSI</a>'

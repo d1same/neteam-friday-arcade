@@ -11,7 +11,7 @@ const dark="#070f1d"
 const titles=["Marcus","Sophia","Arjun","Mia","Priya","James","Aisha","Kenji","Olivia"]
 const controls={
  "pulse":"WASD  Move    /    Mouse  Aim    /    Left  Fire    /    Right  Grapple    /    Q  Sight    /    Space  Jump    /    Shift  Dash    /    E  Upload",
- "apex":"W  Accelerate    /    S  Brake    /    A D  Steer    /    Space  Drift    /    Shift  Nitro    /    E or click  Use item",
+ "apex":"W  Accelerate    /    S  Brake    /    A D  Steer    /    Space  Drift    /    Shift  Nitro    /    E or click  Item    /    C  Camera",
  "orbit":"Mouse  Aim    /    W S  Forward & reverse    /    A D  Strafe    /    Left  Fire    /    Space  Charge    /    Shift  Dash    /    E  Reflect"
 }
 var data
@@ -20,7 +20,9 @@ var sound=preload("res://sound.gd").new()
 var cfg=ConfigFile.new()
 var profile_path="user://profile.cfg"
 var server="http://127.0.0.1:4802"
-var version="dev"
+var version="4.0.0"
+var browser=OS.has_feature("web")
+var need_lock=false
 var socket
 var connected=false
 var link=""
@@ -77,6 +79,7 @@ func _ready():
  for arg in OS.get_cmdline_user_args():
   if arg.begins_with("--server="):server=arg.substr(9)
   if arg.begins_with("--version="):version=arg.substr(10)
+ if browser:server=JavaScriptBridge.get_interface("window").location.origin
  cfg.load(profile_path)
  key=pref("key",Crypto.new().generate_random_bytes(16).hex_encode())
  nickname=pref("name",OS.get_environment("USERNAME").left(16))
@@ -88,7 +91,7 @@ func _ready():
  quality=pref("quality",1)
  # Older builds auto-saved "full" even when nobody chose a window mode.
  # Only a deliberate F / Settings action overrides the new launch default.
- if pref("launch_fullscreen",true) and not "--windowed" in OS.get_cmdline_args():
+ if not browser and pref("launch_fullscreen",true) and not "--windowed" in OS.get_cmdline_args():
   DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
  var layer=CanvasLayer.new()
  add_child(layer)
@@ -145,9 +148,9 @@ func poll(now):
  var state=socket.get_ready_state()
  if state==WebSocketPeer.STATE_OPEN:
   if not connected:
-   socket.set_no_delay(true)
+   if not browser:socket.set_no_delay(true)
    connected=true
-   send({"type":"hello","protocol":32,"key":key,"name":nickname,"avatar":avatar})
+   send({"type":"hello","protocol":40,"web":browser,"key":key,"name":nickname,"avatar":avatar})
   while socket and socket.get_available_packet_count()>0:
    var d=JSON.parse_string(socket.get_packet().get_string_from_utf8())
    if d and d is Dictionary:receive(d)
@@ -171,7 +174,7 @@ func receive(d):
    if not world and page=="lobby":paint()
   "start":
    if world:finish()
-   info=d;yaw=d.yaw;pitch=0;follow=0;last_count=4
+   info=d;yaw=d.yaw;pitch=d.get("pitch",0);follow=0;last_count=4
    world=preload("res://world.gd").new()
    add_child(world)
    world.build(data,d,quality)
@@ -186,10 +189,13 @@ func receive(d):
    capture();paint()
   "frame":
    if not world:return
-   if not latest:render_tick=d.tick
+   if not latest:
+    render_tick=d.tick
+    if browser and d.get("loading",false) and not info.spectating:
+     RenderingServer.frame_post_draw.connect(func():send({"type":"loaded"}),CONNECT_ONE_SHOT)
    previous=latest;latest=d;recv=Time.get_ticks_msec()
    for e in d.events:
-    if e.type=="spawn" and e.id==me:yaw=e.yaw;pitch=0
+    if e.type=="spawn" and e.id==me:yaw=e.yaw;pitch=e.get("pitch",0)
     fx.append(e)
   "end":
    finish();result=d;page="results";paint()
@@ -204,7 +210,9 @@ func receive(d):
    socket.close();socket=null;me="";lobby={};link="PROFILE IN USE";finish();paint()
   "error":alert(d.message)
 func capture():
- Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if world and info.game=="pulse" and not menu and not info.spectating else Input.MOUSE_MODE_VISIBLE
+ var wants=world and (info.game=="pulse" or world.wings) and not menu and not info.spectating
+ need_lock=browser and wants
+ Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if wants and not browser else Input.MOUSE_MODE_VISIBLE
 func finish():
  if world:world.queue_free()
  world=null;latest={};previous={};player={};view={};fx.clear();menu=false
@@ -297,12 +305,12 @@ func paint():
    if r:room(r)
    else:home()
  box(52,741,1336,1,"#3b4c62")
- label("NETEAM SOLUTIONS    /    WINDOWS   "+version,54,753,392,42,14,dim)
+ label("NETEAM SOLUTIONS    /    "+("WEB   " if browser else "WINDOWS   ")+version,54,753,392,42,14,dim)
  banner=label(notice,440,751,797,43,16,amber,1)
- button("EXIT",1268,751,118,get_tree().quit.bind(0),false,true,40)
+ if not browser:button("EXIT",1268,751,118,get_tree().quit.bind(0),false,true,40)
 func home():
  label("SELECT A GAME",53,102,800,83,58,white,0,true)
- button("RETURN TO LAN" if offline else "OFFLINE PRACTICE",1160,123,224,switch_server)
+ if not browser:button("RETURN TO LAN" if offline else "OFFLINE PRACTICE",1160,123,224,switch_server)
  var i=0
  for g in ["pulse","apex","orbit"]:
   var x=54+i*450
@@ -362,7 +370,7 @@ func room(r):
   button("WATCH MATCH",976,591,185,send.bind({"type":"watch","game":game}),true,r.playing)
   button("JOIN NOW",1174,591,185,send.bind({"type":"join","game":game}),false,r.playing and r.members.size()<9)
  else:button("START MATCH" if host else "WAITING FOR HOST",977,587,383,send.bind({"type":"start"}),true,host,55)
- label(controls[game],56,675,1320,48,17,white,1)
+ label("Mouse   Aim     W S   Thrust     A D   Strafe     SHIFT   Boost     LEFT   Fire     RIGHT   Missile     SPACE   Charge     E   Reflect     C   Camera" if r.mode=="wings" else controls[game],56,675,1320,48,17,white,1)
 func settings():
  label("SETTINGS",54,102,1100,80,55,white,0,true)
  box(54,191,650,524,shade);box(724,191,661,524,shade)
@@ -399,14 +407,15 @@ func settings():
    else:volume=v;muted=false
    value.text=title+"   "+str(roundi(v*100))+"%";save())
  label("VERSION   "+version+"     /     "+server,750,560,591,45,17,dim)
- button("CHECK FOR UPDATES",750,620,597,update_check,true,true,52)
+ if browser:label("Reload the tab to get the latest version.",750,620,600,52,17,white)
+ else:button("CHECK FOR UPDATES",750,620,597,update_check,true,true,52)
 func update_check():
  var app=OS.get_executable_path().get_base_dir().get_base_dir()+"/NeteamArcade.exe"
  if not FileAccess.file_exists(app) or OS.create_process(app,["--check",str(OS.get_process_id())])<=0:alert("Update checks require the installed Windows app.")
 func fullscreen():
  var enable=DisplayServer.window_get_mode()!=DisplayServer.WINDOW_MODE_FULLSCREEN
  DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if enable else DisplayServer.WINDOW_MODE_WINDOWED)
- cfg.set_value("user","launch_fullscreen",enable)
+ if not browser:cfg.set_value("user","launch_fullscreen",enable)
  save()
  if not world:paint()
 func board():
@@ -446,7 +455,7 @@ func draw_hud():
  hud.left=label("",31,22,435,54,26,white,0,true)
  hud.net=label("",1006,20,404,41,16,white,2)
  hud.status=label("",356,136,728,78,52,white,1,true)
- hud.toast=label("",340,495,760,69,33,amber,1,true)
+ hud.toast=label("",340,202,760,69,33,amber,1,true)
  box(37,668,347,109,"#06101bdc")
  hud.stat=label("",57,671,312,51,32,white,0,true)
  box(58,727,299,6,"#4d5868")
@@ -464,7 +473,10 @@ func draw_hud():
  hud.hint=label("",411,719,990,58,16,white,2)
  hud.board=label("",33,99,348,425,23,white,0,true)
  hud.board.vertical_alignment=0
- if info.game=="pulse":
+ if info.game=="apex" or world.wings:
+  hud.instruments=element(preload("res://instruments.gd").new(),0,0,1440,810)
+  hud.instruments.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ if info.game=="pulse" or world.wings:
   for s in [-1,1]:
    box(719+s*10,404,3,3,white);box(719,404+s*10,3,3,white)
   box(716,401,8,8,"#0b1e2eb0")
@@ -496,11 +508,18 @@ func pressed(k):
 func _notification(what):
  if what==NOTIFICATION_APPLICATION_FOCUS_OUT and world and not menu:toggle_menu()
 func _input(e):
+ if browser and need_lock and e is InputEventMouseButton and e.pressed:
+  Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+  need_lock=false
+  return
  if e is InputEventKey and e.pressed and not e.echo:
   if get_viewport().gui_get_focus_owner() is LineEdit:
    if e.keycode==KEY_ESCAPE:get_viewport().gui_release_focus()
    return
   if e.keycode==KEY_F:fullscreen()
+  if world and not menu and e.keycode==KEY_C:
+   if world.wings:world.sky_duel.inside=not world.sky_duel.inside
+   if info.game=="apex":world.district.camera=(world.district.camera+1)%4
   if e.keycode==KEY_M:muted=not muted;save()
   if e.keycode==KEY_ESCAPE:
    if world:toggle_menu()
@@ -508,7 +527,8 @@ func _input(e):
   if world and info.spectating and e.keycode in [KEY_LEFT,KEY_RIGHT]:
    follow+=1 if e.keycode==KEY_RIGHT else -1
  if not world or menu or info.spectating:return
- if e is InputEventMouseMotion and info.game=="pulse":
+ if browser and need_lock:return
+ if e is InputEventMouseMotion and (info.game=="pulse" or world.wings):
   var factor=.0022*sense*(1-.47*world.optic)
   yaw-=e.relative.x*factor
   pitch=clampf(pitch+e.relative.y*factor*(1 if invert else -1),-1.51,1.51)
@@ -516,7 +536,7 @@ func _input(e):
 func controls_now():
  var x=int(pressed(KEY_D) or pressed(KEY_RIGHT))-int(pressed(KEY_A) or pressed(KEY_LEFT))
  var z=int(pressed(KEY_W) or pressed(KEY_UP))-int(pressed(KEY_S) or pressed(KEY_DOWN))
- if info.game=="orbit":
+ if info.game=="orbit" and not world.wings:
   var diff=get_viewport().get_mouse_position()-world.cam.unproject_position(Vector3(player.x,0,player.z))
   if diff.length()>6:yaw=atan2(diff.x,diff.y)
   var v=Vector2(z*sin(yaw)-x*cos(yaw),z*cos(yaw)+x*sin(yaw)).limit_length()
@@ -561,14 +581,19 @@ func _process(dt):
      if q.has(k):b[k]=lerpf(old[k],q[k],t)
     b.yaw=lerp_angle(old.yaw,q.yaw,t)
     break
+  if world.wings and id==q.id and not info.spectating:
+   b.yaw=yaw
+   b.pitch=clampf(pitch,-1.47,1.47)
   if id==q.id:player=b
   frame.players.append(b)
  if not player:return
  world.update_frame(frame,player,dt,not menu and pressed(KEY_Q))
  for e in fx:
+  if e.type=="shatter":world.campus.crack(e)
   var mine=e.get("id")==id
   if e.type=="ray":world.beam(e,mine)
-  if info.game=="orbit":world.arcade.burst(e)
+  if world.wings:world.sky_duel.explosion(e)
+  elif info.game=="orbit":world.arcade.burst(e)
   sound.cue(e,mine)
   if mine and e.type in ["block","draft","drift","dodge","spin","return","flux","deploy"]:
    message={"block":"SHIELD BLOCK","draft":"SLIPSTREAM","drift":"DRIFT BOOST","dodge":"EVADED","spin":"IMPACT","return":"REFLECTED","flux":"RING   +1","deploy":str(e.get("kind","")).to_upper()}[e.type]
@@ -581,7 +606,7 @@ func _process(dt):
  sound.nearby(world,frame.players,player)
  sound.move(player,info.game,dt,info.mapId=="reactor")
  action_clock+=dt
- if not menu and not info.spectating and action_clock>=.016:
+ if not menu and not need_lock and not info.spectating and action_clock>=.016:
   action_clock=fmod(action_clock,.016);controls_now()
  perf_clock+=dt
  if perf_clock>1.6 and quality==1:
@@ -626,8 +651,12 @@ func refresh(now):
  hud.mode.text=world.level.name+"    /    "+data.modes[g][info.mode].name
  hud.net.text="%d FPS    /    %d ms    /    ESC MENU"%[Engine.get_frames_per_second(),ping]
  hud.left.text=("WATCHING   /   "+p.name if info.spectating else ("#%d    /    "%place)+p.name)
- hud.status.text="RESPAWNING" if p.dead else ""
- if latest.tick<0:
+ if browser and world and (g=="pulse" or world.wings) and not menu and not info.spectating:
+  need_lock=Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
+ hud.status.text="CLICK TO AIM" if need_lock else "RESPAWNING" if p.dead else ""
+ if latest.get("loading",false):
+  if not need_lock:hud.status.text="LOADING"
+ elif latest.tick<0 and not need_lock:
   var n=ceili(-latest.tick/60.)
   hud.status.text=str(n)
   if last_count!=n:sound.play("select_002",-9);last_count=n
@@ -635,9 +664,15 @@ func refresh(now):
   sound.play("confirmation_003",-7);last_count=0
  hud.toast.text=message if now<until else ""
  hud.red.color.a=hurt*.72
- hud.hit.text="×" if marker>0 and g=="pulse" else ""
+ hud.hit.text="×" if marker>0 and (g=="pulse" or world.wings) else ""
  var hint=controls[g] if latest.tick<245 or menu else "TAB   Standings    /    M   Audio    /    F   Full screen"
- if g=="apex":
+ if hud.has("instruments"):hud.instruments.update_data(world,p,latest)
+ if world.roam:
+  hud.stat.text="%d KM/H   /   %.1f KM"%[p.speed*3.6,p.s/1000.]
+  hud.bar.size.x=299*p.fuel
+  hud.ability.text="REVERSE" if p.gear<0 else "NITRO    /    SHIFT"
+  hint="FREE DRIVE    /    C   Camera     W S   Drive & reverse     A D   Turn     SPACE   Drift"
+ elif g=="apex":
   hud.stat.text="%d KM/H    /    LAP %d/3"%[p.speed*3.6,mini(3,p.score+1)]
   hud.bar.size.x=299*p.fuel
   hud.ability.text="ICE" if p.ice else "GATE MISSED" if p.miss else "NITRO    /    SHIFT"
@@ -663,10 +698,21 @@ func refresh(now):
      near=dist
      warn={"jump":"RAMP","sweep":"MOVING BARRIER"}.get(item[2],"BARRIER")+"    %d m"%dist
    if warn:hint=warn+"    /    "+hint
+  hint="C   Camera    /    "+hint if latest.tick>245 else hint
  elif g=="pulse":
   hud.stat.text="%d TAGS     /     %d STREAK"%[p.score,p.streak]
   hud.bar.size.x=299*clampf(1-p.cool/.57,0,1)
   hud.ability.text="GRAPPLE ACTIVE" if p.hook else ("HOOK    %.1fs"%p.hookCool if p.hookCool else "HOOK READY")+"    /    "+("SHIELD" if p.shield else "LIVE")
+ elif world.wings:
+  hud.stat.text="%d HULL   /   %d OF 10"%[p.hp,int(p.score/3)]
+  hud.ability.text="CHARGED" if p.charge>=72 else "SHIELDED" if p.guard or p.shield else "HOLD SPACE   /   CHARGE"
+  hud.bar.size.x=299*p.charge/72.
+  hud.item.text="MISSILE    %.1f s"%p.missile if p.missile else "LOCKED    /   RIGHT CLICK" if p.lock else "ACQUIRE TARGET"
+  hud.sub.text="REFLECT   %.1f s"%(p.rearm/60.) if p.rearm else "E    /    Reflect incoming shots"
+  hud.alert.text="TURN BACK   /   SECTOR EDGE" if world.sky_duel.bound else ""
+  for b in latest.bolts:
+   if b.target==p.id:hud.alert.text="MISSILE INBOUND    /    E   REFLECT"
+  hint="W S   Thrust     A D   Strafe     SHIFT   Boost     LEFT   Fire     SPACE   Charge     C   Camera"
  else:
   hud.item.text="REFLECTING" if p.get("reflect") else "E     /     REFLECT   %.1f s"%(p.rearm/60.) if p.get("rearm") else "E     /     REFLECT"
   hud.sub.text="Return incoming fire for 0.45 s"

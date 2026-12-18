@@ -23,7 +23,7 @@ func set_level(value):
  AudioServer.set_bus_volume_db(0,linear_to_db(maxf(.00001,value)))
 func cache(key,loop=false):
  if streams.has(key):return streams[key]
- var path="res://audio/"+key+(".wav" if loop or key=="discharge" else ".ogg")
+ var path="res://audio/"+key+(".wav" if loop or key in ["discharge","glass"] else ".ogg")
  if not ResourceLoader.exists(path):return null
  var stream=load(path)
  if loop:
@@ -75,7 +75,7 @@ func nearby(world,players,p):
  if world.game!="apex":return
  for q in players:
   if q.id==p.id or q.dead or q.get("left"):continue
-  var d=p.s-q.s
+  var d=Vector2(p.x-q.x,p.z-q.z).length() if world.roam else p.s-q.s
   if abs(d)>46:
    if passing.has(q.id):
     passing[q.id].queue_free()
@@ -92,7 +92,7 @@ func nearby(world,players,p):
    player.play(randf()*.41)
    passing[q.id]=player
   var engine=passing[q.id]
-  engine.position=world.road(q.s,q.lane,.7)
+  engine.position=Vector3(q.x,.7,q.z) if world.roam else world.road(q.s,q.lane,.7)
   var doppler=clampf(1+(q.speed-p.speed)*sign(d)*.003,.84,1.16)
   engine.pitch_scale=lerpf(engine.pitch_scale,(.86+fmod(q.speed,14.)*.037)*doppler,.2)
 func cue(e,mine):
@@ -108,6 +108,7 @@ func cue(e,mine):
    "item":play("confirmation_003",-7,1.3)
    "flux":play("select_002",-10,1.53)
    "spin":play("impactMetal_heavy_000",-5,.91)
+ if t=="shatter":play("glass",-5,randf_range(.89,1.14),Vector3(e.at[0],e.at[1],e.at[2]))
  if t=="ray":
   var pos=Vector3(e.from[0],e.from[1],e.from[2]) if not mine else null
   play("discharge",-4,1.,pos)

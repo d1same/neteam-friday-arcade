@@ -81,7 +81,7 @@ function surfaces(map, grapple) {
   const boxes = collisionBoxes.get(map)
   return grapple ? boxes.hook : boxes.laser
 }
-export function trace(p, targets, grapple = false) {
+export function trace(p, targets, grapple = false, shattered = null) {
   const o = [p.x, p.y + 1.57, p.z],
     c = Math.cos(p.pitch)
   const d = [Math.sin(p.yaw) * c, Math.sin(p.pitch), Math.cos(p.yaw) * c]
@@ -99,6 +99,16 @@ export function trace(p, targets, grapple = false) {
       t = b
       hit = q.id
     }
+  }
+  if (shattered) {
+    const panes=arenas[p.mapId]?.glass || []
+    let pane=-1
+    for(const [j,[x,z,w,l,top,bottom]] of panes.entries()) {
+      if(shattered[j])continue
+      const depth=box(o,d,[x-w/2,bottom,z-l/2],[x+w/2,top,z+l/2])
+      if(depth<t){t=depth;pane=j}
+    }
+    if(pane>=0)return {pane,hit:null,from:o,to:o.map((v,i)=>v+d[i]*t)}
   }
   return { hit, from: o, to: o.map((v, i) => v + d[i] * t) }
 }

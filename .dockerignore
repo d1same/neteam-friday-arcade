@@ -15,6 +15,8 @@ downloads/*
 !downloads/NeteamArcadeSetup.exe
 !downloads/release.json
 !downloads/.keep
+!downloads/play/
+!downloads/play/*
 !downloads/NeteamArcade.msi
 native
 client/*

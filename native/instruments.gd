@@ -1,0 +1,64 @@
+extends Control
+var game_world
+var pilot
+var packet
+var path=PackedVector2Array()
+var centre=Vector2(123,533)
+const ice=Color("#63ecff")
+const orange=Color("#ffb43b")
+func update_data(w,p,f):
+ game_world=w
+ pilot=p
+ packet=f
+ if not w.wings and not w.roam and path.is_empty():
+  for i in 161:
+   var v=w.point(w.level.length*i/160.)
+   path.append(centre+Vector2(v.x,v.z)*.264)
+ queue_redraw()
+func _draw():
+ var w=game_world
+ if not is_instance_valid(w) or not pilot:return
+ draw_circle(centre,91,Color("#041024cc"))
+ draw_arc(centre,91,0,TAU,64,Color("#90c1d973"),1.6,true)
+ if w.roam:
+  for i in range(-2,3):
+   var p=Vector2(i*28,58)
+   draw_line(centre+p,centre+p*Vector2(1,-1),Color("#678194"),8.)
+   draw_line(centre+p.rotated(PI/2),centre+(p*Vector2(1,-1)).rotated(PI/2),Color("#678194"),8.)
+ elif w.wings:
+  for r in [32,62,88]:draw_arc(centre,r,0.,TAU,56,Color("#47818e"),1.,true)
+  for a in [0,PI/2]:
+   var offset=Vector2(88,0).rotated(a)
+   draw_line(centre-offset,centre+offset,Color("#47818e"),1.)
+ else:
+  draw_polyline(path,Color("#5c7c96"),7.,true)
+  draw_polyline(path,Color("#cceafa"),2.,true)
+  draw_circle(path[0],4.5,orange)
+ var own
+ for q in packet.players:
+  if q.get("left") or q.dead:continue
+  var v
+  if w.wings:
+   var target=Vector3(q.x,q.y,q.z)
+   var dir=w.cam.global_basis.transposed()*(target-Vector3(pilot.x,pilot.y,pilot.z))
+   v=centre+Vector2(dir.x,dir.z).limit_length(200)*.41
+   if q.id!=pilot.id and not w.cam.is_position_behind(target) and w.sky_duel.visible_from(w,Vector3(pilot.x,pilot.y,pilot.z),target):
+    var pt=w.cam.unproject_position(target)*size/get_viewport_rect().size
+    if Rect2(80,80,1280,620).has_point(pt):
+     var locked=pilot.lock==q.id
+     draw_arc(pt,17 if locked else 10,0.,TAU,4,orange if locked else Color("#ff735f"),2.,true)
+     draw_string(ThemeDB.fallback_font,pt+Vector2(16,-7),"%d m"%dir.length(),HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color.WHITE)
+   if q.id!=pilot.id and abs(dir.y)>6:
+    var s=-sign(dir.y)
+    draw_line(v+Vector2(0,s*3),v+Vector2(0,s*9),orange,1.8)
+  elif w.roam:v=centre+Vector2(q.x,q.z)/3.
+  else:
+   var road=w.point(q.s)
+   v=centre+Vector2(road.x,road.z)*.264
+  if q.id==pilot.id:own=v
+  else:draw_circle(v,3.6,Color("#ff7759") if w.wings else Color(w.tint(q)))
+ if own!=null:
+  var angle=0. if w.wings else PI-pilot.yaw if w.roam else PI-w.point(pilot.s).y
+  var a=Vector2.UP.rotated(angle)
+  var b=a.rotated(PI/2)
+  draw_colored_polygon(PackedVector2Array([own+a*10,own-a*7+b*6,own-a*4,own-a*7-b*6]),ice)

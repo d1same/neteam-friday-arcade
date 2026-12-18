@@ -1,3 +1,5 @@
+import {prepareFlight,flightSpawn,flyStep} from './wings.mjs'
+import {citySpawn,cityStep} from './city.mjs'
 import { prepareTeams, teamSpawn, resetRound, teamStep, relayGoal } from './teams.mjs'
 import { clashInput, clashTick, collect } from './clash.mjs'
 import { deflect, returnBolt, fluxRoute, fluxTick } from './flux.mjs'
@@ -102,6 +104,7 @@ export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo'
     players: [],
     events: [],
     history: [],
+    shattered: game === 'pulse' ? arenas[mapId]?.glass?.map(()=>false) : undefined,
     cores: [],
     respawns: game === 'orbit' ? [0, 0, 0] : undefined,
     bolts: [],
@@ -140,6 +143,11 @@ export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo'
   if (game === 'orbit' && mode === 'flux') {
     m.route = fluxRoute(m.field)
     fluxTick(m, [])
+  }
+  if (mode === 'wings') prepareFlight(m)
+  if (mode === 'roam') {
+    m.players.forEach(citySpawn)
+    m.end=60*600
   }
   return m
 }
@@ -245,6 +253,8 @@ export function joinLive(m, user) {
     m.sight.delete(old.id)
     m.bolts = m.bolts.filter((b) => b.id !== old.id && b.target !== old.id)
   }
+  if (mode === 'wings') flightSpawn(m,p,n)
+  if (mode === 'roam') citySpawn(p,n)
   players[n] = p
   return p
 }
@@ -283,13 +293,18 @@ function shock(m, b, shooter, direct, active) {
     counted = true
   }
 }
+function shatter(m,p,pane,at) {
+  m.shattered[pane]=true
+  m.events.push({type:'shatter',id:p.id,pane,at})
+}
 function shot(m, p, i, power = 1) {
   p.shots++
   p.shield = 0
   if (m.game === 'pulse') {
     p.cool = p.bot ? 1.78 - 0.74 * m.skill.get(p.id) + (m.skill.get(p.id) < 0.18 ? 0.35 : 0) : 0.57
     const { source, targets, rewound } = replayView(m, p, i)
-    const { hit, from, to } = trace(source, targets)
+    const { hit, from, to, pane } = trace(source, targets, false, m.shattered)
+    if (pane != null) shatter(m,p,pane,to)
     const victim = m.players.find((q) => q.id === hit)
     const shield = !!victim && (!!victim.shield || !!targets.find((q) => q.id === hit)?.shield)
     m.events.push({ type: 'ray', from, to, id: p.id, shield, rewound })
@@ -470,6 +485,8 @@ function supplies(m, p) {
 export function step(m, inputs) {
   m.tick++
   if (m.tick <= 0) return false
+  if (m.mode === 'wings') return flyStep(m,inputs,damage)
+  if (m.mode === 'roam') return cityStep(m,inputs)
   if (m.team?.restart) {
     if (m.tick >= m.team.restart) resetRound(m, spawn)
     return false
@@ -491,6 +508,10 @@ export function step(m, inputs) {
     const prev = p.s
     if (m.mode === 'clash') clashInput(m, p, i, active)
     motion[m.game](p, i, m.tick)
+    if(m.shattered) for(const [j,[x,z,width,,top,base]] of arenas[m.mapId].glass.entries()) {
+      if(!m.shattered[j] && Math.abs(p.x-x)<width/2+.25 && Math.abs(p.z-z)<.52 && p.y<top && p.y+1.8>base)
+        shatter(m,p,j,[p.x,Math.min(top,p.y+1.48),z])
+    }
     if (m.game === 'apex') {
       raceTick(m, p, prev)
       if (m.mode === 'clash') collect(m, p, prev)
@@ -586,7 +607,7 @@ export function standings(m) {
         ? winner === p.team
         : place === 1 && (m.game === 'apex' ? !!p.finish : p.score > 0) && list.length > 1
       const score = p.score - (p.inherited || 0)
-      const xp = 10 + (win ? 25 : 0) + (m.game === 'apex' ? score * 10 : score * 2)
+      const xp = m.mode === 'roam' ? 0 : 10 + (win ? 25 : 0) + (m.game === 'apex' ? score * 10 : score * 2)
       return {
         id: p.id,
         name: p.name,
