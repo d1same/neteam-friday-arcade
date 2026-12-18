@@ -12,7 +12,15 @@ import {series} from '../shared/season.mjs'
 test('Friday Cup runs all eight voted rounds over a single socket and persists the podium', {timeout:90000},async()=>{
  const code=`
  const clock=performance.now.bind(performance)
- performance.now=()=>clock()*120
+ // Speed up physics while keeping the 12-second vote open for at least
+ // half a real second. Also cap clock jumps when CI suspends the worker.
+ let last=clock(),virtual=0
+ performance.now=()=>{
+   const now=clock()
+   virtual+=Math.min(250,(now-last)*24)
+   last=now
+   return virtual
+ }
  await import('./server/index.mjs')`
  const dir=mkdtempSync(join(tmpdir(),'neteam-cup-'))
  const child=spawn(process.execPath,['--input-type=module','-e',code],{
