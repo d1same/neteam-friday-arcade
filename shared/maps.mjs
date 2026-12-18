@@ -1,3 +1,4 @@
+import {party,addLevels} from './expansion.mjs'
 import {expand} from './season.mjs'
 export const pads = [
   [-21, -21],
@@ -363,8 +364,8 @@ const raceModes = {
   clash: { name: 'Circuit Clash', hint: 'Drive through a glowing capsule. E or click uses your item. Draft rivals and release a charged drift for a boost. Three laps to win.' },
   solo: { name: 'Classic', hint: 'Race three laps. Dodge roadblocks, jump the ramps and pass through cyan gates to refill nitro.' },
 }
-export const gameModes = { pulse: modes, orbit: orbitModes, apex: raceModes }
-export const defaultMode = { pulse: 'solo', orbit: 'wings', apex: 'clash' }
+export const gameModes = { office:party,pulse: modes, orbit: orbitModes, apex: raceModes }
+export const defaultMode = { office:'printer',pulse: 'solo', orbit: 'wings', apex: 'clash' }
 export const teamColors = ['#46edff', '#ff994f']
 export const teamNames = ['Cyan', 'Amber']
 export const sites = [
@@ -450,6 +451,7 @@ arenas.hq={
 }
 
 expand(arenas,gameModes)
+addLevels(arenas)
 // Optional eighth entry is the corner radius in metres. The renderer, player
 // movement, bot routes and ray tests all use this same horizontal footprint.
 for (const [id, map] of Object.entries(arenas)) {

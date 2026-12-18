@@ -162,10 +162,10 @@ export function walk(p, i) {
   }
   p.slide=Math.max(0,(p.slide||0)-dt)
   p.crouch=!!i.slide || blocks.some(b=>b[5]>p.y+1.12 && b[5]<p.y+1.93 && overlap(p.x,p.z,.38,b))
-  const accel = p.slide?.009: grounded ? 0.29 : p.launch > 0 ? 0.0019 : 0.05
+  const accel = grounded&&i.jump&&Math.hypot(p.vx,p.vz)>10?.018:p.slide?.009: grounded ? 0.29 : p.launch > 0 ? 0.0019 : 0.05
   p.vx += (x * 11 - p.vx) * accel
   p.vz += (z * 11 - p.vz) * accel
-  if (grounded && i.jump && !p.crouch) p.vy = 11.8
+  if (grounded && i.jump && (!p.crouch||p.slide)) p.vy = p.slide?12.8:11.8
   else if(!grounded && i.jump && !p.jumpHeld && p.airJump && !p.hook && !p.crouch){
     p.airJump=false;p.vy=11.4
     if(p.wall){ p.vx+=p.wallX*10;p.vz+=p.wallZ*10 }

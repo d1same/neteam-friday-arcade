@@ -53,19 +53,19 @@ try {
  await snap('lobby')
  assert(online,'No browser handshake')
  const game=process.argv[2]||'apex'
- await click(({pulse:260,apex:710,orbit:1160})[game],642)
+ await click(({pulse:204,apex:550,orbit:884,office:1220})[game],642)
  await wait(()=>room,6500)
  await page.waitForTimeout(1000)
  await snap('room')
  assert.equal(room?.game,game)
- if(process.argv[3]==='hq'){await click(800,446);await page.waitForTimeout(400);await click(560,347);await page.waitForTimeout(900)}
+ if(process.argv[3]==='hq'){await click(800,446);await page.waitForTimeout(400);await click(277,347);await page.waitForTimeout(900)}
  if(process.argv[3]==='roam'){await click(180,446);await page.waitForTimeout(400);await click(295,263);await page.waitForTimeout(900)}
- const feature={arsenal:[4,6,'data'],rally:[9,3,'downtown'],boss:[9,6,'volcano']}[process.argv[3]]
+ const feature={arsenal:[4,6,'data'],rally:[9,3,'downtown'],sprint:[3,6,'touge'],boss:[15,6,'volcano']}[process.argv[3]]
  if(feature){
    const pick=async(x,i)=>{
      await click(x,446)
      await page.waitForTimeout(600)
-     await click(305+275*(i%4),262+88*Math.floor(i/4))
+     await click(280+220*(i%5),262+88*Math.floor(i/5))
      await page.waitForTimeout(600)
    }
    await pick(235,feature[0])

@@ -65,14 +65,14 @@ bake('discharge',.57,(t,s,l,m,h)=>{
  return a*(attack+.83*plasma*Math.exp(-23*t)+1.37*sub*Math.exp(-21*t)+tail*Math.exp(-8*t)+ring)
 })
 // Five distinct envelopes, transients and harmonic signatures for the arsenal.
-for(let i=1;i<=5;i++)bake('beam'+i,[0,.17,.61,.94,.42,.74][i],(t,s,l,m,h)=>{
- const root=[0,462,695,87,122,55][i]
- const fall=[0,64,15,6,22,9][i]
+for(let i=1;i<=8;i++)bake('beam'+i,[0,.17,.61,.94,.42,.74,.82,1.04,.21][i],(t,s,l,m,h)=>{
+ const root=[0,462,695,87,122,55,76,325,623][i]
+ const fall=[0,64,15,6,22,9,7,5,34][i]
  const chirp=2*Math.PI*root*t+(i===3?72:18)*(1-Math.exp(-t*32))
  const tone=Math.sin(chirp+1.6*s(root*1.97,t))+s(root*.5,t)
  const body=i===4?(h+m*3+l*6):tone+(i===2?.88*s(1391,t):1.35*l)
  return (1-Math.exp(-1200*t))*(body*Math.exp(-fall*t)+h*Math.exp(-71*t)+
-    (i===5?1.24*s(56,t)*Math.exp(-5*t):0))
+    (i===5||i===6?1.24*s(56,t)*Math.exp(-5*t):0))
 })
 // Four-bar original synth loop. The client lifts it on boosts and final countdowns.
 bake('nightline',8,(t,s,l,m,h)=>{

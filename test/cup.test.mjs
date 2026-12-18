@@ -28,7 +28,7 @@ test('Friday Cup runs all eight voted rounds over a single socket and persists t
    const rounds=[]
    const result=await new Promise((resolve,reject)=>{
     ws.onerror=reject
-    ws.onopen=()=>send({type:'hello',key:crypto.randomUUID().replaceAll('-',''),protocol:50,name:'Cup host'})
+    ws.onopen=()=>send({type:'hello',key:crypto.randomUUID().replaceAll('-',''),protocol:60,name:'Cup host'})
     ws.onmessage=({data})=>{
      const d=JSON.parse(data)
      if(d.type==='error')reject(Error(d.message))

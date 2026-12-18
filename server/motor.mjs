@@ -1,3 +1,4 @@
+import {nextTool,positionCar,setupTrack,driveTrack,pilotCar,deploy,gadgets} from './raceway.mjs'
 import {dt,clamp,distance,direction,empty} from '../shared/world.mjs'
 import {citySpawn} from './city.mjs'
 
@@ -13,6 +14,7 @@ const gap=x=>Math.abs(x-Math.round(x/84)*84)
 const racing=mode=>['sprint','rally','knockout'].includes(mode)
 export function driver(m,p,n,old){
   citySpawn(p,n)
+  positionCar(m,p,n)
   Object.assign(p,{vx:0,vz:0,vy:0,hp:100,impact:0,lap:0,gate:0,skid:0,rank:0,device:'',cool:0,guard:0,damage:0})
   if(m.mode==='derby'){
     const a=n*Math.PI*2/9
@@ -21,7 +23,7 @@ export function driver(m,p,n,old){
   if(m.mode==='chase')p.faction=old?.faction??+(n===m.players.length-1)
   if(m.tick>0&&['knockout','derby'].includes(m.mode)&&(!old||old.left)){p.out=true;p.dead=999}
   if(m.tick>0&&old&&!old.left){
-    for(const key of ['x','z','gate','yaw','out','hp','dead','rank','damage'])p[key]=old[key]??p[key]
+    for(const key of ['x','y','z','section','height','roadY','gate','yaw','out','hp','dead','rank','damage'])p[key]=old[key]??p[key]
   }
 }
 export function grid(m){
@@ -33,10 +35,12 @@ export function grid(m){
   if(m.mode==='case')m.event.markers=[{x:0,z:45,y:1,r:5},{x:84,z:-84,y:1,r:8}]
   if(m.mode==='drift'||m.mode==='chase')m.event.markers=[]
   m.end=60*(racing(m.mode)?210:120)
+  setupTrack(m)
   m.players.forEach((p,n)=>driver(m,p,n))
 }
 function auto(m,p,n,crew){
   const f=m.event
+  if(m.track)return pilotCar(m,p)
   let target=f.markers[p.gate%f.markers.length]
   if(m.mode==='case')target=p.caseHeld?f.markers[1]:crew.find(q=>q.caseHeld)||f.markers[0]
   if(m.mode==='derby'||m.mode==='chase'&&p.faction){
@@ -65,6 +69,7 @@ function move(m,p,i,crew){
   const mass=[1,.91,1.16,1.25,1.3,.76,1.43][model]
   for(const k of ['guard','impact','cool','bump','boost'])p[k]=Math.max(0,p[k]-dt)
   const f=m.event
+  if(p.disabled)i={...i,z:0,dash:false}
   p.drift=!!i.jump&&p.speed>9
   p.brake=i.z<0
   p.turbo=+(i.dash&&p.fuel>.01&&i.z>0)
@@ -77,13 +82,15 @@ function move(m,p,i,crew){
   let slip=p.vx*c-p.vz*s
   const force=i.z*(i.z*v<0?42:21)/mass+(p.turbo?24:0)+(p.boost?34:0)
   v=clamp(v+(force-v*(i.z?.38:.85))*dt,-15,72)
-  slip*=p.y>0?.99:p.drift?.962:m.mapId==='alpine'?.91:.72
+  slip*=p.oil||p.height>0||(!m.track&&p.y>0)?.99:p.drift?.962:m.mapId==='alpine'?.91:.72
   p.vx=v*s+slip*c;p.vz=v*c-slip*s
   p.gear=v;p.speed=Math.hypot(v,slip)
   p.roll=clamp(slip*.011,-.16,.16)
   p.tilt=clamp((prev-v)*.045,-.1,.1)
   p.skid=p.drift&&Math.abs(slip)>2?p.skid+1:0
   if(m.mode==='drift'&&p.skid&&m.tick%6===0)p.score+=Math.ceil(Math.abs(slip)*Math.min(4,1+p.skid/90))
+  if(m.track)driveTrack(m,p)
+  else {
   const limit=m.mode==='derby'?72:177
   for(const k of ['x','z']){
     const next=p[k]+p['v'+k]*dt
@@ -94,9 +101,11 @@ function move(m,p,i,crew){
   if(!p.y&&p.speed>15&&f.ramps.some(q=>distance(p,q)<3.4))p.vy=9
   p.vy-=dt*24;p.y=Math.max(0,p.y+p.vy*dt)
   if(!p.y)p.vy=0
+  }
   p.s+=p.speed*dt
-  for(const q of f.crates)if(q.ready<=m.tick&&distance(p,q)<8&&!p.device){p.device=q.item;q.ready=m.tick+360}
+  for(const q of f.crates)if(q.ready<=m.tick&&distance(p,q)<(p.magnet?23:8)&&!p.device){p.device=q.item;q.ready=m.tick+360;if(m.track)q.item=nextTool(q.item)}
   if(p.device&&(i.use||i.useTap||i.fire)){
+    deploy(m,p,crew)
     if(p.device==='Surge')p.boost=1.3
     if(p.device==='Shield')p.guard=5
     if(p.device==='Shock')for(const q of crew)if(q!==p&&!q.guard&&distance(q,p)<35){q.vx*=-.27;q.vz*=-.27;q.bump=.5}
@@ -106,7 +115,7 @@ function move(m,p,i,crew){
   i.useTap=false
   if(racing(m.mode)){
     const gates=f.markers
-    if(distance(p,gates[p.gate%gates.length])<12){
+    if(p.cut||distance(p,gates[p.gate%gates.length])<(m.track?15:12)){
       p.gate++
       m.events.push({type:'lap',id:p.id})
       if(p.gate>=2*gates.length&&m.mode!=='knockout'){
@@ -147,6 +156,7 @@ function bump(m,p,q){
 export function motorStep(m,inputs){
   const f=m.event,active=m.players.filter(p=>!p.left)
   const crew=active.filter(p=>!p.out&&!p.finish)
+  gadgets(m,crew)
   for(const [j,p] of crew.entries())move(m,p,p.bot?auto(m,p,j,crew):inputs.get(p.id)||empty(),crew)
   for(let j=0;j<crew.length;j++)for(let k=j+1;k<crew.length;k++)bump(m,crew[j],crew[k])
   if(m.mode==='case'){

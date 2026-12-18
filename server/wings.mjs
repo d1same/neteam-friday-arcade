@@ -15,7 +15,7 @@ function obstacle(field,p,radius) {
 }
 
 export function flightSpawn(m,p,index) {
-  if(m.mode!=='rings'&&m.mode!=='wings')p.faction??=m.mode==='boss'?0:index%2
+  if(!['rings','wings','ravine','meteor'].includes(m.mode))p.faction??=['boss','survival','invasion'].includes(m.mode)?0:index%2
   p.gate??=0;p.flare=0;p.regen=0
   const angle=tau*(index*4%9)/9+p.deaths*1.7
   const x=145*Math.cos(angle), z=118*Math.sin(angle), y=22*Math.sin(3*angle)
@@ -34,14 +34,14 @@ function bot(m,p,n,active) {
   const skill=m.skill.get(p.id), t=m.tick*dt+n*2.3
   const q=active.filter(q=>q!==p && !q.dead && (p.faction==null||q.faction!==p.faction)).sort((a,b)=>dist(p,a)-dist(p,b))[0]
   const objective=airTarget(m,p)
-  const target=(objective&&(!q||m.mode==='rings'||n%2||dist(p,q)>60)?objective:q)||{x:50*Math.cos(t*.3),z:50*Math.sin(t*.3),y:0}
+  const target=(objective&&(!q||['rings','ravine','soccer'].includes(m.mode)||n%2||dist(p,q)>60)?objective:q)||{x:50*Math.cos(t*.3),z:50*Math.sin(t*.3),y:0}
   const aim=delta(p,target), d=length(aim)
   const spread=.115-.075*skill
   const yaw=Math.atan2(aim.x,aim.z)+Math.sin(t*3.1)*spread
   const pitch=Math.atan2(aim.y,Math.hypot(aim.x,aim.z))+Math.cos(t*2.67)*spread
   const steer=clamp(Math.atan2(Math.sin(yaw-p.yaw),Math.cos(yaw-p.yaw)),-.041,.041)
   return {...empty(),yaw:p.yaw+steer,pitch:p.pitch+clamp(pitch-p.pitch,-.024,.024),
-    x:objective===target?0:Math.sin(t*.82)*.68,z:objective===target&&!m.event.vessels?(d>6?.8:0):d>42?.72:d<23?-.37:.24,
+    x:objective===target?0:Math.sin(t*.82)*.68,z:objective===target&&!m.event.vessels?(d>6||m.mode==='soccer'?.8:0):d>42?.72:d<23?-.37:.24,
     fire:!!(q||objective) && d<120 && Math.abs(steer)<.04 && Math.sin(t*1.3)>-.24,
     dash:d>145 && Math.cos(t)>.95, hook:skill>.45 && Math.sin(t*.63)>.984}
 }
@@ -128,7 +128,7 @@ function weapons(m,p,i,active){
 }
 function advance(m,b,active,damage){
   b.life-=dt
-  const shooter=b.id==='sentinel'?{id:'sentinel',faction:1,score:0,streak:0,hits:0,top:0}:active.find(q=>q.id===b.id)
+  const shooter=['sentinel','defender'].includes(b.id)?{id:b.id,faction:+(b.id==='sentinel'),score:0,streak:0,hits:0,top:0}:active.find(q=>q.id===b.id)
   if(!shooter||b.life<=0)return false
   const q=b.target && active.find(q=>q.id===b.target&&!q.dead)
   if(q){
@@ -174,7 +174,7 @@ export function flyStep(m,inputs,damage) {
     frames.push([p,i])
   }
   for(const [p,i] of frames){
-    if(m.mode!=='rings')weapons(m,p,i,active)
+    if(!['rings','ravine','soccer','meteor'].includes(m.mode))weapons(m,p,i,active)
     i.tap=false
   }
   m.bolts=m.bolts.filter(b=>advance(m,b,active,damage))

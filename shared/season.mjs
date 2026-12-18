@@ -1,11 +1,12 @@
 // Keys are stable for saved standings. Families select a simulation, not just a title.
+import {flightModes} from './expansion.mjs'
 export const catalog = {
  pulse: {
-  arsenal:['Arsenal','Pick a weapon with 1–6. Hold fire to charge Singularity. Gravity pushes rivals or launches you.'],
+  arsenal:['Arsenal','1–9 select. Hold fire to charge Black Hole. Hammer pushes rivals. Railgun pierces a line of players.'],
   departments:['IT Departments','Three crews. Occupy the lit zone alone to earn points. The zone moves every 20 seconds.'],
   infected:['Infected','Red carriers spread the infection by tagging survivors. Stay clear until time runs out.'],
   escort:['Protect the CEO','Cyan escorts the gold CEO to the beacon. Amber must tag the CEO before extraction.'],
-  ladder:['Gun Progression','Earn a tag with each of the six weapons in order. First through the arsenal wins.'],
+  ladder:['Gun Progression','Earn a tag with each of the nine weapons in order. First through the arsenal wins.'],
   hide:['Hide & Seek','One seeker. Hide during the opening 15 seconds. A tag sends a hider out for the round.'],
   props:['Prop Hunt','Hide as office equipment. Press E to change disguise. One hunter has 90 seconds after setup.'],
   roof:['King of the Roof','Control the gold rooftop zone uncontested. Gravity weapons knock rivals away.'],
@@ -27,6 +28,7 @@ export const catalog = {
   cargo:['Cargo Escort','Escort the convoy to the far beacon. Amber fighters try to shoot it down.'],
   rings:['Air Race','Thread the rings in order. Complete two circuits. Weapons off.'],
   siege:['Mothership','Destroy the opposing command ship while defending your own. Charge for extra damage.'],
+  ...flightModes,
   boss:['Raid','All pilots against the Sentinel. Break its hull together and dodge automatic turret fire.']
  }
 }
@@ -47,7 +49,7 @@ export const skies={
  volcano:['Volcanic Island','harbor','A chain of volcanic spires above the lava.'],
  frost:['Frozen Planet','ridge','Climb over a glacial ridge or fly the low route.']
 }
-export const weapons=['Photon X1','Arc Rifle','Prism','Singularity','Pulse Scatter','Gravity']
+export const weapons=['Photon X1','Thunderbolt','Prism','Black Hole','Pulse Scatter','Gravity Hammer','Solar Cannon','Railgun','Dual Lasers']
 export const cars=['GT','Hyper','Muscle','Utility','Pickup','Kart','Service van']
 export const roles=['Sysadmin','Developer','Network','Reception','Director','Intern','Technician','Security','Remote']
 export const series=[

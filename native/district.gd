@@ -27,6 +27,9 @@ func build(w,free):
  wheel.position=Vector3(0,-.465,-.42)
  wheel.scale=Vector3.ONE*.85
  for o in cockpit.find_children("*","MeshInstance3D",true,false):o.cast_shadow=0
+ if w.level.get("tour"):
+  w.expansion.track(w)
+  return
  if grid and (not w.night or w.mode=="derby"):
   w.season.streets(w)
   return
@@ -191,8 +194,10 @@ func view(w,p,dt):
  var lift=[2.76,1.45,1.18,1.31][camera]
  var pos=origin-f*back
  if not grid and camera<2:pos=w.road(p.s-back,p.lane*.91,p.y*.76)
+ if w.level.get("tour"):pos.y+=back*p.get("tilt",0)
  w.cam.position=pos+Vector3.UP*lift
  var target=origin+f*16 if grid else w.road(p.s+15,p.lane*.8,p.y*.42)
+ if w.level.get("tour"):target.y-=16*p.get("tilt",0)
  w.cam.look_at(target+Vector3.UP*(1.04 if camera>1 else .18))
  w.cam.rotate_object_local(Vector3.BACK,-p.side*.0026)
  w.cam.fov=lerpf(w.cam.fov,(66. if cab else 58.)+p.speed*.13+(6 if p.turbo else 0),minf(1,dt*6))

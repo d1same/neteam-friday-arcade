@@ -1,3 +1,4 @@
+import {officeMatch,officeStep,joinOffice} from './office.mjs'
 import {prepareFlight,flightSpawn,flyStep} from './wings.mjs'
 import {citySpawn,cityStep} from './city.mjs'
 import { prepareTeams, teamSpawn, resetRound, teamStep, relayGoal } from './teams.mjs'
@@ -96,6 +97,7 @@ function botLevel(slot, difficulty) {
   return difficulty === 'casual' ? baseline * 0.48 : difficulty === 'sharp' ? baseline + 0.28 : baseline
 }
 export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo', difficulty = 'mixed') {
+  if(game==='office')return officeMatch(createMatch('pulse',roster,'floor','solo',difficulty),mode)
   const m = {
     game,
     mode,
@@ -256,6 +258,10 @@ export function joinLive(m, user) {
     m.skill.delete(old.id)
     m.sight.delete(old.id)
     m.bolts = m.bolts.filter((b) => b.id !== old.id && b.target !== old.id)
+  }
+  if(game==='office'){
+    spawn(p,'pulse',n)
+    joinOffice(m,p,n,old)
   }
   if(game==='pulse'&&m.event)setRole(m,p,n,old)
   if(roadMode(mode))driver(m,p,n,old)
@@ -484,6 +490,7 @@ function supplies(m, p) {
 export function step(m, inputs) {
   m.tick++
   if (m.tick <= 0) return false
+  if(m.game==='office')return officeStep(m,inputs)
   if(roadMode(m.mode))return motorStep(m,inputs)
   if(airMode(m.mode))return flyStep(m,inputs,damage)
   if (m.mode === 'roam') return cityStep(m,inputs)
@@ -513,6 +520,23 @@ export function step(m, inputs) {
     const prev = p.s
     if(m.event?.hide&&p.faction&&m.tick<m.event.hide)continue
     if (m.mode === 'clash') clashInput(m, p, i, active)
+    if(m.game==='pulse'&&!p.bot&&i.hookTap&&!p.hook&&!p.hookCool&&!p.prop){
+      const ray=trace({...p,...i.hookTap},active,false,m.shattered)
+      const q=active.find(u=>u.id===ray.hit)
+      if(q&&!q.shield&&!q.dead&&(!m.team||p.team!==q.team)&&distance(p,q)<45&&(p.faction==null||q.faction!==p.faction)){
+        p.pullId=q.id;p.grabs=(p.grabs||0)+1;p.hookCool=2.5
+        i.hookTap=false;p.hookHeld=true
+        m.events.push({type:'tow',id:p.id,target:q.id})
+      }
+    }
+    if(p.pullId){
+      const q=active.find(u=>u.id===p.pullId&&!u.dead)
+      if(!q||q.dash>2||distance(p,q)<2||p.hookCool<1.88||trace({...p,yaw:direction(p,q),pitch:Math.atan2(q.y-p.y,distance(p,q))},[q],false,m.shattered).hit!==q.id)p.pullId=null
+      else{
+        const d=Math.max(1,distance(p,q))
+        q.vx=(p.x-q.x)*25/d;q.vz=(p.z-q.z)*25/d;q.vy=5+(p.y-q.y)*.44;q.launch=.21
+      }
+    }
     motion[m.game](p, i, m.tick)
     if(m.shattered) for(const [j,[x,z,width,,top,base]] of arenas[m.mapId].glass.entries()) {
       if(!m.shattered[j] && Math.abs(p.x-x)<width/2+.25 && Math.abs(p.z-z)<.52 && p.y<top && p.y+1.8>base)
@@ -606,7 +630,7 @@ export function standings(m) {
   const wonSide=p=>m.winningSide!=null&&m.winningSide===p.faction&&!p.out&&!p.converted
   const order=(a,b)=>{
     if(!m.event)return compare(m.game,a,b)
-    return Number(wonSide(b))-Number(wonSide(a)) ||
+    return (m.winners?Number(m.winners.includes(b.id))-Number(m.winners.includes(a.id)):0)||Number(wonSide(b))-Number(wonSide(a)) ||
       Number(!!a.out)-Number(!!b.out) || (b.eliminated||0)-(a.eliminated||0) ||
       (a.finish||a.raceTime||1e6)-(b.finish||b.raceTime||1e6) ||
       (b.rank||0)-(a.rank||0)||b.score-a.score||a.deaths-b.deaths
@@ -618,7 +642,7 @@ export function standings(m) {
     .sort((a, b) => (points ? points[b.team] - points[a.team] : 0) || order(a,b))
     .map((p, index, list) => {
       const place = points ? index + 1 : list.findIndex((q) => !order(p,q)) + 1
-      const win = m.winningSide!=null ? wonSide(p) : m.survivors ? !p.out : m.event ? place===1&&list.length>1&&p.score>0 : points
+      const win = m.winners?m.winners.includes(p.id):m.winningSide!=null ? wonSide(p) : m.survivors ? !p.out : m.event ? place===1&&list.length>1&&p.score>0 : points
         ? winner === p.team
         : place === 1 && (m.game === 'apex' ? !!p.finish : p.score > 0) && list.length > 1
       const score = p.score - (p.inherited || 0)
@@ -637,6 +661,7 @@ export function standings(m) {
         hits: p.hits,
         shots: p.shots,
         deaths: p.deaths,
+        grabs:p.grabs||0, damage:p.damage||0, heads:p.heads||0,
         top: p.top,
         best: p.best,
         finish: p.finish,

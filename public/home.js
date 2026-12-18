@@ -13,7 +13,8 @@ const games=[
   {accent:'#52e7ff',intro:'Grapple between rooftops, ride jump pads and land one-shot laser tags in the Neteam arena.',keys:[
     ['Move','W A S D'],['Aim','Mouse'],['Fire laser','Left click'],['Grapple','Right click'],['Jump','Space'],['Dash','Shift'],['Sight','Q'],['Upload','E']]},
   {accent:'#c89dff',intro:'Weave through asteroid fields, lock missiles onto rivals and reflect incoming fire in Sky Duel.',keys:[
-    ['Thrust / reverse','W / S'],['Strafe','A / D'],['Aim','Mouse'],['Fire','Left click'],['Charge shot','Hold Space'],['Lock-on missile','Right click'],['Reflect','E'],['Boost','Shift'],['Camera','C']]}
+    ['Thrust / reverse','W / S'],['Strafe','A / D'],['Aim','Mouse'],['Fire','Left click'],['Charge shot','Hold Space'],['Lock-on missile','Right click'],['Reflect','E'],['Boost','Shift'],['Camera','C'],['Flares','Q']]},
+  {accent:'#79efbf',intro:'Save the servers, race office chairs or pass a smoldering laptop. Eight two-minute party games for the whole team.',keys:[['Move','W A S D'],['Jump','Space'],['Interact','E'],['Dash','Shift'],['Vote','Click']]}
 ]
 let index=0, rooms=[], clients=null
 const modal=document.querySelector('dialog')
@@ -121,7 +122,7 @@ async function loadBoard(){
   }catch{if(request===n)host.textContent='Could not load the leaderboard. Check your network connection.'}
 }
 get('leader').onclick=()=>{
-  dialog('Leaderboard','<select aria-label="Game" id="filter"><option value="all">All games</option><option value="apex">Apex Rush</option><option value="pulse">Pulse Arena</option><option value="orbit">Void Shift</option></select><select aria-label="Period" id="period"><option value="all">All time</option><option value="week">Last 7 days</option></select><div id="table"></div>')
+  dialog('Leaderboard','<select aria-label="Game" id="filter"><option value="all">All games</option><option value="apex">Apex Rush</option><option value="pulse">Pulse Arena</option><option value="orbit">Void Shift</option><option value="office">Office Mayhem</option></select><select aria-label="Period" id="period"><option value="all">All time</option><option value="week">Last 7 days</option><option value="month">This month</option></select><div id="table"></div>')
   get('filter').onchange=get('period').onchange=loadBoard
   loadBoard()
 }

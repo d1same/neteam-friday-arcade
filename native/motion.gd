@@ -31,10 +31,10 @@ static func step(level,id,p,i):
  p.crouch=i.get("slide",false)
  for block in level.blocks:
   if block.size()>5 and block[5]!=null and block[5]>p.y+1.12 and block[5]<p.y+1.93 and touches(p,block):p.crouch=true
- var accel=.009 if p.slide else .29 if grounded else .0019 if p.launch>0 else .05
+ var accel=.018 if grounded and i.jump and Vector2(p.vx,p.vz).length()>10 else .009 if p.slide else .29 if grounded else .0019 if p.launch>0 else .05
  p.vx+=(x*11.-p.vx)*accel
  p.vz+=(z*11.-p.vz)*accel
- if grounded and i.jump and not p.crouch:p.vy=11.8
+ if grounded and i.jump and (not p.crouch or p.slide):p.vy=12.8 if p.slide else 11.8
  elif not grounded and i.jump and not p.get("jumpHeld") and p.get("airJump") and not p.hook and not p.crouch:
   p.airJump=false;p.vy=11.4
   if p.get("wall"):p.vx+=p.wallX*10;p.vz+=p.wallZ*10

@@ -1,12 +1,16 @@
+import {tours} from '../shared/expansion.mjs'
 import {series,districts,skies,airMode,roadMode} from '../shared/season.mjs'
 import {maps,gameModes} from '../shared/maps.mjs'
 
 export function mapFor(game,mode,id){
+  if(game==='office')return 'floor'
   if(game==='apex'){
+    if(Object.hasOwn(tours,id)&&['sprint','knockout','rally','drift'].includes(mode))return id
     if(mode==='roam')return 'neon'
     if(roadMode(mode))return Object.hasOwn(districts,id)?id:'neon'
     return Object.hasOwn(maps.apex,id)?id:'neon'
   }
+  if(mode==='ravine')return 'canyon'
   if(game==='orbit')return (airMode(mode)&&Object.hasOwn(skies,id))||Object.hasOwn(maps.orbit,id)?id:'belt'
   if(mode==='roof')return 'bridge'
   if(mode==='escort')return 'hq'

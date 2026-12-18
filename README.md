@@ -1,14 +1,14 @@
-# Neteam Arcade 5
+# Neteam Arcade 6
 
 A shared browser and Windows x64 game client for the Neteam Solutions LAN. The native Godot application renders the games, handles input and mixes the audio. A Node 24 server in Docker runs the authoritative simulation and keeps the SQLite standings. Each game supports up to nine players plus spectators.
 
 ## Install and play
 
-Open **Play in browser** on the LAN landing page or visit **/play/** in a WebGL 2 browser. Enable hardware acceleration. Click inside the game to aim and press F to go fullscreen. A refresh checks for updates. The first load fetches around 85 MB. The browser and Windows clients use the same maps, rooms and standings. Offline practice requires Windows.
+Open **Play in browser** on the LAN landing page or visit **/play/** in a WebGL 2 browser. Enable hardware acceleration. Click inside the game to aim and press F to go fullscreen. A refresh checks for updates. The first load fetches around 83 MB compressed. The browser fetches room previews on demand. The browser and Windows clients use the same maps, rooms and standings. Offline practice requires Windows.
 
 For the native app visit your LAN server from a Windows 10 or 11 PC with .NET Framework 4.8 and an OpenGL 3.3 driver. Run **Install for Windows** while connected to the LAN. The alternative **Offline MSI** contains all game files. Setup creates Desktop and Start menu shortcuts. You can uninstall from Windows Installed apps.
 
-Update all players and spectators to 5.0.0 before the next LAN session. Older clients can still access the update and profile linking screens. Accept the update offered at startup. Leave the old installation in place. For subsequent releases the app checks at launch or under **Settings → Check for updates**. The installer is tied to a specific server address and release key.
+Update all players and spectators to 6.0.0 before the next LAN session. Older clients can still access the update and profile linking screens. Accept the update offered at startup. Leave the old installation in place. For subsequent releases the app checks at launch or under **Settings → Check for updates**. The installer is tied to a specific server address and release key.
 
 To transfer a legacy browser profile, use **Link my old player** in the original browser on the original LAN address, then enter the code in **Settings** in the Windows app within two minutes. To link a second native installation, use **Get link code** on the first. Codes move access to the existing identity and do not merge separate histories. The old Windows WebView profile is separate. Version 3 starts a new native profile unless linked.
 
@@ -20,12 +20,14 @@ In **Pulse Arena**, the host can start **Friday Cup**. Everyone in the room trav
 
 The sequence is Laser Madness, Battle Racing, Prop Hunt, Team Dogfight, Infected, Demolition, Capture the Flag and Last Employee. Each round has a 90-second cap. The server saves each completed round and the final podium. Emptying the room cancels an unfinished Cup.
 
-## What to try in version 5
+## What to try in version 6
 
-* **Pulse Arena** has 14 modes and 11 locations. Try Arsenal in Data Center. Use 1–6 to switch between Photon, Arc, Prism ricochets, a charged Singularity, short-range scatter and Gravity. Press Space again in the air for a second jump. Hold Ctrl to slide or crouch. Jump at a low ledge to vault. Run into a wall while airborne to slow your fall and jump away. Steer across a grapple with A/D. Hold G to wave. In Prop Hunt, hiders can press E to change their disguise.
-* **Apex Rush** has 10 modes and 7 locations. For free steering pick Street GP, Battle Racing, Police Chase, Demolition, Drift King, Elimination or Briefcase. Follow the amber gate and the radar. W/S drive and reverse, A/D steer, Shift boosts and Space drifts. Use E on a Battle Racing pickup. Select one of seven vehicle builds in **Settings → Crew & Garage**. Weight affects turning and acceleration in the street modes.
-* **Void Shift** has 10 modes and 8 sectors. Team Dogfight, Air Superiority, Cargo Escort, Air Race, Mothership and Raid use the same full-flight controls as Sky Duel. Press Q to break missile lock, E to reflect shots and C for cockpit view. Hull repairs start after ten seconds without taking damage. In Raid all players fight a single automated Sentinel.
-* **Settings** offers nine office roles, gear, headwear and color accents. Music and announcer cues have separate switches.
+* **Pulse Arena** has 14 modes and 17 locations. Try Arsenal in Downtown Manhattan. Use 1–9 for Photon, Thunderbolt, Prism, Black Hole, Pulse Scatter, Gravity Hammer, Solar Cannon, Railgun and Dual Lasers. Inspect with I. Right-click a visible opponent at close range to pull them. A dash can break the tether. Press Space again in the air for a second jump. Hold Ctrl to slide or crouch. Jump at a low ledge to vault. Run into a wall while airborne to slow your fall and jump away. Steer across a grapple with A/D. Hold G to wave. In Prop Hunt, hiders can press E to change their disguise.
+* **Apex Rush** has 10 modes and 16 locations. Select Street GP, Battle Racing, Drift King or Elimination for the nine banked circuits. The green line cuts a corner. Battle Racing adds passing traffic and rotating EMP, rocket, oil, magnet, cloak, jump, tow cable, swap, barrier and tire pickups. For free steering pick Street GP, Battle Racing, Police Chase, Demolition, Drift King, Elimination or Briefcase. Follow the amber gate and the radar. W/S drive and reverse, A/D steer, Shift boosts and Space drifts. Use E on a Battle Racing pickup. Select one of seven vehicle builds in **Settings → Crew & Garage**. Weight affects turning and acceleration in the street modes.
+* **Void Shift** has 16 modes and 8 sectors. Protect your flight deck in Carrier Assault, run two laps through the gorge in Canyon Run, clear five Survival waves, push the ball into the opposite goal in Air Soccer, dodge impacts in Meteor Escape or hunt the shield nodes in Alien Invasion. Team Dogfight, Air Superiority, Cargo Escort, Air Race, Mothership and Raid use the same full-flight controls as Sky Duel. Press Q to break missile lock, E to reflect shots and C for cockpit view. Hull repairs start after ten seconds without taking damage. In Raid all players fight a single automated Sentinel.
+* **Office Mayhem** runs in its own room on Service Desk. Choose Printer Panic, Cable Chaos, The Floor Is Lava, Chair Racing, Server Meltdown, Find the Impostor, Hot Potato or Monday Morning. Use WASD, Shift and Space to move. E interacts with objectives. Click a nearby suspect to vote in Find the Impostor.
+* **Standings → My Career** shows ranked records, trophies, weekly goals and a rival. The monthly board starts on the first day of each UTC month. Highlights use a short local buffer, cleared on the next match. Hidden-role games disable replays.
+* **Settings** offers a pixel avatar editor, a three-second showroom benchmark, four quality levels, wheel and spoiler options, lighting and a custom plate alongside nine office roles, gear, headwear and color accents. Music and announcer cues have separate switches.
 * **Hosts** choose a mode first. The location picker shows compatible maps. In one-life modes, some late entrants have to wait for the next round. Ranked scores still require at least two human players.
 
 ## Play with colleagues

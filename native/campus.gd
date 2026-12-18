@@ -64,6 +64,7 @@ func build(w):
    w.part(w,brass,Vector3(n*2.4,4.44,s*2.36),Vector3(1.76,.14,.18))
   for z in [14,20,26,32]:
    w.part(w,"#42535f",Vector3(0,.016,z*s),Vector3(1.62,.018,.24),Vector3(0,0,0))
+func glass(w):
  for i in w.level.glass.size():
   var b=w.level.glass[i]
   var h=b[4]-b[5]

@@ -98,7 +98,7 @@ func plane(w,p):
  planes[p.id]=data
  return data
 func explosion(e):
- if e.type=="tag":bursts.append([pt(e),0.])
+ if e.type in ["tag","shock"]:bursts.append([pt(e),0.])
 func update(w,frame,p,dt):
  var pos=pt(p)
  var axis=Basis.from_euler(Vector3(-p.pitch,p.yaw,0.))
@@ -137,6 +137,12 @@ func update(w,frame,p,dt):
   a.tag.visible=not local and visible_from(w,pos,pt(q))
   a.r.position=pt(q)
   a.r.rotation=Vector3(-q.pitch,q.yaw,q.bank+TAU*smoothstep(0.,.55,q.roll))
+  if a.r.visible and w.quality and (q.get("launch") or absf(q.bank)>.4):
+   for side in [-1,1]:
+    var wingtip=pt(q)+a.r.basis*Vector3(side*2.65,.06,-1.68)
+    var vapor=w.prop("vapor"+str(side)+q.id,"+#a3d7ed",wingtip,Vector3(.042,.042,6.6))
+    vapor.position-=a.r.basis.z*3.2
+    vapor.rotation=a.r.rotation
   for j in a.jets:
    var length=(6. if q.launch else 1.24+Vector3(q.vx,q.vy,q.vz).length()*.042)+.22*sin(w.elapsed*57.)
    j.material_override.set_shader_parameter("damaged",q.hp<=2)

@@ -1,3 +1,4 @@
+import {office,toursById} from '../shared/expansion.mjs'
 import {maps,archived,gameModes,flightField,sites} from '../shared/maps.mjs'
 import {districts,skies,weapons,cars,roles,series} from '../shared/season.mjs'
 import {sector3D} from '../shared/air.mjs'
@@ -6,14 +7,17 @@ import {copyFileSync,writeFileSync,mkdirSync} from 'node:fs'
 import {build} from 'esbuild'
 const dir='native/art'
 mkdirSync(dir,{recursive:true})
-for(const name of ['company.png',...'facade skyline orbital galaxy harbor ridge midnight coast vanguard apex orbit cladding asphalt deck cement basalt freight visor crew'.split(' ').map(n=>n+'.webp')])copyFileSync('public/'+name,dir+'/'+name)
+for(const name of ['company.png','office.webp',...'facade skyline orbital galaxy harbor ridge midnight coast vanguard apex orbit cladding asphalt deck cement basalt freight visor crew'.split(' ').map(n=>n+'.webp')])copyFileSync('public/'+name,dir+'/'+name)
 for(const [k,track] of Object.entries(maps.apex)){
  track.path=Array.from({length:1400},(_,i)=>{
    const {x,z,angle}=track.road(i*track.length/1400)
    return [x,z,angle].map(x=>+x.toFixed(5))
  })
 }
+games.office=office
+maps.office={floor:maps.pulse.floor}
 for(const [id,[name,sky,hint]] of Object.entries(districts))maps.apex[id]={name,sky,hint,roadOnly:true}
+Object.assign(maps.apex,toursById)
 for(const [id,[name,sky,hint]] of Object.entries(skies))maps.orbit[id]={name,sky,hint,airOnly:true}
 for(const id of Object.keys(maps.orbit))maps.orbit[id].air=sector3D(id)
 for(const group of Object.values(maps))for(const id in group)copyFileSync('public/map-'+id+'.webp',dir+'/'+id+'-map.webp')

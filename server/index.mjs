@@ -40,7 +40,7 @@ const server = http.createServer((req, res) => {
     const state = [...rooms.values()].map(r=>({game:r.game, playing:!!r.match, seats:r.members.length}))
     const result = { online, rooms:state }
     if (game==='all' || rooms.has(game)) {
-      const week = params.get('period')==='week'
+      const week = params.get('period')==='month'?'month':params.get('period')==='week'
       result.board = scores.read(game==='all'?'':game,week,false).board.slice(0,10)
         .map(({name,played,wins,xp})=>({name,played,wins,xp}))
     }
@@ -97,7 +97,7 @@ const server = http.createServer((req, res) => {
     return createReadStream(path).pipe(res)
   }
   const mime = types[extname(file)]
-  if (practice || !['index.html','credits.txt','company.png','vanguard.webp','apex.webp','orbit.webp','condensed.woff2','inter.woff2','home.css','home.js'].includes(file) || !mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
+  if (practice || (!/^map-[a-z0-9]+\.webp$/.test(file) && !['index.html','credits.txt','company.png','office.webp','vanguard.webp','apex.webp','orbit.webp','condensed.woff2','inter.woff2','home.css','home.js'].includes(file)) || !mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
     res.writeHead(404)
     return res.end()
   }
@@ -129,12 +129,12 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server, maxPayload: 2048 })
 const users = new Map(),
   rooms = new Map(
-    Object.keys(games).map((game) => [
+    [...Object.keys(games),'office'].map((game) => [
       game,
       {
         game,
         mode: defaultMode[game],
-        mapId: game === 'apex' ? 'neon' : Object.keys(maps[game])[0],
+        mapId: game==='office'?'floor':game === 'apex' ? 'neon' : Object.keys(maps[game])[0],
         members: [],
         spectators: new Set(),
         waiting: [],
@@ -148,7 +148,7 @@ const users = new Map(),
 const send = (u, data) => {
   if (u?.ws?.readyState === 1) u.ws.send(JSON.stringify(data))
 }
-const profile = ({ id, name, avatar, game, car, style, hair, kit }) => ({ id, name, avatar, game, car, style, hair, kit })
+const profile = ({ id, name, avatar, game, car, style, hair, kit, rim,spoiler,glow,plate,badge }) => ({ id, name, avatar, game, car, style, hair, kit,rim,spoiler,glow,plate,badge })
 const bots = ['Flux', 'Dash', 'Glitch', 'Bit', 'Echo', 'Nova', 'Switch', 'Pixel']
 function lobby() {
   const online = [...users.values()]
@@ -173,7 +173,7 @@ function sendStart(u, r) {
   const match = r.match
   send(u, {
     type: 'start',
-    game: match.game, room:r.game, air:match.air, cup:r.cup?r.cup.round+1:0,
+    saboteur:match.secret===u.id,game: match.game, room:r.game, air:match.air, cup:r.cup?r.cup.round+1:0,
     seats: match.seats,
     mode: match.mode,
     mapId: match.mapId,
@@ -278,9 +278,15 @@ function start(r) {
   if (r.match || !r.members.length) return
   const {game,mode,mapId}=r.cup?fixture(r.cup):r
   const roster = r.members.map(profile)
+  if(['teams','ctf','relay','squad','siege','carrier','control','cargo','soccer'].includes(mode)){
+    const ranks=roster.map(p=>({...p,rate:scores.rating(p.id)})).sort((a,b)=>b.rate-a.rate)
+    // Snake draft for alternating team slots, preserving the host in the lobby.
+    for(let i=2;i+1<ranks.length;i+=4)[ranks[i],ranks[i+1]]=[ranks[i+1],ranks[i]]
+    roster.splice(0,roster.length,...ranks.map(({rate,...p})=>p))
+  }
   for (let i = 0; i < Math.min(Math.max(r.cup?1:0,r.bots), 9 - r.members.length); i++)
     roster.push({ name: bots[i], id: 'bot' + i, bot: true, avatar: i + 1,car:i%7,style:i%5,hair:i%4,kit:i%5 })
-  if (['teams','relay','ctf','departments','hide','props','infected','escort','last','derby','chase','knockout','squad','control','siege','cargo'].includes(mode) && roster.length < 2)
+  if (['teams','relay','ctf','departments','hide','props','infected','escort','last','derby','chase','knockout','squad','control','siege','cargo','carrier','soccer','impostor','potato'].includes(mode) && roster.length < 2)
     return send(r.members[0], {
       type: 'error',
       message: 'Add at least one bot or another player for a team match.',
@@ -310,7 +316,9 @@ function update(u, d) {
           .slice(0, 16)
       : ''
   u.name = name || 'Player ' + u.id.slice(0, 3).toUpperCase()
-  for(const [k,max] of Object.entries({car:6,style:4,hair:3,kit:4}))u[k]=Math.round(number(d[k],0,max))
+  for(const [k,max] of Object.entries({car:6,style:4,hair:3,kit:4,rim:2,spoiler:2,glow:3}))u[k]=Math.round(number(d[k],0,max))
+  u.badge=typeof d.badge==='string'&&/^[0-6]{64}$/.test(d.badge)?d.badge:''
+  u.plate=typeof d.plate==='string'?d.plate.toUpperCase().replace(/[^0-9A-Z -]/g,'').slice(0,8):''
   u.avatar = Math.round(number(d.avatar, 0, 8))
 }
 const deviceId = (key) => createHash('sha256').update(key).digest('hex').slice(0, 14)
@@ -359,7 +367,7 @@ wss.on('connection', (ws) => {
       if (d.type !== 'hello' || typeof d.key !== 'string' || !/^[a-f0-9]{32}$/.test(d.key)) return ws.close()
       const id = scores.linkedPlayer(deviceId(d.key))
 
-      const compatible = d.protocol === 50
+      const compatible = d.protocol === 60
       const existing = users.get(id)
       if (!compatible && (existing?.game || existing?.watching || existing?.queued)) {
         ws.send(JSON.stringify({ type: 'error', message: 'Open Settings and check for updates to play on this LAN.' }))
@@ -395,7 +403,14 @@ wss.on('connection', (ws) => {
     const r = rooms.get(u.game)
     if (d.type === 'pairCode' || d.type === 'pair') return pair(u, d)
     if (d.type === 'loaded') r?.match?.loading.delete(u.id)
-    if (d.type === 'ping') send(u, { type: 'pong', now: d.now })
+    if(d.type==='ping')send(u,{type:'pong',now:Number.isFinite(d.now)?d.now:0})
+    if(d.type==='invite'&&r&&!r.match&&u.compatible&&performance.now()>(u.invited||0)){
+      const other=users.get(d.id)
+      if(other&&other!==u&&!other.game&&!other.queued&&!other.watching){
+        send(other,{type:'invite',game:r.game,name:u.name})
+        u.invited=performance.now()+3500
+      }
+    }
     if (d.type === 'profile' && !r?.match) {
       update(u, d)
       lobby()
@@ -415,10 +430,10 @@ wss.on('connection', (ws) => {
     }
     if (d.type === 'scores')
       send(u, {
-        type: 'scores', cups:scores.cups(!!d.practice),
+        type: 'scores', profile:scores.profile(u.id),cups:scores.cups(!!d.practice),
         ...scores.read(
           rooms.has(d.game) ? d.game : '',
-          !!d.week,
+          d.month?'month':!!d.week,
           !!d.practice,
           typeof d.mapId === 'string' ? d.mapId : '',
           typeof d.mode === 'string' ? d.mode : '',
@@ -550,7 +565,7 @@ setInterval(() => {
       } else if (m.tick % (m.game === 'apex' ? 3 : 2) === 0) {
         const { tick, end, players, events, cores, bolts } = m
         const msg = JSON.stringify(
-          { type: 'frame', event:m.event, loading, shattered: m.shattered, traffic: m.traffic, team: m.team, flux: m.flux, respawns: m.respawns, tick, end, players, events, cores, bolts },
+          { type: 'frame', seq:m.seq=(m.seq||0)+1, event:m.event, loading, shattered: m.shattered, traffic: m.traffic, team: m.team, flux: m.flux, respawns: m.respawns, tick, end, players, events, cores, bolts },
           (_, v) => (typeof v === 'number' ? Math.round(v * 10000) / 10000 : v),
         )
         for (const { ws } of [...r.members, ...r.spectators])

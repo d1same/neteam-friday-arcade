@@ -95,7 +95,8 @@ func update(a,p,dt):
  sk.reset_bone_poses()
  anim.advance(dt)
  var pelvis=bones.Hips
- var offset=Vector3(sway,pelvis_y-drop,0.)
+ var seated=a.get("seated",false)
+ var offset=Vector3(sway,.58 if seated else pelvis_y-drop,0.)
  var parent=sk.get_bone_parent(pelvis)
  if parent>=0:offset=sk.get_bone_global_pose(parent).affine_inverse()*offset
  sk.set_bone_pose_position(pelvis,offset)
@@ -137,10 +138,12 @@ func update(a,p,dt):
   var raised=s>0
   var fly=Vector3(.134*s,ankle+(.31 if raised else .17),(.193 if raised else -.31)-.194*cable)
   foot=foot.lerp(fly,airborne)
+  if seated:foot=Vector3(.19*s,.19,.48)
   solve(limb.leg,foot,Vector3(s*.16,0,1))
   orient(limb.leg.end,Basis(Vector3.RIGHT,.42*lift*steps+.33*airborne)*limb.foot)
   var grip=Vector3(.069,-.117,.167) if s>0 else Vector3(-.044,-.125,-.086)
   var grip_at=a.rifle.position+a.rifle.basis*grip
+  if not a.rifle.visible:grip_at=Vector3(.31*s,.79,.27 if seated else steps*along*.26)
   if p.get("emote") and s>0:grip_at=Vector3(.4+.14*sin(elapsed*12),1.86,.12)
   solve(limb.arm,grip_at,Vector3(s*.6,-1,-.36))
   # Orient the palm from the knuckle plane rather than the forearm axis.

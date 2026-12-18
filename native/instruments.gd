@@ -10,6 +10,9 @@ func update_data(w,p,f):
  game_world=w
  pilot=p
  packet=f
+ if w.level.get("tour") and path.is_empty():
+  for q in w.level.path:path.append(centre+Vector2(q[0],q[2])/3.)
+  path.append(path[0])
  if not w.wings and not w.roam and path.is_empty():
   for i in 161:
    var v=w.point(w.level.length*i/160.)
@@ -20,7 +23,7 @@ func _draw():
  if not is_instance_valid(w) or not pilot:return
  draw_circle(centre,91,Color("#041024cc"))
  draw_arc(centre,91,0,TAU,64,Color("#90c1d973"),1.6,true)
- if w.roam:
+ if w.roam and not w.level.get("tour"):
   for i in range(-2,3):
    var p=Vector2(i*28,58)
    draw_line(centre+p,centre+p*Vector2(1,-1),Color("#678194"),8.)
@@ -34,11 +37,15 @@ func _draw():
   draw_polyline(path,Color("#5c7c96"),7.,true)
   draw_polyline(path,Color("#cceafa"),2.,true)
   draw_circle(path[0],4.5,orange)
+ if w.level.get("tour"):
+  var i=int(w.level.cut.corner)
+  draw_line(path[i-5],path[i+5],Color("#56ef93"),3.,true)
  if packet.get("event"):
   var gates=packet.event.markers
   if gates.size()>0:
    var goal=gates[int(pilot.get("gate",0))%gates.size()]
    if w.mode=="case" and packet.event.get("carrier"):goal=gates[1]
+   if packet.event.get("ball"):goal=packet.event.ball
    var spot=centre+Vector2(goal.x,goal.z)/3.
    if w.wings:
     var rel=w.cam.global_basis.transposed()*Vector3(goal.x-pilot.x,goal.y-pilot.y,goal.z-pilot.z)
@@ -46,7 +53,7 @@ func _draw():
    draw_arc(spot,7,0,TAU,16,orange,3.,true)
  var own
  for q in packet.players:
-  if q.get("left") or q.dead:continue
+  if q.get("left") or q.dead or (q.id!=pilot.id and q.get("cloak")):continue
   var v
   if w.wings:
    var target=Vector3(q.x,q.y,q.z)

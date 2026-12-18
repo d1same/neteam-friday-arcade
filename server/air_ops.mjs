@@ -1,3 +1,4 @@
+import {missions,missionTick,strike} from './sorties.mjs'
 const distance=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)
 const ring=(x,y,z,r)=>({x,y,z,r})
 export function setupOps(m){
@@ -15,28 +16,30 @@ export function setupOps(m){
   if(mode==='siege')f.vessels=[-1,1].map((s,side)=>({...ring(s*127,32,0,13),side,hp:100}))
   if(mode==='boss')f.vessels=[{...ring(0,38,0,14),side:1,hp:40+25*m.players.length}]
   m.end=mode==='cargo'?60*105:60*180
+  missions(m)
 }
 export function airTarget(m,p){
   const f=m.event
   if(!f)return null
-  if(f.vessels)return f.vessels.find(v=>v.side!==p.faction)
+  if(f.ball)return f.ball
+  if(f.vessels)return f.vessels.filter(v=>v.side!==p.faction&&v.hp>0).sort((a,b)=>Number(b.kind==='node')-Number(a.kind==='node')||distance(p,a)-distance(p,b))[0]
   if(m.mode==='control')return f.markers[0]
-  if(m.mode==='rings')return f.markers[p.gate%f.markers.length]
+  if(['rings','ravine'].includes(m.mode))return f.markers[p.gate%f.markers.length]
 }
 export function hitShip(m,p,b){
   for(const v of m.event?.vessels||[]){
     if(p.faction===v.side||distance(b,v)>v.r)continue
-    v.hp=Math.max(0,v.hp-b.power)
-    p.hits++;p.score+=b.power
-    m.events.push({type:'hit',id:p.id})
-    return true
+    if(v.hp<=0)continue
+    return strike(m,v,p,b)
   }
   return false
 }
 export function airRules(m,active){
   const {mode,tick,event:f}=m
   if(!f)return tick>=m.end||active.some(p=>p.score>=30)
-  if(mode==='rings'){
+  const extra=missionTick(m,active)
+  if(extra!=null)return extra
+  if(mode==='rings'||mode==='ravine'){
     for(const p of active)if(!p.dead&&!p.raceTime&&distance(p,airTarget(m,p))<11){
       p.gate++;p.score+=3
       m.events.push({type:'lap',id:p.id})

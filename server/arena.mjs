@@ -47,7 +47,7 @@ export function arenaBot(m,p,i,k) {
       i.x=Math.sin(m.tick*.021)*.43
     }
   }
-  if(m.mode==='arsenal')i.weapon=k%6
+  if(m.mode==='arsenal')i.weapon=k%9
   const hide=seek(m.mode)
   if(hide&&!p.faction && m.tick>720 && !p.launch)return {...empty(),yaw:p.yaw}
   if(hide&&p.faction && m.tick<900)return empty()
@@ -73,7 +73,7 @@ export function arenaControl(m,p,i) {
     if(m.tick<900)return {...empty(),yaw:p.yaw}
   }
   if(m.mode==='arsenal')p.weapon=i.weapon||0
-  if(m.mode==='ladder')p.weapon=Math.min(5,p.score)
+  if(m.mode==='ladder')p.weapon=Math.min(8,p.score)
   if(p.weapon===3&&!p.bot){
     i.tap=false
     if(i.cancelCharge){p.energy=0;return {...i,fire:false}}
@@ -85,6 +85,7 @@ export function arenaControl(m,p,i) {
   }else p.energy=0
   return i
 }
+function lenWithin(gun,a,b){return Math.hypot(...a.map((v,k)=>v-b[k]))<=([160,36,160,160,22,9,160,160,160][gun])}
 function push(p,a,speed){
   p.vx+=Math.sin(a)*speed;p.vz+=Math.cos(a)*speed;p.vy=10;p.launch=.55
 }
@@ -101,7 +102,7 @@ function hit(m,p,q,amount,damage) {
 }
 export function fireArena(m,p,i,damage,shatter) {
   const gun=p.weapon||0
-  p.cool=p.bot?1.78-.74*m.skill.get(p.id)+(m.skill.get(p.id)<.18?.35:0):[.57,.137,.76,.81,.86,.78][gun]
+  p.cool=p.bot?1.78-.74*m.skill.get(p.id)+(m.skill.get(p.id)<.18?.35:0):[.57,.103,.76,.81,.86,.78,.98,1.12,.174][gun]
   const {source,targets,rewound}=replayView(m,p,i)
   const opponents=targets.filter(q=>opposing(p,q)&&!q.out)
   const energy=p.energy||0
@@ -113,14 +114,39 @@ export function fireArena(m,p,i,damage,shatter) {
     if(j){aim.yaw+=.092*Math.cos(j*Math.PI/3);aim.pitch+=.092*Math.sin(j*Math.PI/3)}
     for(let bounce=0;bounce<=(gun===2?1:0);bounce++){
       const {hit:id,from,to,pane}=trace(aim,opponents,false,m.shattered)
-      if(pane!=null)shatter(m,p,pane,to)
+      if(pane!=null&&lenWithin(gun,from,to))shatter(m,p,pane,to)
       const len=Math.hypot(...from.map((v,k)=>v-to[k]))
       const victim=m.players.find(q=>q.id===id)
       const shield=!!victim&&(!!victim.shield||!!targets.find(q=>q.id===id)?.shield)
-      const end=gun===4&&len>22?from.map((v,k)=>v+(to[k]-v)*22/len):to
+      const seen=targets.find(q=>q.id===id)
+      const head=!!seen&&!shield&&!seen.prop&&to[1]-seen.y>(seen.crouch?.88:1.48)
+      const reach=gun===4?22:gun===1?36:gun===5&&m.mode!=='roof'?9:160
+      const end=len>reach?from.map((v,k)=>v+(to[k]-v)*reach/len):to
+      if(head&&len<=reach&&!j){p.heads=(p.heads||0)+1;m.events.push({type:'head',id:p.id,target:id})}
+      if(gun===7&&id&&!shield){
+        let remaining=opponents.filter(q=>q.id!==id)
+        for(let n=0;n<3;n++){
+          const next=trace(aim,remaining,false,m.shattered)
+          m.events.push({type:'ray',from,to:next.to,id:p.id,gun,bounce:1})
+          if(!next.hit)break
+          hit(m,p,m.players.find(q=>q.id===next.hit),3,damage)
+          remaining=remaining.filter(q=>q.id!==next.hit)
+        }
+      }
+      if(gun===6){
+        m.events.push({type:'shock',id:p.id,x:to[0],y:to[1],z:to[2]})
+        for(const q of m.players){
+          if(q===p||q===victim||q.left||q.dead||!opposing(p,q))continue
+          const d=Math.hypot(q.x-to[0],q.y+1-to[1],q.z-to[2])
+          if(d<6){
+            const center={x:to[0],z:to[2]}
+            push(q,direction(center,q),18);hit(m,p,q,d<3?3:1,damage)
+          }
+        }
+      }
       m.events.push({type:'ray',from,to:end,id:p.id,shield,rewound,gun,bounce,pellet:j})
       if(gun===5){
-        if(victim&&!shield)push(victim,source.yaw,33)
+        if(victim&&end===to&&!shield)push(victim,source.yaw,33)
         if(len<8 || source.pitch<-.6)push(p,source.yaw,-21)
       }
       if(gun===3&&energy>=30){
@@ -134,7 +160,7 @@ export function fireArena(m,p,i,damage,shatter) {
         }
       }
       // Gravity in King of the Roof displaces targets instead of tagging.
-      if(!shield&&end===to&&m.mode!=='roof')hit(m,p,victim,gun===1||gun===4?1:gun===3&&energy<30?2:3,damage)
+      if(!shield&&end===to&&m.mode!=='roof')hit(m,p,victim,head?3:gun===1||gun===8||gun===4?1:gun===3&&energy<30?2:3,damage)
       if(gun!==2 || id || pane!=null || bounce || len>155)break
       // Probe the two tangents at the impact point to recover the face normal.
       const d=to.map((v,k)=>(v-from[k])/len)
@@ -201,6 +227,6 @@ export function arenaRules(m,active){
       for(const p of remaining)p.score+=20
       m.survivors=true;return true
     }
-  }else if(active.some(p=>p.score>=(mode==='ladder'?6:20)))return true
+  }else if(active.some(p=>p.score>=(mode==='ladder'?9:20)))return true
   return tick>=m.end
 }

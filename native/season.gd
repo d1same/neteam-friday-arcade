@@ -1,5 +1,5 @@
 extends RefCounted
-const colors=["#42e9ed","#70ff87","#fe70e6","#ab78ff","#ff6632","#fff16a"]
+const colors=["#42e9ed","#70ff87","#fe70e6","#ab78ff","#ff6632","#fff16a","#ffa63d","#80b4ff","#ff396f"]
 const steel="#263542"
 const ink="#0b1620"
 const lit="+#ffa13f"
@@ -12,28 +12,11 @@ var last_gun=-1
 func build(w):
  if w.game!="pulse":return
  var id=w.map_id
- for j in 6:
-  var kit=w.group(w.gun)
+ for j in 9:
+  var kit=load("res://models/optic%d.glb"%j).instantiate()
+  w.gun.add_child(kit)
   attachments.append(kit)
   kit.visible=false
-  if not j:continue
-  var pigment="+"+colors[j]
-  var len=[0,.29,.52,.47,.24,.34][j]
-  var count=[0,2,1,1,5,3][j]
-  for n in count:
-   var a=TAU*n/count
-   var axis=Vector3(cos(a),sin(a),0)*(.074 if count>1 else 0)
-   var barrel=Vector3(0,.026,-.69)+axis
-   var turn=Vector3(PI/2,0,0)
-   w.part(kit,steel,barrel,Vector3(.084,len,.084),turn,"tube")
-   w.part(kit,pigment,barrel-Vector3.BACK*len*.5,Vector3(.075,.013,.075),turn,"ring")
-   if j in [2,3,5]:
-    for m in (7 if j!=5 else 3):
-     var r=.20+m*.013 if j!=5 else .11
-     w.part(kit,pigment if m%2 else steel,barrel+Vector3.BACK*(m*.038-.18),Vector3(r,.21,r),turn,"ring")
-  if j==2:
-   w.part(kit,ink,Vector3(0,.15,-.32),Vector3(.12,.31,.12),Vector3(PI/2,0,0),"tube")
-   w.part(kit,pigment,Vector3(0,.15,-.163),Vector3(.09,.012,.09),Vector3(PI/2,0,0),"tube")
  if id in ["data","warehouse","after","hq"]:
   for j in range(-3,4):
    w.part(w,steel,Vector3(j*12,13,0),Vector3(.4,.51,89))
@@ -76,7 +59,7 @@ func weapon(w,p,burst):
   w.rig.material_override.set_shader_parameter("hue",Color(colors[id]))
   for o in [w.flash,w.lens,w.cell]:o.material_override.set_shader_parameter("tint",Color(colors[id]))
   w.lamp.light_color=Color(colors[id])
- w.gun.rotation.x+=burst*[.01,.004,.02,.038,.056,.07][id]
+ w.gun.rotation.x+=burst*[.01,.004,.02,.038,.056,.07,.09,.105,.014][id]
  if id==3:
   attachments[id].rotation.z=w.elapsed*(1.+p.get("energy",0)*.14)
   w.cell.material_override.set_shader_parameter("energy",.44+p.get("energy",0)*.044)
@@ -253,8 +236,8 @@ void fragment(){
    var a=j*TAU/80
    var v=Vector3(sin(a)*245,-67,cos(a)*215)
    if id in ["cloud","storm"]:
-    w.part(w,shade,v+Vector3.UP*w.rng.randf_range(0,37),Vector3(128,38,70),Vector3.ZERO,"orb")
-   else:w.part(w,"basalt",v,Vector3(75,w.rng.randf_range(110,252),56),Vector3(.12,0,.12),"orb")
+    w.part(w,shade,v+Vector3.UP*w.rng.randf_range(0,37),Vector3(128,38,70),Vector3.ZERO,"bluff")
+   else:w.part(w,"basalt",v,Vector3(75,w.rng.randf_range(110,252),56),Vector3(.12,0,.12),"bluff")
  for a in w.level.air.rocks:
   var v=Vector3(a[0],a[1],a[2])
   var d=a[3]*1.84
@@ -275,52 +258,42 @@ void fragment(){
    if id=="frost":w.part(w,"#defafb",v+Vector3.UP*9,Vector3(d*.86,11,d*.91),Vector3.ZERO,"orb")
 
 func vehicle(w,p,c):
- var model=int(p.get("car",0))
- var car=load("res://models/car.glb").instantiate()
- if model==0:return car
+ var id=int(p.get("car",0))
+ var car=load("res://models/"+["car","ns_hyper","ns_muscle","ns_utility","ns_truck","ns_kart","ns_service"][id]+".glb").instantiate()
  var body=Node3D.new()
  body.add_child(car)
- var aspect=[Vector3.ONE,Vector3(1.08,.82,1.08),Vector3(1.08,1.09,1.12),Vector3(1.1,1.21,1.07),Vector3(1.08,1.13,1.19),Vector3(.83,.75,.78),Vector3(1.11,1.17,1.15)][model]
- car.scale=aspect
- if model in [3,4,6]:
-  # Window seals, painted shoulder, roof panel and cargo bed.
-  var high=1.89 if model==6 else 1.68
-  var depth=3.35 if model==6 else 2.69 if model==3 else 1.45
-  var z=.34 if model==4 else -.43
-  w.part(body,c,Vector3(0,1.07,z),Vector3(2.07,.66,depth*1.15),Vector3.ZERO,"orb")
-  var canopy=w.part(body,"#142a41",Vector3(0,1.22,z),Vector3(1.93,(high-1.12)*2.,depth*1.14),Vector3.ZERO,"orb")
-  canopy.material_override.roughness=.19
-  w.part(body,c,Vector3(0,high-.02,z),Vector3(1.59,.234,depth*.79),Vector3.ZERO,"orb")
-  for s in [-1,1]:
-   for j in [-1,1]:
-    w.part(body,c,Vector3(s*.73,1.36,z+j*depth*.283),Vector3(.12,high-.91,.16),Vector3(-.62*j,0,.42*s),"orb")
-   if model==4:w.part(body,c,Vector3(s*.924,1.07,-1.19),Vector3(.17,.5,1.82))
-   else:
-    w.part(body,steel,Vector3(s*.48,high+.051,z),Vector3(.062,.098,depth*.57))
-    if model==6:
-     w.part(body,c,Vector3(0,1.37,-1.29),Vector3(1.87,1.14,1.88),Vector3.ZERO,"orb")
-     w.part(body,"#edf0f5",Vector3(s*.864,1.43,-1.23),Vector3(.16,.65,1.56),Vector3.ZERO,"orb")
-     w.part(body,"logo",Vector3(s*.95,1.43,-1.23),Vector3(1.11,.42,1),Vector3(0,PI*.5*s,0),"panel")
-  if model==6:
-   w.part(body,"#f4f5ed",Vector3(0,1.39,-2.16),Vector3(1.67,.64,.18),Vector3.ZERO,"orb")
-   w.part(body,"logo",Vector3(0,1.42,-2.26),Vector3(1.55,.55,1),Vector3(0,PI,0),"panel")
- elif model==2:
-  for s in [-1,1]:
-   w.part(body,ink,Vector3(s*.22,1.,1.68),Vector3(.26,.08,1.07),Vector3(.06,0,0))
-   w.part(body,steel,Vector3(s*.47,.38,-2.36),Vector3(.23,.43,.23),Vector3(PI/2,0,0),"tube")
- elif model==5:
-  w.part(body,c,Vector3(0,1.11,.06),Vector3(.46,.49,.47),Vector3.ZERO,"orb")
-  w.part(body,ink,Vector3(0,1.13,.18),Vector3(.447,.19,.336),Vector3.ZERO,"orb")
-  for s in [-1,1]:
-   for k in [-1,1]:w.part(body,ink,Vector3(.865*s,.317,1.13*k),Vector3(.65,.295,.65),Vector3(0,0,PI/2),"tube")
- else:
-  for s in [-1,1]:
-   w.part(body,ink,Vector3(.983*s,.36,-.35),Vector3(.218,.32,2.34),Vector3(.1,0,0),"orb")
-   w.part(body,"+"+c,Vector3(1.05*s,.24,-.26),Vector3(.044,.045,2.35))
+ if not id:car.position.z=-.23
+ var tyre=[.35,.35,.36,.4,.405,.29,.38][id]
+ var depth=[2.16,2.24,2.24,2.24,2.24,1.68,2.24][id]
+ var height=[1.19,.94,1.12,1.66,1.34,.7,1.98][id]
+ var trim=int(p.get("spoiler",1))
+ var light=int(p.get("glow",0))
+ for side in [-1,1]:
+  if id:
+   for axle in [-1,1]:
+    var hub=w.group(body,Vector3(side*([0,1.04,1.02,.99,1.02,.78,.998][id]-.043),tyre,axle*[0,1.43,1.36,1.31,1.44,1.14,1.43][id]))
+    var wheel=load("res://models/rim%d.glb"%[5,8,12][int(p.get("rim",0))]).instantiate()
+    hub.add_child(wheel)
+    wheel.scale=Vector3.ONE*tyre
+    wheel.add_to_group("wheels")
+  if trim:
+   w.part(body,ink,Vector3(side*.58,height-.156,-depth+.33),Vector3(.049,.343,.125),Vector3(-.27,0,0))
+   if trim==2:w.part(body,c,Vector3(side*.99,height,-depth+.32),Vector3(.059,.238,.46))
+  if light:w.part(body,["",aqua,lit,"+#ce5afa"][light],Vector3(side*.83,.164,0),Vector3(.076,.052,2.04))
+ if trim:
+  w.part(body,ink,Vector3(0,height,-depth+.32),Vector3(2,.067,.36),Vector3(.12,0,0))
+  w.text3(body,"NETEAM   SOLUTIONS",Vector3(0,height+.04,-depth+.32),.126,"#f7fcff",PI).rotation=Vector3(-PI/2+.12,0,PI)
+ var plate=p.get("plate","")
+ if not plate:plate="NS   /   0"+str(int(p.avatar)+1)
+ var at=Vector3(0,.416 if id else .56,-depth-.04)
+ w.part(body,ink,at,Vector3(.64,.182,.043))
+ w.text3(body,plate,at-Vector3.BACK*.027,.123,"#fff7a3",PI)
  return body
 
 func point(q):return Vector3(q.x,q.get("y",0),q.z)
 func update(w,f,p):
+ w.expansion.update(w,f,p)
+ if w.expansion.office:return
  for r in props.values():r.visible=false
  for motor in carriers:motor.rotation.z=w.elapsed*.49
  if w.map_id=="storm":
@@ -351,7 +324,7 @@ func update(w,f,p):
    if j==0 and event.get("carrier"):continue
    if j==0:w.prop("case",lit,at+Vector3.UP,Vector3(1.8,1.3,.42),"box").rotation.y=w.elapsed
    w.prop("base"+str(j),"+#58ff91" if j else lit,at-Vector3.UP*.89,Vector3(2*r,.45,2*r),"ring")
-  elif w.mode in ["sprint","rally","knockout","rings"]:
+  elif w.mode in ["sprint","rally","knockout","rings","ravine"]:
    var gap=posmod(j-int(p.gate),markers.size())
    if gap>1:continue
    var pigment=aqua if gap else "+#ffba37"
@@ -363,6 +336,8 @@ func update(w,f,p):
     for s in [-1,1]:
      var pos=at+Vector3(s*10,4,0).rotated(Vector3.UP,atan2(dir.x,dir.z))
      w.prop("goal"+str(j)+str(s),pigment,pos,Vector3(.31,8,.31),"tube")
+  elif w.mode=="soccer":
+   w.prop("goal"+str(j),aqua if j==0 else lit,at,Vector3.ONE*r*2,"filament").rotation.z=PI/2
   else:
    w.prop("zone",lit,at+Vector3.UP*.11,Vector3(r*2,1.3,r*2),"filament")
    for n in 12:
@@ -370,10 +345,11 @@ func update(w,f,p):
     w.prop("spoke"+str(n),lit,at+Vector3(cos(a)*r,1.33,sin(a)*r),Vector3(.061,2.66,.061),"tube")
  for j in event.get("ramps",[]).size():
   var at=point(event.ramps[j])
+  var yaw=event.ramps[j].get("yaw",0.)
   for s in [-1,1]:
-   var pos=at+Vector3(0,.38,1.64*s)
-   w.prop("ramp%d.%d"%[j,s],steel,pos,Vector3(6.6,.17,3.56),"box").rotation.x=s*.24
-   w.prop("rampLight%d.%d"%[j,s],aqua,pos+Vector3.UP*.11,Vector3(5.84,.074,.34),"box").rotation.x=s*.24
+   var pos=at+Vector3(0,.38,1.64*s).rotated(Vector3.UP,yaw)
+   w.prop("ramp%d.%d"%[j,s],steel,pos,Vector3(6.6,.17,3.56),"box").rotation=Vector3(s*.24,yaw,0)
+   w.prop("rampLight%d.%d"%[j,s],aqua,pos+Vector3.UP*.11,Vector3(5.84,.074,.34),"box").rotation=Vector3(s*.24,yaw,0)
  for j in event.get("crates",[]).size():
   var box=event.crates[j]
   if box.ready>f.tick:continue
@@ -382,7 +358,8 @@ func update(w,f,p):
   w.prop("token"+str(j),"+#ffd76b",at,Vector3.ONE*1.24,"box").rotation=Vector3(.63,w.elapsed,.7)
  for j in event.get("vessels",[]).size():
   var ship=event.vessels[j]
-  var key="vessel"+str(j)
+  if ship.get("hp",1)<=0:continue
+  var key="vessel"+str(j)+"-"+str(ship.get("kind","ship"))+str(ship.side)
   if not props.has(key):
    var hull=w.group(w)
    props[key]=hull
@@ -399,9 +376,14 @@ func update(w,f,p):
    for s in [-1,1]:
     w.part(hull,"cladding",Vector3(s*.77,0,0),Vector3(.35,.28,1.21),Vector3(.12,0,.14*s),"orb")
     w.part(hull,glow,Vector3(s*.77,.052,-.52),Vector3(.23,.11,.32),Vector3.ZERO,"orb")
-   hull.rotation.z=.19
+   if ship.get("kind")=="carrier":
+    w.part(hull,"deck:3:6",Vector3(0,.43,0),Vector3(1.36,.11,2.34))
+    w.part(hull,"cladding",Vector3(.49,.56,.46),Vector3(.32,.32,.46))
+    for s in [-1,1]:
+     w.part(hull,glow,Vector3(.27*s,.49,0),Vector3(.022,.026,2.28))
+   else:hull.rotation.z=.19
    hull.scale=Vector3.ONE*ship.r
   var vessel=props[key]
   vessel.position=point(ship)
-  vessel.rotation.y=w.elapsed*.18
+  vessel.rotation.y=0 if ship.get("kind")=="carrier" else w.elapsed*.18
   vessel.visible=true
