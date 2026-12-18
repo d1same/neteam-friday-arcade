@@ -12,7 +12,7 @@ export const extraParty=group({
  coffee:['Coffee Wars','Steal the other team’s espresso with E. Bring it back to your station. Click to knock cups loose.']
 },'office')
 export const specialModes={
- heist:group({vault:['Vault Break','Cyan takes a keycard, cracks the vault and extracts at the south gate. Amber defends. E interacts or uses vents. Click to stun. Q jams cameras.']},'stealth'),
+ heist:group({vault:['Vault Break','Each crew attacks once. Hold E at the keycard, vault and exit. Use E on vents, click to stun and Q to jam cameras. Hide behind racks. Furthest progress wins, then fastest escape.']},'stealth'),
  desk:group({collapse:['Going Down','Orange tiles fall away. Jump to intact desks and use Shift to bump rivals. Watch out for the rotating sweeper.']},'survival')
 }
 export function headquarters(arenas){

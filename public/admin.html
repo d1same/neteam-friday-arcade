@@ -1,33 +1,293 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Neteam Arcade • Server status</title>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Server status · Neteam Arcade</title>
 <style>
-@font-face{font-family:N;src:url(/condensed.woff2)}
-body{background:radial-gradient(ellipse at top right,#182b43,transparent 70%),#050d19;color:#f4f7fc;font:16px/1.6 system-ui;max-width:1100px;margin:6vh auto;padding:0 5%}a,strong{color:#76eaf8;text-decoration:none;font-weight:700}
-h1,h2{font:clamp(48px,7vw,94px)/1 N;margin:.4em 0;text-transform:uppercase}h2{font-size:33px}
-main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:17px}
-article{padding:22px;background:#112035;border-top:3px solid #345270}
-.live{border-color:#ffc476}.live strong{color:#ffc476}p{color:#b4c5da;margin:18px 0}small{color:#a0b5c9}
+@font-face{font-family:Display;src:url(/condensed.woff2);font-display:swap}
+@font-face{font-family:Inter;src:url(/inter.woff2);font-weight:100 900;font-display:swap}
+:root{color-scheme:dark;--bg:#090b10;--paper:#13171f;--line:#ffffff1a;--muted:#abb5c4;--accent:#ffb33d;--green:#6ae2af}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:#fafbff;font:14px/1.45 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,h3,p,dl,dd,ol{margin:0}
+h1,h2,h3,.brand{font:32px/1 Display,system-ui,sans-serif;text-transform:uppercase;letter-spacing:-.015em}
+a{color:inherit;text-decoration:none}
+a:hover{color:#fff}
+:focus-visible{outline:3px solid #fff;outline-offset:5px}
+.wrap{width:min(91%,1512px);margin:auto}
+header{border-bottom:1px solid var(--line);background:#0b0d12}
+header .wrap,.split,.bar,nav,.brand,.broadcast,.title{display:flex;align-items:center;gap:16px}
+header .wrap,.split,.title{justify-content:space-between}
+header .wrap{height:72px}
+.brand{gap:6px;font-size:28px}
+.brand span{color:var(--accent)}
+.brand:before{content:'';width:33px;height:42px;background:url(/company.png) left center / auto 100% no-repeat;transform:skew(-6deg);margin-right:3px}
+nav{color:var(--muted);font-weight:600;gap:26px}
+.broadcast{color:#101217;background:var(--accent);border-radius:6px;padding:10px 17px;gap:10px}
+.broadcast:hover{background:white;color:#101217}
+.title{padding:30px 0 22px;flex-wrap:wrap}
+h1{font-size:clamp(43px,4.4vw,72px)}
+.overline,dt,.status,.round,.meta,footer{font-size:11px;font-weight:720;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.overline{display:flex;align-items:center;gap:10px;margin-bottom:9px;color:var(--accent)}
+.overline:before{content:'';width:18px;height:11px;background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px);transform:skew(-22deg);margin-left:3px}
+.connection{text-align:right;font-size:12px;color:var(--muted)}
+#state{margin-bottom:3px;display:block;font-weight:700;color:var(--accent)}
+#state:before,.status:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:7px;box-shadow:0 0 10px currentColor}
+#state.ok,.live .status{color:var(--green)}
+#state.down,.slow{color:#ff8678}
+#warning{color:#ffd28b;font-weight:600;margin-bottom:16px}
+dl,.rooms,.results{display:grid;gap:13px}
+dl{grid-template-columns:repeat(6,1fr);gap:0;background:var(--paper);padding:19px 0;border:1px solid var(--line);border-radius:10px}
+dl div{padding:0 clamp(12px,1.5vw,27px);border-right:1px solid var(--line)}
+dl div:last-child{border:0}
+dt{font-size:10px}
+dd{font-size:clamp(23px,2vw,30px);font-weight:680;letter-spacing:-.045em;margin:4px 0}
+small{font-size:12px;color:var(--muted)}
+main section{margin-top:26px}
+section>.split{margin-bottom:13px;flex-wrap:wrap;gap:8px}
+.rooms{grid-template-columns:repeat(4,minmax(0,1fr))}
+article,.panel{position:relative;border:1px solid var(--line);border-radius:10px;background:var(--paper);overflow:hidden}
+article{border-top:2px solid var(--tone)}
+article:focus-within{outline:3px solid white;outline-offset:2px}
+article a:focus-visible{outline:none}
+article a:hover{background:#ffffff08}
+article a{display:block}
+.poster{position:relative;padding:14px 17px 9px;isolation:isolate}
+.poster img,.poster:after{position:absolute;inset:0;z-index:-1;width:100%;height:100%;object-fit:cover;object-position:center 25%}
+.poster:after{content:'';background:linear-gradient(180deg,#090d14a1,transparent 38%,var(--paper) 98%),linear-gradient(90deg,#0b111bea,#0b111b66 68%,#0a10194d)}
+.status{color:white;background:#080b11cd;border:1px solid #ffffff23;padding:4px 8px;border-radius:5px;letter-spacing:.07em;font-size:10px}
+.status:before{width:6px;height:6px;box-shadow:none}
+.round{color:#fff;font-size:12px;letter-spacing:.04em;text-shadow:0 1px 4px black}
+h3{font-size:clamp(24px,2.04vw,34px);margin-top:22px;text-shadow:0 2px 9px #000}
+.playlist{color:#cfd8e4;font-size:12px;margin-top:6px}
+.details{padding:4px 17px 14px;font-size:12px}
+.details .split{gap:6px;flex-wrap:wrap}
+.details b{font-weight:610}
+.seats{display:flex;gap:4px;margin:7px 0 11px}
+.seats i{background:#303745;border-radius:1px;flex:1;height:5px}
+.seats .used{background:var(--tone)}
+.seats .bot{background:repeating-linear-gradient(125deg,#6a778b 0 3px,#3a4556 3px 5px)}
+.meta,.detail{font-size:11px;letter-spacing:.01em;text-transform:none;color:var(--muted);overflow-wrap:anywhere}
+.detail{color:var(--accent);font-weight:600;margin-top:5px}
+.detail:empty{display:none}
+.link{color:var(--tone);font-size:15px}
+.results{grid-template-columns:repeat(3,minmax(0,1fr))}
+.panel{padding:17px}
+.panel h3{margin:0 0 12px;font-size:24px}
+ol{padding:0;list-style:none}
+li{border-top:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;font-size:13px}
+li:last-child{padding-bottom:0}
+li span{overflow-wrap:anywhere}
+li b{display:block;font-weight:600}
+li strong{font-weight:640;color:var(--accent)}
+li:first-child b{color:#fff}
+.summary{color:var(--muted);font-size:13px;max-width:36ch}
+footer{padding:20px 0 30px;font-size:11px;letter-spacing:.01em;text-transform:none;font-weight:450}
+@media(max-width:1100px){
+ .rooms{grid-template-columns:repeat(2,minmax(0,1fr))}
+ h3{font-size:30px}
+ dl{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:18px}
+ dl div:nth-child(3){border:0}
+ .results{grid-template-columns:1fr}
+}
+@media(max-width:670px){
+ nav>a:not(.broadcast){display:none}
+ .title{align-items:flex-start;gap:12px;padding:21px 0}
+ .connection{text-align:left}
+ .rooms{grid-template-columns:1fr}
+ .brand{font-size:21px;gap:4px}
+ .brand:before{height:33px;width:25px}
+ .broadcast{padding:8px 11px;font-size:12px;gap:6px}
+ header .wrap{height:62px;gap:8px}
+ dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+ dl div:nth-child(3){border-right:1px solid var(--line)}
+ dl div:nth-child(even){border:0}
+ dd{font-size:21px}
+ h2{font-size:28px}
+ .wrap{width:92%}
+}
+@media(max-width:365px){.broadcast svg{display:none}.brand:before{display:none}dd{font-size:17px}}
 </style>
-<a href="/">‹ &nbsp; NETEAM SOLUTIONS &nbsp; / &nbsp; ARCADE</a>
-<h1>Server status</h1>
-<p id="stats" role="status">Connecting…</p><main></main>
-<p><small>Read only · Updates every 3 seconds · Server delay is the 95th percentile of event loop samples since launch. Skipped frames count slow connections.</small></p>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="/" aria-label="Neteam Arcade home">Neteam <span>Arcade</span></a>
+  <nav aria-label="Arcade navigation">
+    <a href="/">Games</a><a href="#honors">Honors</a>
+    <a class="broadcast" href="/play/#tv">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21H16M10 8L15 11L10 14Z"/></svg>
+      TV mode
+    </a>
+  </nav>
+</div></header>
+<main class="wrap">
+  <div class="title">
+    <div><p class="overline" id="version">Neteam Solutions · Office LAN</p><h1>Server status</h1></div>
+    <div class="connection"><span id="state" role="status">Connecting</span><span id="updated">Updates every 3 seconds</span></div>
+  </div>
+  <p id="warning" hidden></p>
+  <dl id="metrics" aria-label="Server metrics"></dl>
+  <section aria-labelledby="room-heading">
+    <div class="split"><h2 id="room-heading">Game rooms</h2><small id="stats">Waiting for the first update</small></div>
+    <div class="rooms" id="rooms"></div>
+  </section>
+  <section id="honors" aria-labelledby="honor-heading">
+    <div class="split"><h2 id="honor-heading">Hall of fame</h2><small>Ranked matches only</small></div>
+    <div class="results">
+      <div class="panel"><h3>Department Wars</h3><div id="teams"></div></div>
+      <div class="panel"><h3>Monthly champions</h3><div id="champions"></div></div>
+      <div class="panel"><h3>Game records</h3><div id="records"></div><h3>Office firsts</h3><div id="specials"></div></div>
+    </div>
+  </section>
+  <footer>Read-only dashboard · Server delay shows the 95th and 99th percentiles of event loop samples since startup. Room statistics show the highest ping and lowest reported frame rate. Striped seats are bots.</footer>
+</main>
 <script>
-const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n}
-async function update(){
- const stats=document.querySelector('#stats')
- try{
-  const d=await (await fetch('/operations.json',{cache:'no-store',signal:AbortSignal.timeout(5000)})).json()
-  stats.textContent='Online for '+Math.floor(d.uptime/60)+' min   •   '+d.lag+' ms server delay   •   '+d.packets.toLocaleString()+' frames sent   •   '+d.skips+' skipped'
-  document.querySelector('main').replaceChildren(...d.rooms.map(r=>{
-    const card=el('article','')
-    if(r.playing)card.className='live'
-    card.append(el('strong',r.playing?'LIVE   /   '+r.seconds+'s':'OPEN'),el('h2',({pulse:'Pulse Arena',apex:'Apex Rush',orbit:'Void Shift',office:'Office Mayhem',heist:'Neteam Heist',desk:'Last Desk Standing'})[r.game]),el('p',r.mode+'  /  '+r.map),el('small',r.players+' of 9 players  ·  '+r.watching+' watching  ·  '+r.waiting+' waiting'))
-    return card
-  }))
- }catch{stats.textContent='Server unavailable. Reconnecting…';document.querySelector('main').replaceChildren()}
- setTimeout(update,3000)
+'use strict'
+const $ = id => document.getElementById(id)
+const node = (tag, text, style) => {
+  const el = document.createElement(tag)
+  if (text != null) el.textContent = text
+  if (style) el.className = style
+  return el
+}
+const catalogue = new Map([
+  ['pulse', ['Pulse Arena','#52e7ff','vanguard']],
+  ['apex', ['Apex Rush','#ffb33d','apex']],
+  ['orbit', ['Void Shift','#c89dff','orbit']],
+  ['office', ['Office Mayhem','#79efbf','office']],
+  ['heist', ['Neteam Heist','#ff6777','heist']],
+  ['desk', ['Last Desk Standing','#ffda6b','desk']],
+  ['hours', ['Neteam After Hours','#62f6c0','hours']],
+  ['packet', ['Packet Panic','#e397ff','packet']]
+])
+const names = new Map(Object.entries({
+  gap:'Twin Towers 2.0', cloud:'Cloud City', bombing:'Bombing Run', neon:'Midnight District', belt:'Outer Belt', floor:'Service Desk', treasury:'The Vault',
+  highrise:'Floor 49', data:'Mega Data Center', wings:'Sky Duel', vault:'Vault Break', collapse:'Going Down',
+  printer:'Printer Panic', clash:'Circuit Clash', restoration:'Blackout', packets:'Packet Raid',
+  ctf:'Capture the Flag', relay:'Server Down', departments:'Department Wars', ladder:'Gun Game',
+  hq:'Neteam Headquarters', orbit:'Void Shift', range:'Shooting Range', pursuit:'Police Pursuit'
+}))
+const title = id => names.get(id) || String(id || '—').replaceAll('_',' ').replace(/\b\w/g,s=>s.toUpperCase())
+const mode = r => r.modeName || (r.mode==='solo' ? (r.game==='pulse'?'Laser Madness':r.game==='apex'?'Classic':'Core Rush') : title(r.mode))
+const number = n => Number.isFinite(n) ? n.toLocaleString() : '—'
+const metric = (title, value, caption) => {
+  const tile=node('div')
+  tile.append(node('dt',title),node('dd',value),node('small',caption))
+  return tile
+}
+const clock = n => Math.floor(n/60)+'∶'+String(n%60).padStart(2,'0')
+const uptime = n => n>=86400 ? Math.floor(n/86400)+'d '+Math.floor(n/3600)%24+'h' : Math.floor(n/3600)+'h '+Math.floor(n/60)%60+'m'
+const cards = new Map()
+function card(id) {
+  if (cards.has(id)) return cards.get(id)
+  const [name,color,image]=catalogue.get(id)
+  const article=node('article'), link=node('a'), poster=node('div',null,'poster')
+  article.style.setProperty('--tone',color)
+  link.href='/play/#'+id
+  link.setAttribute('aria-label','Open '+name+' in the arcade')
+  const img=node('img')
+  img.src='/'+image+'.webp'
+  img.alt=''
+  const top=node('div',null,'split'), status=node('span',null,'status'), round=node('span',null,'round')
+  top.append(status,round)
+  const playlist=node('div',null,'playlist')
+  poster.append(img,top,node('h3',name),playlist)
+  const info=node('div',null,'details'), row=node('div',null,'split'), counts=node('b'), queue=node('span')
+  row.append(counts,queue)
+  const seats=node('div',null,'seats')
+  seats.setAttribute('aria-hidden','true')
+  for(let n=0;n<9;n++) seats.append(node('i'))
+  const bottom=node('div',null,'split'), metrics=node('span',null,'meta'), notice=node('p',null,'detail')
+  bottom.append(metrics,node('span','↗','link'))
+  info.append(row,seats,bottom,notice)
+  link.append(poster,info)
+  article.append(link)
+  $('rooms').append(article)
+  const c={article,link,status,round,playlist,counts,queue,seats,metrics,notice}
+  cards.set(id,c)
+  return c
+}
+function renderRoom(r) {
+  const c=card(r.game)
+  c.article.hidden=false
+  c.article.classList.toggle('live',r.playing)
+  c.status.textContent=r.playing?'Live':r.players?'Lobby':'Open'
+  c.round.textContent=r.playing?clock(r.seconds):r.votes?number(r.votes)+' votes':''
+  c.playlist.textContent=mode(r)+' · '+(r.mapName || title(r.map))
+  c.counts.textContent=number(r.players)+'/9 players'+(r.bots?' · '+number(r.bots)+' bots':'')
+  c.queue.textContent=number(r.watching)+' watching · '+number(r.waiting)+' waiting'
+  Array.from(c.seats.children).forEach((el,j)=>el.className=j<r.players?'used':j<r.players+r.bots?'bot':'')
+  c.metrics.textContent=r.players ? (r.ping?number(r.ping)+' ms':'— ms')+'  ·  '+(r.fps?number(r.fps)+' FPS':'— FPS') : 'Open room'
+  c.metrics.classList.toggle('slow',!!r.slow)
+  c.notice.textContent=[
+    r.slow?number(r.slow)+' slow connection'+(r.slow>1?'s':''):'',
+    r.recovered?'Recovered':'',
+    r.cup?'Cup round '+number(r.cup):''
+  ].filter(Boolean).join('   ·   ')
+}
+function honorList(id, rows, describe, fallback) {
+  if (!rows?.length) {
+    $(id).replaceChildren(node('p',fallback,'summary'))
+    return
+  }
+  const list=node('ol')
+  for (const row of rows) {
+    const [name,caption,score]=describe(row)
+    const item=node('li'),title=node('span')
+    title.append(node('b',name),node('small',caption))
+    item.append(title,node('strong',score))
+    list.append(item)
+  }
+  $(id).replaceChildren(list)
+}
+function render(d) {
+  const rooms=d.rooms.filter(r=>catalogue.has(r.game))
+  const sum=k=>rooms.reduce((n,r)=>n+(r[k]||0),0)
+  const live=rooms.filter(r=>r.playing).length
+  $('version').textContent='Neteam Solutions · LAN '+(d.version?'v'+d.version:'')
+  $('metrics').replaceChildren(
+    metric('Online',number(d.online),number(d.peak)+' peak online'),
+    metric('Playing',number(rooms.reduce((n,r)=>n+(r.playing?r.players:0),0)),number(live)+' live '+(live===1?'match':'matches')),
+    metric('Delay · p95',number(d.lag)+' ms','p99 · '+number(d.lag99)+' ms'),
+    metric('Memory',number(d.rss)+' MB','Server process'),
+    metric('Frames sent',number(d.packets),number(d.skips)+' skipped'),
+    metric('Uptime',uptime(d.uptime),'Since last restart')
+  )
+  $('stats').textContent=number(sum('watching'))+' watching   ·   '+number(sum('waiting'))+' waiting   ·   '+number(sum('bots'))+' active bots'
+  for(const [id] of catalogue) {
+    const r=rooms.find(v=>v.game===id)
+    if(r)renderRoom(r)
+    else if(cards.has(id))cards.get(id).article.hidden=true
+  }
+  const h=d.honors||{}
+  honorList('teams',h.departments,t=>[t.name,number(t.played)+' matches   ·   '+number(t.control)+' control points',number(t.wins)+' W'],'No department results yet.')
+  honorList('champions',h.champions,t=>[t.name,t.month+'   ·   '+number(t.wins)+' wins',number(t.xp)+' XP'],'The first champion appears after the month closes in UTC.')
+  honorList('specials',h.specials,t=>[t.name,t.award+' · '+title(t.mapId),String(t.value)+' '+t.unit],'Race a lap or land a long laser tag to start the board.')
+  honorList('records',h.records,t=>[t.name,(catalogue.get(t.game)?.[0]||title(t.game))+' · '+mode(t)+' · '+title(t.mapId),number(t.score)+' pts'],'Complete a ranked match to set the first record.')
+}
+function state(label,style) {
+  if ($('state').textContent!==label) $('state').textContent=label
+  $('state').className=style
+}
+async function update() {
+  try {
+    const response=await fetch('/operations.json',{cache:'no-store',signal:AbortSignal.timeout(5000)})
+    if(!response.ok) throw Error('Unavailable')
+    const snapshot=await response.json()
+    render(snapshot)
+    state('Connected','ok')
+    $('updated').textContent='Updated '+new Date().toLocaleTimeString()+' · Every 3 seconds'
+    $('warning').hidden=true
+  } catch {
+    state('Reconnecting','down')
+    $('warning').hidden=false
+    $('warning').textContent=cards.size?'Server unreachable. Showing the last successful update.':'Server unavailable. Retrying automatically.'
+  }
+  setTimeout(update,3000)
 }
 update()
-</script></html>
+</script>
+</body>
+</html>

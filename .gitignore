@@ -15,6 +15,7 @@ native/**/*.import
 native/*.uid
 native/audio/*.wav
 !native/audio/rpm.wav
+!native/audio/recorded_*.wav
 native/models/*.webp
 native/models/*.png
 native/models/*.jpg

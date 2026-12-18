@@ -9,7 +9,7 @@ export class TeamRadio {
     if(!m||this.rooms.get(u.game)?.match!==m||u.ws?.readyState!==1||u.watching)return
     const p=m.players.find(p=>p.id===u.id&&!p.left&&!p.bot&&!p.out)
     if(!p||m.mode==='impostor')return
-    if(['rescue','campaign','outage','invasion','survival'].includes(m.mode))return 0
+    if(['bombing','restoration','rescue','campaign','outage','invasion','survival'].includes(m.mode))return 0
     if(Number.isInteger(p.faction)&&p.faction>=0)return p.faction
     if(Number.isInteger(p.team)&&p.team>=0&&m.team)return p.team
   }

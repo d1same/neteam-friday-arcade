@@ -8,11 +8,17 @@ var clock=0.
 var cursor=0
 var showing=false
 var best=0
+var final_tag={}
 var context={}
 var cuts=[]
 var pending=[]
-const local="user://neteam-v7-reel.dat"
+const local="user://neteam-v8-reel.dat"
 func archive():
+ if final_tag:
+  clip=final_tag.clip;hero=final_tag.hero;context=final_tag.context
+  if cuts and cuts.back().clip.back().tick==clip.back().tick:cuts.pop_back()
+  cuts.append(final_tag)
+  if cuts.size()>3:cuts.pop_front()
  if clip.size()<2 or context.get("spectating") or context.get("mode") in ["vault","slacker"]:return
  var file=FileAccess.open_compressed(local,FileAccess.WRITE,FileAccess.COMPRESSION_DEFLATE)
  if file:file.store_var(cuts if cuts else [{"context":context,"hero":hero,"clip":clip}])
@@ -29,7 +35,7 @@ func next_cut(ui):
  context=cut.context;hero=cut.hero;clip=cut.clip
  highlight(ui)
 func reset():
- cuts=[];pending=[];frames=[];clip=[];replay=[];best=0;showing=false
+ final_tag={};cuts=[];pending=[];frames=[];clip=[];replay=[];best=0;showing=false
 func record(d,me,info):
  if d.tick<=0 or info.mode in ["hide","impostor","props"]:return
  frames.append(d)
@@ -42,6 +48,8 @@ func record(d,me,info):
    replay=frames.filter(func(f):return f.tick>=d.tick-85)
    cursor=0;clock=0.;camera=e.id
   if not e.get("id"):continue
+  if e.type=="tag" and info.game=="pulse" and info.mode not in ["vault","slacker"]:
+   final_tag={"context":info.duplicate(),"hero":e.id,"clip":frames.duplicate()}
   var points={"tag":4,"head":5,"lap":3,"flag":5,"spin":2,"deploy":2,"core":3,"pickup":2}.get(e.type,0)
   if e.id==me:points*=2
   if points>rank:rank=points;focus=e.id
@@ -57,6 +65,7 @@ func highlight(ui):
  if ui.info.get("title"):ui.data.modes.pulse[ui.info.mode]=ui.data.modes[ui.info.title][ui.info.mode]
  ui.world=preload("res://world.gd").new()
  ui.add_child(ui.world)
+ ui.world.hd_pack=ui.tour.hd
  ui.world.build(ui.data,ui.info,ui.quality)
  replay=clip;clock=0.;cursor=0;camera=hero;showing=true
  ui.paint()
@@ -70,7 +79,8 @@ func playing(ui,dt):
   if ui.menu or not ui.latest.players.any(func(u):return u.id==ui.me and u.dead):
    stop(ui);return false
   ui.fx.clear()
- clock+=minf(dt,.08)*(46. if showing else 60.)
+ var slow=showing and replay.back().events.any(func(e):return e.type=="tag") and replay.back().tick-replay.front().tick-clock<37.
+ clock+=minf(dt,.08)*(19. if slow else 46. if showing else 60.)
  if clock>replay.back().tick-replay.front().tick+10:
   if showing and pending:
    ui.finish()
@@ -87,5 +97,5 @@ func playing(ui,dt):
  for j in range(start+1,cursor+1):
   for e in replay[j].events:
    if e.type=="ray":ui.world.beam(e,e.id==q.id)
- ui.hud.status.text=("HIGHLIGHT     /     " if showing else "REPLAY     /     ")+q.name
+ ui.hud.status.text=("SLOW MOTION     /     " if slow else "HIGHLIGHT     /     " if showing else "REPLAY     /     ")+q.name
  return true

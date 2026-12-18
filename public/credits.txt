@@ -24,6 +24,10 @@ Godot Engine 4.5.1. See license.txt and copyright.txt.
 Node.js and ws. See node-license.txt and ws-license.txt.
 Barlow Condensed, Inter and earlier components listed in ThirdParty.txt.
 
+Field recordings under CC0 1.0, trimmed and normalized for in-game playback.
+TheLittleCrow   https://freesound.org/people/TheLittleCrow/sounds/669623/
+Colonnades   https://freesound.org/people/Colonnades/sounds/805343/
+
 
 --- car-license.md ---
 

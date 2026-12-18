@@ -1,3 +1,5 @@
+import {setupEight,seatEight,stepEight} from './eight-games.mjs'
+import {eightMaps} from '../shared/eight-games.mjs'
 import {setupSeven,sevenStep,seat} from './seven.mjs'
 import {extraParty,mapDefaults} from '../shared/seven.mjs'
 import {officeMatch,officeStep,joinOffice} from './office.mjs'
@@ -46,7 +48,8 @@ function spawn(p, game, index) {
     cool: 0,
     launch: 0,
     ...(game === 'pulse'
-      ? { energy:0, slide:0,crouch:false,wallTime:0,wall:false,jumpHeld:false,airJump:true,hook: null, hookHeld: false, hookCool: 0, hookTime: 0, bank: z < 0 ? -1 : 1 }
+      ? { energy:0, slide:0,crouch:false,wallTime:0,wall:false,wallRun:false,trick:'',trickTime:0,rollDir:0,
+        jumpHeld:false,airJump:true,hook:null,pullId:null,hookHeld:false,hookCool:0,hookTime:0,bank:z<0?-1:1 }
       : {}),
     dash: 0,
   })
@@ -99,6 +102,7 @@ function botLevel(slot, difficulty) {
   return difficulty === 'casual' ? baseline * 0.48 : difficulty === 'sharp' ? baseline + 0.28 : baseline
 }
 export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo', difficulty = 'mixed') {
+  if(Object.hasOwn(eightMaps,game))return setupEight(createMatch('pulse',roster,eightMaps[game],'solo',difficulty),game,mode)
   if(game==='heist'||game==='desk'||game==='office'&&Object.hasOwn(extraParty,mode)){
     const arena=mode==='cart'?'highrise':mapDefaults[game]
     return setupSeven(createMatch('pulse',roster,arena,'solo',difficulty),game,mode)
@@ -265,7 +269,7 @@ export function joinLive(m, user) {
     m.sight.delete(old.id)
     m.bolts = m.bolts.filter((b) => b.id !== old.id && b.target !== old.id)
   }
-  if(m.special){spawn(p,'pulse',n);seat(m,p,n,old)}else if(game==='office'){
+  if(m.special8){spawn(p,'pulse',n);seatEight(m,p,n,old)}else if(m.special){spawn(p,'pulse',n);seat(m,p,n,old)}else if(game==='office'){
     spawn(p,'pulse',n)
     joinOffice(m,p,n,old)
   }
@@ -277,7 +281,7 @@ export function joinLive(m, user) {
   return p
 }
 
-function damage(m, p, q, power = 1, countHit = true) {
+function damage(m, p, q, power = 1, countHit = true, impact) {
   if (!q || q.shield || q.guard || q.dead || q.left || (m.team && p.team === q.team)) return
   if (m.mode === 'teams') m.team.points[p.team]++
   if (countHit) p.hits++
@@ -294,7 +298,7 @@ function damage(m, p, q, power = 1, countHit = true) {
   q.lastAttacker=p.id
   p.score += m.game === 'orbit' ? 3 : 1
   p.top = Math.max(p.top, ++p.streak)
-  m.events.push({ type: 'tag', id: p.id, target: q.id, x: q.x, y: q.y, z: q.z, streak: p.streak })
+  m.events.push({ type: 'tag', id: p.id, target: q.id, x: q.x, y: q.y, z: q.z, streak: p.streak, ...impact })
 }
 // In Flux Run a full charge breaks up a crowded ring. The direct hit
 // already dealt its damage, and a pilot reflecting the wave stays safe.
@@ -498,6 +502,7 @@ function supplies(m, p) {
 export function step(m, inputs) {
   m.tick++
   if (m.tick <= 0) return false
+  if(m.special8)return stepEight(m,inputs)
   if(m.special)return sevenStep(m,inputs)
   if(m.game==='office')return officeStep(m,inputs)
   if(roadMode(m.mode))return motorStep(m,inputs)
@@ -660,6 +665,7 @@ export function standings(m) {
       return {
         id: p.id,
         name: p.name,
+        faction:p.faction,control:m.mode==='departments'?m.event.points[p.faction]:undefined,
         team: p.team,
         teamPoints: points?.[p.team],
         avatar: p.avatar,
@@ -672,6 +678,7 @@ export function standings(m) {
         shots: p.shots,
         deaths: p.deaths,
         revenge:p.revenge||0,grabs:p.grabs||0, damage:p.damage||0, heads:p.heads||0,
+        ...(m.game==='pulse'?{torso:p.torso||0,legs:p.legs||0,longest:p.longest||0}:{}),
         top: p.top,
         best: p.best,
         finish: p.finish,

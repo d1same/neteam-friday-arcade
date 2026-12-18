@@ -12,6 +12,15 @@ export function setupTrack(m){
  f.markers=path.flatMap((q,i)=>i%6?[]:[{...point(path,i+6),r:12}])
  f.ramps=[19,65].map(j=>({...point(path,j),yaw:direction(point(path,j-1),point(path,j+1))}))
  m.cut=toursById[m.mapId].cut.corner
+ // Soft bollards at the road edge. Only broken indices and reset ticks go on the wire.
+ f.broken={}
+ m.bollards=[]
+ for(let i=4;i<path.length;i+=8){
+  if(Math.abs(i-m.cut)<7)continue
+  const yaw=direction(point(path,i-1),point(path,i+1)),s=i%16===4?9:-9
+  const [x,y,z,bank]=path[i]
+  m.bollards.push({x:x+s*Math.cos(yaw),y:y+s*bank,z:z-s*Math.sin(yaw)})
+ }
  if(m.mode==='rally')f.traffic=Array.from({length:4},(_,i)=>({lane:i%2?6:-6,at:(i+.5)*path.length/4}))
  if(m.mode==='rally')f.crates=f.markers.filter((g,j)=>j%2===0).map((g,i)=>({...g,item:tools[(i+path.length)%tools.length],ready:0}))
 }
@@ -41,7 +50,8 @@ export function driveTrack(m,p){
  // alternate gate, valid only when the preceding gate has been cleared.
  const k=m.cut
  p.cut=false
- if(Math.abs(closest-k)<=6){
+ const alternate=['sprint','rally'].includes(m.mode)&&p.gate>=m.event.markers.length
+ if(!alternate&&Math.abs(closest-k)<=6){
   const l=a[k-5],r=a[k+5],x=r[0]-l[0],z=r[2]-l[2],length=Math.hypot(x,z)
   const t=((p.x-l[0])*x+(p.z-l[2])*z)/(length*length)
   const dx=p.x-l[0]-t*x,dz=p.z-l[2]-t*z
@@ -70,6 +80,17 @@ export function driveTrack(m,p){
  p.vy-=dt*22;p.height=Math.max(0,p.height+p.vy*dt)
  if(!p.height)p.vy=0
  p.y=p.roadY+p.height
+ // The bridge shuts on lap two. Reward a clean outside line instead.
+ if(alternate&&Math.abs(closest-k)<=2&&side*toursById[m.mapId].cut.side < -3&&p.speed>12&&!p.outer){
+  p.outer=true;p.boost=1.45
+  m.events.push({type:'draft',id:p.id})
+ }
+ if(p.height<1&&p.speed>6)for(const [j,q] of m.bollards.entries()){
+  if(m.event.broken[j]>m.tick||distance(p,q)>1.45||Math.abs(p.y-q.y)>1.5)continue
+  m.event.broken[j]=m.tick+600
+  if(!p.guard){p.vx*=.89;p.vz*=.89;p.damage=Math.min(100,p.damage+3);p.bump=.22}
+  m.events.push({type:'spin',id:p.id})
+ }
 }
 export function pilotCar(m,p){
  const a=m.track,k=p.section

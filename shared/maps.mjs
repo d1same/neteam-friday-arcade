@@ -1,5 +1,6 @@
 import {headquarters,extraParty,specialModes} from './seven.mjs'
 import {party,addLevels} from './expansion.mjs'
+import {eightModes} from './eight-games.mjs'
 import {expand} from './season.mjs'
 export const pads = [
   [-21, -21],
@@ -365,8 +366,8 @@ const raceModes = {
   clash: { name: 'Circuit Clash', hint: 'Drive through a glowing capsule. E or click uses your item. Draft rivals and release a charged drift for a boost. Three laps to win.' },
   solo: { name: 'Classic', hint: 'Race three laps. Dodge roadblocks, jump the ramps and pass through cyan gates to refill nitro.' },
 }
-export const gameModes = {...specialModes, office:{...party,...extraParty},pulse: modes, orbit: orbitModes, apex: raceModes }
-export const defaultMode = { heist:'vault',desk:'collapse',office:'printer',pulse: 'solo', orbit: 'wings', apex: 'clash' }
+export const gameModes = {...eightModes,...specialModes, office:{...party,...extraParty},pulse: modes, orbit: orbitModes, apex: raceModes }
+export const defaultMode = {hours:'restoration',packet:'packets',heist:'vault',desk:'collapse',office:'printer',pulse: 'solo', orbit: 'wings', apex: 'clash' }
 export const teamColors = ['#46edff', '#ff994f']
 export const teamNames = ['Cyan', 'Amber']
 export const sites = [

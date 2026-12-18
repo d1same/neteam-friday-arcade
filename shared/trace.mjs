@@ -23,7 +23,10 @@ function avatar(o, d, q) {
   if (q.crouch || q.prop) {
     const h=q.prop?[1.1,1.25,1.4,.9,1.52][q.prop-1]:1.12
     const r=q.prop?.47:.34
-    return box(o,d,[q.x-r,q.y,q.z-r],[q.x+r,q.y+h,q.z+r])
+    const t=box(o,d,[q.x-r,q.y,q.z-r],[q.x+r,q.y+h,q.z+r])
+    if(t===Infinity)return null
+    const height=o[1]+t*d[1]-q.y
+    return {t,spot:q.prop?null:height>.88?'head':height<.42?'legs':'torso'}
   }
   const x = q.x - o[0],
     y = q.y + 1.69 - o[1],
@@ -41,7 +44,9 @@ function avatar(o, d, q) {
   const shoulders = box(local, ray, [-0.364, 1.18, -0.17], [0.364, 1.464, 0.19])
   const torso = box(local, ray, [-0.268, 0.78, -0.227], [0.268, 1.4, 0.21])
   const legs = box(local, ray, [-0.244, 0, -0.178], [0.244, 0.81, 0.206])
-  return Math.min(helmet, shoulders, torso, legs)
+  const t=Math.min(helmet, shoulders, torso, legs)
+  if(t===Infinity)return null
+  return {t,spot:t===helmet?'head':t===legs?'legs':'torso'}
 }
 // A rounded prism is the union of two rectangular strips and the four
 // corner cylinders. Only refine rays that enter through a removed corner.
@@ -91,7 +96,8 @@ export function trace(p, targets, grapple = false, shattered = null) {
     c = Math.cos(p.pitch)
   const d = [Math.sin(p.yaw) * c, Math.sin(p.pitch), Math.cos(p.yaw) * c]
   let t = 160,
-    hit = null
+    hit = null,
+    spot = null
   for (const [x, z, w, l, h, bottom = 0, , curve = 0] of surfaces(arenas[p.mapId] || arenas.plaza, grapple)) {
     const near = box(o, d, [x - w / 2, bottom, z - l / 2], [x + w / 2, h, z + l / 2])
     if (near < t) t = Math.min(t, curve ? rounded(o,d,x,z,w,l,bottom,h,curve,near) : near)
@@ -100,9 +106,10 @@ export function trace(p, targets, grapple = false, shattered = null) {
   for (const q of targets) {
     if (q.id === p.id || q.dead || q.left || (p.team != null && p.team === q.team)) continue
     const b = avatar(o, d, q)
-    if (b < t) {
-      t = b
+    if (b && b.t < t) {
+      t = b.t
       hit = q.id
+      spot = b.spot
     }
   }
   if (shattered) {
@@ -115,5 +122,5 @@ export function trace(p, targets, grapple = false, shattered = null) {
     }
     if(pane>=0)return {pane,hit:null,from:o,to:o.map((v,i)=>v+d[i]*t)}
   }
-  return { hit, from: o, to: o.map((v, i) => v + d[i] * t) }
+  return { hit, spot, from: o, to: o.map((v, i) => v + d[i] * t) }
 }

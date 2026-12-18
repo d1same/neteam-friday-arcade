@@ -3,7 +3,7 @@ import {flightModes} from './expansion.mjs'
 export const catalog = {
  pulse: {
   arsenal:['Arsenal','1–9 select. Hold fire to charge Black Hole. Hammer pushes rivals. Railgun pierces a line of players.'],
-  departments:['IT Departments','Three crews. Occupy the lit zone alone to earn points. The zone moves every 20 seconds.'],
+  departments:['Department Wars','Network, Support and Security. Three players per crew. Hold the beacon uncontested for 45 seconds total. It moves every 20 seconds.'],
   infected:['Infected','Red carriers spread the infection by tagging survivors. Stay clear until time runs out.'],
   escort:['Protect the CEO','Cyan escorts the gold CEO to the beacon. Amber must tag the CEO before extraction.'],
   ladder:['Gun Game','Earn a tag with each of the nine weapons in order. First through the arsenal wins.'],
@@ -15,7 +15,9 @@ export const catalog = {
   juggernaut:['Juggernaut','Defeat the gold heavy to take its armor. Score a point every five seconds in power.'],
   attack:['Attack & Defend','Cyan captures both stations in order. Amber must delay them until time expires.'],
   range:['Shooting Range','Aim for the illuminated moving plates. Score as many hits as you can in 60 seconds.'],
-  lunar:['Low Gravity','Long aerial arcs, air dashes, double jumps and one-shot lasers. First to 20.']
+  lunar:['Low Gravity','Long aerial arcs, air dashes, double jumps and one-shot lasers. First to 20.'],
+  bounty:['Bounty Hunt','Tag the gold player for 3 points and take the bounty. Stay marked for 8 seconds to earn a point. First to 20.'],
+  revenge:['Revenge','Tag the last rival who took you out for 3 points. Other tags earn 1. First to 20.']
  },
  apex: {
   sprint:['Street GP','Steer freely. Pass the numbered gates in order for two laps. Space drifts. Shift boosts.'],

@@ -44,6 +44,12 @@ var shadows=true
 var wet=true
 var sun
 var seven=preload("res://seven.gd").new()
+var eight_games=preload("res://eight_games.gd").new()
+var architecture=preload("res://architecture.gd").new()
+var optics=preload("res://optics.gd").new()
+var library=preload("res://detail_pack.gd").new()
+var hd_pack=false
+var hd_ready=false
 func group(parent,pos=Vector3.ZERO):
  var obj=Node3D.new()
  parent.add_child(obj)
@@ -86,16 +92,18 @@ func material(key):
   if name in ["asphalt","deck","cement","cladding","basalt","freight","brick"]:
    m.roughness=.34 if name in ["deck","cladding"] or night else .59
    m.metallic=.19
-   if quality>0:
+   if quality>0 or hd_ready:
     m.normal_enabled=true
-    m.normal_texture=load("res://normal/"+name+".png")
-    m.normal_scale=.83
-    m.roughness_texture=tex
+    m.normal_texture=library.texture("surfaces/"+name+".png")
+    if not m.normal_texture:m.normal_texture=load("res://normal/"+name+".png")
+    m.normal_scale=.97
+    m.roughness_texture=library.texture("surfaces/"+name+"-rough.png")
+    if not m.roughness_texture:m.roughness_texture=load("res://normal/"+name+"-rough.png")
     m.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GRAYSCALE
     m.roughness=1.0
    if wet and quality>0 and map_id in ["rainway","manhattan","cyber","after","treasury"]:
-    m.roughness=.39
-    m.metallic=.37
+    m.roughness=.55
+    m.metallic=.31
  materials[key]=m
  return m
 func shape(kind):
@@ -177,6 +185,7 @@ func text3(parent,title,pos,size,color,angle=0.0):
  return label
 func build(data,info,q):
  quality=q
+ hd_ready=hd_pack and library.mount()
  game=info.game
  clash=info.get("mode")=="clash"
  mode=info.get("mode","solo")
@@ -250,6 +259,8 @@ func build(data,info,q):
  season.build(self)
  expansion.build(self,info)
  seven.build(self,info)
+ eight_games.build(self,info)
+ if game=="pulse":architecture.build(self)
  curves.finish(self)
  bake()
 func skyline(origin,angle,wide,high,style):
@@ -293,6 +304,7 @@ func arena(data):
   var depth=44.0-gap
   var mid=s*(gap+depth*.5)
   if map_id=="highrise":continue
+  if map_id in ["treasury","floor"]:floor_mat="deck"
   part(self,floor_mat+":12:"+str(int(depth/7)),Vector3(0,-.17,mid),Vector3(88,.34,depth))
   if gap:
    part(self,"facade:5:6",Vector3(0,-37,mid),Vector3(88,73.6,depth))
@@ -302,7 +314,7 @@ func arena(data):
    for j in range(-43,44):
     part(self,gold,Vector3(j,.014,s*(gap+.33)),Vector3(.54,.014,.47),Vector3(0,.6,0))
   else:
-   for x in range(-43,44,3):
+   for x in (range(-43,44,3) if dock or map_id=="plaza" else []):
     part(self,"#d2c9a0",Vector3(x,.008,11*s),Vector3(1.5,.012,.112))
    for a in [0,PI/2]:
     var wall=Vector3(sin(a),0,cos(a))*s*44.21
@@ -587,6 +599,7 @@ func carbine():
  gun.scale=Vector3.ONE*.17
  var type=text3(gun,"NETEAM   /   L-09",Vector3(-.15,-.025,-.035),.021,"#142536",-PI/2)
  type.outline_size=0
+ optics.install(self)
  for x in gun.find_children("*","MeshInstance3D",true,false):x.cast_shadow=0
 
 func handle_weapon(p,dt):
@@ -607,7 +620,8 @@ func handle_weapon(p,dt):
   look=look.lerp(Vector2(wrapf(delta.x,-PI,PI),delta.y).limit_length(.2)/maxf(.002,dt),1.-exp(-dt*16.))
  prev_look=now
  var sway=look.limit_length(4.)*.01
- var charge=clampf(1.-p.cool/.57,0.,1.)
+ var cycle=[.57,.103,.76,.81,.86,.78,.98,1.12,.174][int(p.get("weapon",0))]
+ var charge=clampf(1.-p.cool/cycle,0.,1.)
  var burst=exp(-recoil_age*19.)
  var pulse=(1.-exp(-recoil_age*125))*exp(-recoil_age*18.)
  gun.visible=not p.dead and not p.get("prop") and not (mode=="hide" and not p.get("faction"))
@@ -616,8 +630,12 @@ func handle_weapon(p,dt):
  gun.position=(hold.lerp(ads,optic)+Vector3(0,.011,.068)*pulse)*.17
  gun.rotation=Vector3(.044+pulse*.054-shifting.y*.56,.086+sway.x*.53,.076-shifting.x*1.61+(.32 if p.get("hook") else 0))*(1.-optic)
  gun.rotation.x+=pulse*.034
+ if p.get("wallRun"):gun.rotation.z+=.15*sin(p.yaw+.2)
+ if p.get("vent") and p.get("weapon") in [1,8]:gun.rotation.z-=sin(p.heat*PI)*.41
+ rig.material_override.set_shader_parameter("heat",float(p.get("heat",0)) if p.get("weapon") in [1,8] else 0.)
  season.weapon(self,p,burst)
- if expansion.office:gun.visible=false
+ optics.drive(self,p,burst,charge)
+ if expansion.office or mode=="restoration":gun.visible=false
  flash.material_override.set_shader_parameter("energy",burst*3.8)
  cell.material_override.set_shader_parameter("energy",.42*charge+burst*1.9)
  lens.material_override.set_shader_parameter("energy",.56*charge+burst*.6)
@@ -629,6 +647,7 @@ func tint(p):
  if p.get("vip"):return "#ffd965"
  if p.has("faction"):return [cyan,gold,"#ce72ff"][int(p.faction)]
  if p.has("team"):return [cyan,gold][int(p.team)]
+ if game=="apex" and p.get("paint"):return ["","#ee2c32","#1d86e5","#dcdfdc","#23c787","#fe952c","#391268"][int(p.paint)]
  if game=="apex" and p.get("style"):return ["","#2393ff","#fc792a","#11b787","#ab59fa"][int(p.style)]
  return ["#79ee82","#54c4eb","#ff871c","#ba83ff","#ff4270","#508bff","#ffe55b","#14e3cc","#fa5d38"][int(p.avatar)%9]
 func actor(p):
@@ -639,6 +658,7 @@ func actor(p):
  if game=="pulse":
   var model=load("res://models/"+people[int(p.avatar)%9]+".glb").instantiate()
   root.add_child(model)
+  if hd_ready:library.character(model)
   a.runner=preload("res://runner.gd").new()
   a.runner.bind(model)
   season.dress(self,a,p)
@@ -648,7 +668,7 @@ func actor(p):
   part(top,"+"+c,Vector3(0,-.046,-.222),Vector3(.198,.044,.017))
   part(top,"+"+c,Vector3(0,.017,.171),Vector3(.17,.036,.016))
   a.rifle=group(root)
-  if expansion.office:
+  if expansion.office or mode=="restoration":
    a.rifle.visible=false
    a.seated=mode in ["chairs","cart"]
    if mode in ["chairs","cart"]:expansion.chair(self,root)
@@ -659,6 +679,7 @@ func actor(p):
   a.cable=part(group(self),"+"+gold,Vector3.ZERO,Vector3.ONE)
  elif game=="apex":
   var car=season.vehicle(self,p,c)
+  if district.has_method("bodykit"):district.bodykit(self,car,p)
   root.add_child(car)
   a.car=car
   a.trim=car.get_node("RearTrim")
@@ -721,7 +742,7 @@ func beam(e,local):
   start=shooter.emitter.global_position
   shooter.runner.rifle_kick=1.
  var end=Vector3(e.to[0],e.to[1],e.to[2])
- if not e.get("target"):seven.impact(self,end)
+ if not e.get("target"):optics.scorch(self,start,end,e)
  var holder=group(self)
  var color=season.colors[int(e.get("gun",0))] if local else "#ff522b"
  if e.get("shield"):color="#bd86ff"
@@ -781,6 +802,7 @@ func tether(cable,start,q,width):
  var spark_diameter=minf(.064,eye.distance_to(spark)*span*.02)
  if anchor_diameter>.0001:prop("hook"+q.id,"+"+gold,end,Vector3.ONE*anchor_diameter)
  if spark_diameter>.0001:prop("pulse"+q.id,"+#ffffff",spark,Vector3.ONE*spark_diameter)
+ if details and anchor_diameter>.001:optics.anchor(self,q.id,end,start,anchor_diameter)
 func prop(key,color,pos,size,kind="orb"):
  var o=sprites.get(key)
  if not o:
@@ -826,6 +848,7 @@ func update_frame(frame,p,dt,aim):
   for i in hardware.size():hardware[i].visible=frame.respawns[i]<=frame.tick
  for o in sprites.values():o.visible=false
  season.update(self,frame,p)
+ if game=="pulse":architecture.update(self,frame,p)
  for a in actors.values():
   a.root.visible=false
   if a.has("cable"):a.cable.visible=false
@@ -861,11 +884,13 @@ func update_frame(frame,p,dt,aim):
   if q.has("faction"):a.tag.modulate=Color(tint(q))
   if game=="pulse":
    r.visible=q.id!=me
+   architecture.ground(self,q,r.position)
    r.rotation.z=sin(elapsed*18)*.57 if q.get("stun") else 0.
    r.scale.y=lerpf(r.scale.y,.62 if q.get("crouch") else 1.,minf(1.,dt*18.))
    if r.visible:
     a.delay=a.get("delay",0.)+dt
-    if not a.has("posed") or r.position.distance_squared_to(cam.position)<625. or a.delay>=.05:
+    if not a.has("posed") or r.position.distance_squared_to(cam.position)<[216.,484.,625.,900.][quality] or a.delay>=[.083,.05,.041,.033][quality]:
+     a.portrait=r.position.distance_squared_to(cam.position)<144.
      pose(a,q,a.delay);a.delay=0.;a.posed=true
    if q.get("hook"):
     tether(a.cable,a.emitter.global_position,q,.017)

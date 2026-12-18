@@ -1,16 +1,19 @@
+import {playlist} from '../shared/series8.mjs'
+import {eightMaps} from '../shared/eight-games.mjs'
 import {tournaments,mapDefaults} from '../shared/seven.mjs'
 import {tours} from '../shared/expansion.mjs'
 import {series,districts,skies,airMode,roadMode} from '../shared/season.mjs'
 import {maps,gameModes} from '../shared/maps.mjs'
 
 export function mapFor(game,mode,id){
+  if(Object.hasOwn(eightMaps,game))return eightMaps[game]
   if(game==='office'&&mode==='cart')return 'highrise'
   if(mapDefaults[game])return mapDefaults[game]
   if(mode==='range')return 'terminal'
   if(mode==='attack')return 'manhattan'
   if(mode==='stunt'||mode==='pursuit')return Object.hasOwn(tours,id)?id:'touge'
   if(mode==='royale')return 'park'
-  if(mode==='rescue'||mode==='campaign')return 'cloud'
+  if(mode==='rescue'||mode==='campaign'||mode==='bombing')return 'cloud'
   if(id==='highrise'||id==='treasury')return 'gap'
   if(game==='apex'){
     if(Object.hasOwn(tours,id)&&['sprint','knockout','rally','drift'].includes(mode))return id
@@ -25,7 +28,11 @@ export function mapFor(game,mode,id){
   if(['last','departments','hide','props'].includes(mode)&&id==='gap')return 'hq'
   return Object.hasOwn(maps.pulse,id)?id:'gap'
 }
-export const makeCup=(preset)=>({schedule:Object.hasOwn(tournaments,preset)&&tournaments[preset]||series,round:0,votes:{},board:{},next:0})
+export function makeCup(preset,picks){
+ let schedule=typeof preset==='string'&&Object.hasOwn(tournaments,preset)&&tournaments[preset]||series
+ if(preset==='custom'&&Array.isArray(picks)&&picks.length>=2&&picks.length<=12&&picks.every(j=>Number.isInteger(j)&&playlist[j]))schedule=picks.map(n=>playlist[n])
+ return {schedule,round:0,votes:{},board:{},next:0}
+}
 export function fixture(c){
   const [game,mode,a,b]=(c.schedule||series)[c.round]
   const votes=Object.values(c.votes)

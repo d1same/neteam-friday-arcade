@@ -120,10 +120,13 @@ func update(w,frame,p):
    if boss:
     w.prop("suit","#273345",at+Vector3.UP,Vector3(.98,1.35,.76)).rotation.y=cam.get("yaw",0)
     w.prop("tie",red,at+Vector3(0,1.24,.38).rotated(Vector3.UP,cam.get("yaw",0)),Vector3(.19,.68,.12),"box").rotation.y=cam.get("yaw",0)
-   for s in [-1,1]:
-    var a=cam.get("yaw",0)+s*.627
-    w.prop(k+str(s),c,at+Vector3(0,.05,9.5).rotated(Vector3.UP,a),Vector3(.086,.044,19),"box").rotation.y=a
-   for n in 9:w.prop(k+"rim"+str(n),c,at+Vector3(0,.07,19).rotated(Vector3.UP,cam.get("yaw",0)+(n-4)*.155),Vector3(.26,.12,.26))
+   var ranges=cam.get("ranges",[])
+   for n in 9:
+    var distance=maxf(.01,ranges[n]) if ranges.size()==9 else 19.
+    var a=cam.get("yaw",0)+(n-4)*acos(.81)*.25
+    if n==0 or n==8:
+     w.prop(k+str(n),c,at+Vector3(0,.05,distance*.5).rotated(Vector3.UP,a),Vector3(.086,.044,distance),"box").rotation.y=a
+    w.prop(k+"rim"+str(n),c,at+Vector3(0,.07,distance).rotated(Vector3.UP,a),Vector3(.26,.12,.26))
   for j in e.balls.size():w.prop("paper"+str(j),"+#fff5d0",pt(e.balls[j]),Vector3.ONE*.56)
   for q in frame.players:
    if q.get("carrying"):w.prop("loot"+q.id,gold,pt(q)+Vector3.UP*2.53,Vector3(.86,.64,.45),"box").rotation.y=w.elapsed
@@ -209,10 +212,23 @@ func hud(ui,p):
  if p.progress:
   h.ability.text="HOLD E"
   h.bar.size.x=299*p.progress/((105. if n==1 else 28.) if m=="vault" else 60.)
- elif m=="vault" and not p.faction:h.ability.text="Q  JAM   "+("%d s"%ceili(p.jammer/60.) if p.jammer else "READY")
+ elif m=="vault" and p.faction==f.attack:h.ability.text="Q  JAM   "+("%d s"%ceili(p.jammer/60.) if p.jammer else "READY")
+ if m=="vault":
+  var attack=p.faction==f.attack
+  h.item.text="INFILTRATOR" if attack else "SECURITY"
+  if f.has("legEnd"):
+   var seconds=ceili(maxf(0.,f.legEnd-ui.latest.tick)/60.)
+   h.time.text="LEG %d/2    /    %d:%02d"%[int(f.attack)+1,floori(seconds/60.),seconds%60]
+  if p.get("exposure"):
+   h.sub.text="CAMERA   /   TAKE COVER"
+   h.bar.size.x=299*clampf(p.exposure/12.,0.,1.)
+  elif not p.stun:
+   if f.attack==1:
+    h.sub.text="CYAN ESCAPED   /   %.2f s"%(f.times[0]/60.) if f.times[0] else "CYAN BEST   /   %d%%"%floori(f.progress[0]*100/3.)
+   else:h.sub.text="CYAN ATTACKS FIRST"
  if f.markers.size():
   var g=f.markers[mini(2,n) if m=="vault" else (int(p.faction) if p.carrying else 1-int(p.faction)) if m=="coffee" else 0]
   var a=wrapf(atan2(g.x-p.x,g.z-p.z)-p.yaw,-PI,PI)
   h.alert.text+="    "+("AHEAD" if absf(a)<.26 else "BEHIND" if absf(a)>2.86 else "LEFT" if a>0 else "RIGHT")+"    %d m"%pt(g).distance_to(pt(p))
- if m=="vault":return "E   Interact or vent     Click   Stun     Q   Jam cameras as infiltrator     SHIFT   Dash"
+ if m=="vault":return "Hold E   Interact or vent     Click   Stun     Q   Jam cameras     SHIFT   Dash" if p.faction==f.attack else "Defend the drive     Click   Stun the carrier     E   Vent     SHIFT   Dash"
  return ui.data.modes.pulse[m].hint

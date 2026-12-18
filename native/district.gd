@@ -237,3 +237,30 @@ func move(w,frame):
   v.position=Vector3(q.x,0,q.z)
   v.rotation.y=q.yaw
   v.visible=w.cam.position.distance_squared_to(v.position)<95.*95.
+func bodykit(w,body,p):
+ var kit=int(p.get("bodykit",0))
+ if kit==0:return
+ var model=int(p.get("car",0))
+ var wide=kit==2
+ var axle=[1.33,1.43,1.36,1.31,1.44,1.14,1.43][model]
+ var tail=1.67 if model==5 else 2.18
+ var edge=.81 if model==5 else 1.036
+ var shade=w.tint(p)
+ var carbon="#11171c"
+ var chrome="#c0d2de"
+ for side in [-1,1]:
+  var anchor=side*edge
+  w.part(body,carbon,Vector3(anchor,.155,0),Vector3(.18,.115,axle*1.5))
+  w.part(body,shade,Vector3(anchor*1.03,.242,0),Vector3(.16,.089,axle*1.41))
+  for j in 3:
+   w.part(body,chrome,Vector3(anchor*1.025,.37,-axle*.43+.125*j),Vector3(.037,.21,.049),Vector3(.43,0,0))
+  if wide:
+   for wheel in [-1,1]:
+    for j in 7:
+     var a=(j-3)*.38
+     var loc=Vector3(anchor,.343+cos(a)*.454,wheel*axle+sin(a)*.454)
+     w.part(body,shade,loc,Vector3(.235,.101,.205),Vector3(a,0,0))
+   w.part(body,carbon,Vector3(anchor,.23,tail-.21),Vector3(.073,.204,.62),Vector3(0,-side*.18,0))
+ w.part(body,carbon,Vector3(0,.126,tail),Vector3(edge*2.06,.088,.32))
+ for j in 5:
+  w.part(body,carbon,Vector3((j-2)*.255,.17,-tail+.04),Vector3(.057,.19,.45),Vector3(-.16,0,0))

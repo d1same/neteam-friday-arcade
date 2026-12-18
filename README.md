@@ -1,4 +1,4 @@
-# Neteam Arcade 7
+# Neteam Arcade 8
 
 A shared browser and Windows x64 game client for the Neteam Solutions LAN. The native Godot application renders the games, handles input and mixes the audio. A Node 24 server in Docker runs the authoritative simulation and keeps the SQLite standings. Each game supports up to nine players plus spectators.
 
@@ -8,7 +8,7 @@ Open **Play in browser** on the LAN landing page or visit **/play/** in a WebGL 
 
 For the native app visit your LAN server from a Windows 10 or 11 PC with .NET Framework 4.8 and an OpenGL 3.3 driver. Run **Install for Windows** while connected to the LAN. The alternative **Offline MSI** contains all game files. Setup creates Desktop and Start menu shortcuts. You can uninstall from Windows Installed apps.
 
-Update all players and spectators to 7.0.0 before the next LAN session. Older clients can still access the update and profile linking screens. Accept the update offered at startup. Leave the old installation in place. For subsequent releases the app checks at launch or under **Settings → Check for updates**. The installer is tied to a specific server address and release key.
+Update all players and spectators to 8.0.0 before the next LAN session. Older clients can still access the update and profile linking screens. Accept the update offered at startup. Leave the old installation in place. For subsequent releases the app checks at launch or under **Settings → Check for updates**. The installer is tied to a specific server address and release key.
 
 To transfer a legacy browser profile, use **Link my old player** in the original browser on the original LAN address, then enter the code in **Settings** in the Windows app within two minutes. To link a second native installation, use **Get link code** on the first. Codes move access to the existing identity and do not merge separate histories. The old Windows WebView profile is separate. Version 3 starts a new native profile unless linked.
 
@@ -16,15 +16,25 @@ In **Settings** choose your name and character, aim sensitivity, vertical invers
 
 ## Friday Cup
 
-In **Pulse Arena**, the host can start **Friday Cup**. Choose Original (eight rounds), Lunch Break (four rounds) or All Six Games (one round per game). Everyone in the room travels through the tournament together. The regular Apex and Void rooms stay open independently. After each round players have 12 seconds to vote between two locations. Ties use the first location. Scoring awards nine points for first, eight for second and so on, plus three for a win. Bots affect finishing position but only people appear in Cup standings. A single player gets at least one bot and counts as practice. Select **Recent winners** in Standings to switch to Cup champions.
+In **Pulse Arena**, the host can start **Friday Cup**. Choose Original (eight rounds), Lunch Break (four rounds) Six Game Mix (six rounds) or Custom Cup (choose 2–12 rounds in order, including repeats). Everyone in the room travels through the tournament together. The regular Apex and Void rooms stay open independently. After each round players have 12 seconds to vote between two locations. Ties use the first location. Scoring awards nine points for first, eight for second and so on, plus three for a win. Bots affect finishing position but only people appear in Cup standings. A single player gets at least one bot and counts as practice. Select **Recent winners** in Standings to switch to Cup champions.
 
 The Original sequence is Laser Madness, Battle Racing, Prop Hunt, Team Dogfight, Infected, Demolition, Capture the Flag and Last Employee. Each round has a 90-second cap. The server saves each completed round and the final podium. Emptying the room cancels an unfinished Cup.
 
-## What to try in version 7
+## What to try in version 8
 
-The six rooms offer 65 modes in total.
+The eight rooms offer 70 modes in total. Select the location in a waiting room to vote. Players get one vote each and the host's choice wins ties when it is a leading option.
 
-* **Neteam Heist** takes place in The Vault. Cyan holds E to take the card, crack the vault and extract the drive. Amber can stun the carrier and force another vault attempt. Both teams can click to fire and use E on a vent. Cyan can jam cameras with Q.
+* **Neteam After Hours** is cooperative. Hold E at each relay and finish at the core. Use Q to knock out nearby drones. Your team shares its remaining fuses.
+* **Packet Panic** fills three teams of three. Hold E to steal, return to base to bank the packet and press Q to jam or repair. Gold packets count double.
+* **Pulse Arena** adds Bounty Hunt, Revenge and Department Wars. The server remembers each player's home department. A fourth member fills an open slot elsewhere for that round. In the air, use the right mouse button to grapple, S to slow the reel, A/D to steer and Space to launch. Run alongside walls, jump away or hold W and Space at a ledge. Alternate short bursts on weapons 2 and 9 with time to cool down. The last eligible tag is replayed in slow motion.
+* **Apex Rush** awards double drift points when two nearby drivers slide together. On two-lap Street GP and Battle Racing mountain circuits, the bridge closes after lap one and the outside boost opens. Hit orange posts and they break away, slowing an unshielded car. Find paint and body kits in **Settings → Crew & Garage → Vehicles & Aircraft**.
+* **Void Shift** adds cooperative Bombing Run in Cloud City. Use E to drop a payload. Fly together to recharge and slow down at a repair deck to restore damaged components. C changes the camera.
+* **HD materials and characters** are an optional 22 MB LAN download under **Settings → Graphics**. Toggle the library before entering a match. Each device or browser profile stores its own copy. Windows prepares scene assets in a background thread and browsers stagger loads in the waiting room.
+* **My Career** under Standings includes department standings, monthly champions, earned badges and a ranked Pulse aim report. The report starts at version 8 and excludes practice, Range and Roof. Champions use completed UTC months. The office records on **/admin** include display names. The precision record requires at least 20 shots in one ranked round.
+* **Arcade TV** at **/play/#tv** follows a live game without taking a seat. Between games it rotates standings and an available local highlight. Press Esc to return to the home page.
+* **Recovery** stores a checkpoint of active matches in the standings volume every four seconds. After a restart within four minutes, reconnect using the same player profile within 30 seconds. It restores active rounds, including a Cup in progress. Spectators, waiting lists and the break between rounds are temporary.
+
+* **Neteam Heist** takes place in The Vault. Teams swap attack and defense between two legs. Attackers hold E to take the card, crack the vault and extract the drive. Defenders can stun the carrier. Both teams can click to fire and use E on a vent. Attackers can jam cameras with Q. Walls block camera detection.
 * **Last Desk Standing** starts on 81 tiles at Floor 49. Orange tiles are about to fall. Use Space to jump and Shift to bump a rival. Stay clear of the rotating arm.
 * **Office Mayhem** adds IT Support Simulator, Hide from the Boss, Office Dodgeball, Shopping Chair Derby, Network Outage and Coffee Wars. In Network Outage the entire team has 100 seconds to patch six switches.
 * **Pulse Arena** adds Snipers Only, Juggernaut, Attack & Defend and Shooting Range. The range runs for a minute without bots. Switch weapons with 1–9.
@@ -33,7 +43,7 @@ The six rooms offer 65 modes in total.
 * **Graphics** has switches for shadows, wet materials, environmental details and adaptive resolution. Try Balanced on integrated graphics. The controls apply to the next match.
 * **Spectating and replays**. Press B to cycle the camera between leaders and carriers. Left or Right returns to manual camera control. Last Reel on the lobby screen plays up to three short highlights saved locally from a qualifying match. Hidden-role rounds are excluded. Replays contain player display names. They stay on the device.
 * **Team voice**. Use Esc in a team or cooperative match to opt in. A trusted HTTPS origin with WebSocket support is required. Hold V in the browser to speak. The Windows client opens a companion page on that same HTTPS server. Keep the companion focused when talking. Release V to mute. The server relays live audio to teammates only. The feature is unavailable on plain HTTP and in offline practice.
-* **Server status**. Open `/admin` for the read-only LAN dashboard. It shows aggregate player counts, time left, event loop delay and skipped network frames. It does not list individual players or allow changes.
+* **Server status**. Open `/admin` for the read-only LAN dashboard. It shows aggregate player counts, time left, event loop delay and skipped network frames. It also lists ranked records and champions by display name.
 
 ## More ways to play
 
@@ -75,7 +85,7 @@ Pulse supports free-for-all, team tag, capture the flag and relay siege. Pulse c
 
 **Flux Run** uses the top-down view. Hold the ring alone for a full second to gain one point. Rivals interrupt progress. Every ten seconds the ring takes three seconds to travel to the next pocket. Cores score one point and knockouts score three. A fully charged impact sends a shockwave out six metres, pushing nearby rivals and dealing one hull damage. First to 60 wins, or highest score at time. Core Rush and Capture the Flag remain available. In all three modes, tap E to return incoming bolts for 0.45 seconds, with a five-second cooldown.
 
-Use **Standings** to switch between seven days and all time, by game and ranking category. **Offline practice** starts a local simulation restricted to loopback with its own database.
+Use **Standings** to switch between seven days, the current month and all time, by game and ranking category. **Offline practice** starts a local simulation restricted to loopback with its own database.
 
 ## Run the LAN service
 

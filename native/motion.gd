@@ -15,15 +15,27 @@ static func ground(level,p):
   if b[4]<=p.y+.002 and b[4]>h and touches(p,b):h=b[4]
  return h
 
+static func trick(p,title,direction=0):
+ p.trick=title;p.trickTime=.42;p.rollDir=direction
+
+static func cap_speed(p,limit):
+ var factor=minf(1.,limit/maxf(.001,sqrt(p.vx*p.vx+p.vz*p.vz)))
+ p.vx*=factor;p.vz*=factor
+
 static func step(level,id,p,i):
  p.dash=maxf(0.,p.dash-1./60.)
  p.launch=maxf(0.,p.launch-1./60.)
+ if p.get("trickTime"):
+  p.trickTime=maxf(0.,p.trickTime-1./60.)
+  if not p.trickTime:p.rollDir=0;p.trick=""
  var c=cos(i.yaw)
  var s=sin(i.yaw)
  var length=maxf(1.,sqrt(i.x*i.x+i.z*i.z))
  var x=(s*i.z-c*i.x)/length
  var z=(c*i.z+s*i.x)/length
  var grounded=p.y<=ground(level,p)+.002 and p.vy<=0
+ var traversal=id not in ["floor","highrise","treasury"]
+ var release=traversal and p.hook and i.jump and not p.get("jumpHeld")
  if grounded:p.airJump=true
  if grounded and i.get("slide") and not p.get("slide") and not p.get("crouch") and Vector2(p.vx,p.vz).length()>6:
   p.slide=.52;p.vx*=1.62;p.vz*=1.62
@@ -34,30 +46,51 @@ static func step(level,id,p,i):
  var accel=.018 if grounded and i.jump and Vector2(p.vx,p.vz).length()>10 else .009 if p.slide else .29 if grounded else .0019 if p.launch>0 else .05
  p.vx+=(x*11.-p.vx)*accel
  p.vz+=(z*11.-p.vz)*accel
- if grounded and i.jump and (not p.crouch or p.slide):p.vy=12.8 if p.slide else 11.8
+ if grounded and i.jump and not release and (not p.crouch or p.slide):p.vy=12.8 if p.slide else 11.8
  elif not grounded and i.jump and not p.get("jumpHeld") and p.get("airJump") and not p.hook and not p.crouch:
   p.airJump=false;p.vy=11.4
-  if p.get("wall"):p.vx+=p.wallX*10;p.vz+=p.wallZ*10
- p.jumpHeld=i.jump;p.wall=false
+  if p.get("wall"):
+   p.vx+=p.wallX*12;p.vz+=p.wallZ*12
+   p.launch=maxf(p.launch,.18)
+   trick(p,"WALL KICK")
+  elif traversal and absf(i.x)>.5 and not i.dash:
+   var dir=signf(i.x)
+   p.vx-=c*dir*10;p.vz+=s*dir*10
+   cap_speed(p,32)
+   p.launch=maxf(p.launch,.2)
+   trick(p,"AIR DODGE",dir)
+ p.jumpHeld=i.jump;p.wall=false;p.wallRun=false
  if i.dash and not p.dash:
   p.dash=2.2;p.launch=.33
   p.vx=(x if x or z else s)*29.
   p.vz=(z if x or z else c)*29.
   p.vy=maxf(4.,p.vy)
  # New anchors are always chosen by the server's ray test.
- if p.hook:
+ p.hookCool=maxf(0.,p.get("hookCool",0.)-1./60.)
+ if release and not i.dash:
+  p.hook=null;p.hookCool=1.15
+  p.vy=clampf(p.vy+6.,9.,18.)
+  cap_speed(p,46.)
+  p.launch=maxf(.53,p.launch)
+  trick(p,"SLINGSHOT")
+ elif p.hook:
   var dx=p.hook[0]-p.x;var dy=p.hook[1]-p.y-1.1;var dz=p.hook[2]-p.z
   var d=sqrt(dx*dx+dy*dy+dz*dz)
   p.hookTime-=1./60.
   if d<1.35 or p.hookTime<=0 or i.dash:
-   p.hook=null;p.launch=.23
+   p.hook=null;p.launch=maxf(p.launch,.35);p.hookCool=1.15
   else:
-   var rate=minf(45.,12.+d*3.)/d
-   var side=i.x*minf(10.,d*.7)
-   var along=(p.vx*dx+p.vz*dz)/d
-   p.vx=dx*rate-c*side+.64*(p.vx-dx*along/d)
-   p.vz=dz*rate+s*side+.64*(p.vz-dz*along/d)
-   p.vy=dy*rate+minf(4.,d*.25)
+   var nx=dx/d;var ny=dy/d;var nz=dz/d
+   var brake=clampf(-i.z,0.,1.)
+   var speed=minf(45.,12.+d*3.)*(1.-.84*brake)
+   var side=clampf(i.x,-1.,1.)*3.2
+   var vx=p.vx*.945-c*side;var vy=p.vy*.91;var vz=p.vz*.945+s*side
+   var radial=vx*nx+vy*ny+vz*nz
+   var tx=vx-radial*nx;var ty=vy-radial*ny;var tz=vz-radial*nz
+   var factor=minf(1.,minf(24.,d*1.08)/maxf(.001,sqrt(tx*tx+ty*ty+tz*tz)))
+   p.vx=nx*speed+tx*factor
+   p.vz=nz*speed+tz*factor
+   p.vy=ny*speed+ty*factor+minf(.82,d*.055)
  if grounded and not p.hook:
   for pad in level.pads:
    var a=pad[0];var b=pad[1]
@@ -80,11 +113,20 @@ static func step(level,id,p,i):
    if b[4]<=p.y+.001 or p.y+(1.12 if p.crouch else 1.93)<=bottom+.001 or not touches(p,b):continue
    if grounded and b.size()>6 and b[6] in ["step","base"] and b[4]<=p.y+.505:
     up=maxf(up,b[4])
-   elif i.jump and not p.crouch and b[4]-p.y<=1.08 and p.vy> -6. and not level.blocks.any(func(ob):return ob[4]>b[4]+.001 and (ob.size()<6 or ob[5]==null or ob[5]<b[4]+1.93) and touches(p,ob)):
+   elif i.jump and not p.crouch and not p.hook and ((b[4]-p.y<=1.08 and p.vy> -6.) or (traversal and not grounded and i.z>0 and b[4]-p.y<=1.58 and p.vy> -12.)) and not level.blocks.any(func(ob):return ob[4]>b[4]+.001 and (ob.size()<6 or ob[5]==null or ob[5]<b[4]+1.93) and touches(p,ob)):
+    if traversal and not grounded and i.z>0 and b[4]-p.y>.16:
+     p[k]=prev;p["v"+k]=0.;p.vy=minf(7.5,.45+10.*(b[4]-p.y))
+     trick(p,"LEDGE GRAB")
+     break
     up=maxf(up,b[4]);p.vy=maxf(1.,p.vy)
    else:
-    if not grounded and i.z>0 and not p.crouch and p.vy<1 and p.get("wallTime",0.)<.68:
-     p.wall=true;p.wallX=-signf(p.vx) if k=="x" else 0.;p.wallZ=-signf(p.vz) if k=="z" else 0.;p.vy=maxf(p.vy,-1.6)
+    if not grounded and i.z>0 and not p.crouch and not p.hook and p.vy<1 and p.get("wallTime",0.)<.85:
+     p.wall=true;p.wallX=-signf(p.vx) if k=="x" else 0.;p.wallZ=-signf(p.vz) if k=="z" else 0.
+     var tangent="vz" if k=="x" else "vx"
+     var along=z if k=="x" else x
+     p.wallRun=traversal and absf(along)>.42 and absf(p[tangent])>3.
+     if p.wallRun:p[tangent]+=(signf(along)*14.-p[tangent])*.24
+     p.vy=maxf(p.vy,-.32 if p.wallRun else -1.6)
     p[k]=prev;p["v"+k]=0.;up=p.y
     break
   p.y=up

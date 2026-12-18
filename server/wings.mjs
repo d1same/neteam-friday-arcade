@@ -1,4 +1,4 @@
-import { setupOps,airTarget,hitShip,airRules } from './air_ops.mjs'
+import { setupOps,airTarget,hitShip,airRules,release } from './air_ops.mjs'
 import { dt, tau, clamp, empty } from '../shared/world.mjs'
 import { deflect } from './flux.mjs'
 import { sector3D } from '../shared/air.mjs'
@@ -10,12 +10,21 @@ const axes=['x','y','z']
 const dist=(a,b)=>length(delta(a,b))
 const forward=(p)=>({x:Math.sin(p.yaw)*Math.cos(p.pitch),y:Math.sin(p.pitch),z:Math.cos(p.yaw)*Math.cos(p.pitch)})
 const unit=v=>{const d=Math.max(.001,length(v));return {x:v.x/d,y:v.y/d,z:v.z/d}}
+function tunnel(field,p,radius) {
+  for(const h of field.hangars||[]){
+    const d=Math.hypot(p.y-h.y,p.z-h.z)
+    if(Math.abs(p.x-h.x)<h.half+radius&&Math.abs(d-h.r)<1+radius)
+      return [clamp(p.x,h.x-h.half,h.x+h.half),h.y+(p.y-h.y)*h.r/d,h.z+(p.z-h.z)*h.r/d,1]
+  }
+}
 function obstacle(field,p,radius) {
-  return field.rocks.find(([x,y,z,r])=>Math.hypot(p.x-x,p.y-y,p.z-z)<r+radius)
+  return field.hangars&&tunnel(field,p,radius)||field.rocks.find(([x,y,z,r])=>Math.hypot(p.x-x,p.y-y,p.z-z)<r+radius)
 }
 
 export function flightSpawn(m,p,index) {
-  if(!['rings','wings','ravine','meteor'].includes(m.mode))p.faction??=['boss','survival','invasion','rescue','campaign'].includes(m.mode)?0:index%2
+  if(!['rings','wings','ravine','meteor'].includes(m.mode))p.faction??=['bombing','boss','survival','invasion','rescue','campaign'].includes(m.mode)?0:index%2
+  if(m.air.service)Object.assign(p,{fault:'',service:0,formation:false})
+  if(m.mode==='bombing')Object.assign(p,{reload:0,inZone:false,faction:0})
   p.gate??=0;p.flare=0;p.regen=0
   const angle=tau*(index*4%9)/9+p.deaths*1.7
   const x=145*Math.cos(angle), z=118*Math.sin(angle), y=22*Math.sin(3*angle)
@@ -30,9 +39,16 @@ export function flightSpawn(m,p,index) {
 }
 export function prepareFlight(m) {
   m.air=sector3D(m.mapId)
+  if(m.mapId==='cloud'&&!['rings','ravine','soccer','meteor','campaign','rescue'].includes(m.mode)){
+    m.air.hangars=[-122,122].map(z=>({x:0,y:-28,z,r:15,half:19}))
+  }
   m.end=60*240
   m.cores=[]
   setupOps(m)
+  if(!['rings','ravine','meteor','soccer','rescue'].includes(m.mode)){
+    m.air.service=m.event?.deck||{x:-132,y:-18,z:12,r:15}
+    m.air.rocks=m.air.rocks.filter(([x,y,z,r])=>dist({x,y,z},m.air.service)>r+20)
+  }
   m.players.forEach((p,n)=>flightSpawn(m,p,n))
 }
 function bot(m,p,n,active) {
@@ -46,9 +62,28 @@ function bot(m,p,n,active) {
   const pitch=Math.atan2(aim.y,Math.hypot(aim.x,aim.z))+Math.cos(t*2.67)*spread
   const steer=clamp(Math.atan2(Math.sin(yaw-p.yaw),Math.cos(yaw-p.yaw)),-.041,.041)
   return {...empty(),yaw:p.yaw+steer,pitch:p.pitch+clamp(pitch-p.pitch,-.024,.024),
-    x:objective===target?0:Math.sin(t*.82)*.68,z:objective===target&&!m.event.vessels?(d>6||m.mode==='soccer'?.8:0):d>42?.72:d<23?-.37:.24,
-    fire:!!(q||objective) && d<120 && Math.abs(steer)<.04 && Math.sin(t*1.3)>-.24,
+    use:m.mode==='bombing',x:objective===target?0:Math.sin(t*.82)*.68,z:objective===target&&(!m.event.vessels||m.mode==='bombing')?(d>6||m.mode==='soccer'?.8:0):d>42?.72:d<23?-.37:.24,
+    fire:m.mode!=='bombing'&&!!(q||objective) && d<120 && Math.abs(steer)<.04 && Math.sin(t*1.3)>-.24,
     dash:d>145 && Math.cos(t)>.95, hook:skill>.45 && Math.sin(t*.63)>.984}
+}
+function systems(m,p,active){
+  const d=m.air.service
+  if(!d)return
+  const full=p.plane===2?6:5
+  const onDeck=Math.hypot(p.x-d.x,p.z-d.z)<d.r&&Math.abs(p.y-d.y)<6
+  if(onDeck&&p.y<d.y){p.y=d.y;p.vy=0}
+  p.service=onDeck&&p.hp<full&&Math.hypot(p.vx,p.vy,p.vz)<12?p.service+1:0
+  if(p.service>=90){
+    p.hp=full;p.service=0;p.dash=0;p.flare=0
+    m.events.push({type:'pickup',id:p.id,kind:'repair'})
+  }
+  p.fault=p.hp<=2?'ENGINE':p.hp<=full-2?'WING':''
+  p.formation=p.faction!=null&&active.some(q=>q!==p&&!q.dead&&q.faction===p.faction&&dist(p,q)<28&&
+    dot(forward(p),forward(q))>.78&&Math.hypot(q.vx,q.vy,q.vz)>9&&Math.hypot(p.vx,p.vy,p.vz)>9)
+  if(p.formation){
+    p.dash=Math.max(0,p.dash-dt*.35)
+    p.regen+=dt*.5
+  }
 }
 function move(m,p,i) {
   for(const k of ['shield','dash','cool','missile','guard','overdrive','launch','roll']) p[k]=Math.max(0,p[k]-dt)
@@ -57,8 +92,8 @@ function move(m,p,i) {
   p.pitch=clamp(i.pitch,-1.47,1.47)
   const f=forward(p), d=Math.max(1,Math.hypot(i.x,i.z))
   if (i.dash && !p.dash) {p.dash=[2.75,2.42,3.15][p.plane||0];p.launch=.64;p.roll=.55}
-  const speed=(p.launch?78:p.overdrive?51:37)*[1,1.12,.9][p.plane||0]*(p.hp<=2?.91:1)
-  const thrust=p.launch?1:i.z/d, strafe=i.x/d
+  const speed=(p.launch?78:p.overdrive?51:37)*[1,1.12,.9][p.plane||0]*(p.fault==='ENGINE'?.76:1)
+  const thrust=p.launch?1:i.z/d, strafe=i.x/d*(p.fault? .71:1)
   const v={x:f.x*thrust-Math.cos(p.yaw)*strafe*.74,y:f.y*thrust,z:f.z*thrust+Math.sin(p.yaw)*strafe*.74}
   p.bank+=(clamp(turn*6-i.x*.58,-.88,.88)-p.bank)*.13
   for(const [n,k] of axes.entries()){
@@ -93,11 +128,16 @@ function move(m,p,i) {
   }
   p.regen+=dt
   if(p.regen>=10&&p.hp<(p.plane===2?6:5)){p.hp++;p.regen=0}
-  deflect(m,p,i)
+  if(m.mode==='bombing')release(m,p,i)
+  else deflect(m,p,i)
 }
 function clearSight(field,p,q) {
   const d=delta(p,q)
   const len2=dot(d,d)||1
+  if(field.hangars){
+    const samples=Math.ceil(Math.sqrt(len2)/2)
+    for(let n=1;n<samples;n++)if(tunnel(field,{x:p.x+d.x*n/samples,y:p.y+d.y*n/samples,z:p.z+d.z*n/samples},.17))return false
+  }
   return !field.rocks.some(([x,y,z,r])=>{
     const t=clamp(dot(delta(p,{x,y,z}),d)/len2,0,1)
     return Math.hypot(x-p.x-d.x*t,y-p.y-d.y*t,z-p.z-d.z*t)<r+.17
@@ -175,6 +215,7 @@ export function flyStep(m,inputs,damage) {
       continue
     }
     const i=p.bot?bot(m,p,n,active):inputs.get(p.id)||{...empty(),yaw:p.yaw,pitch:p.pitch,cancelCharge:true}
+    systems(m,p,active)
     move(m,p,i)
     if(m.event?.deck&&dist(p,m.event.deck)<16&&p.y< -18){p.y=-18;p.vy=0}
     p.warning=m.bolts.some(b=>b.target===p.id)

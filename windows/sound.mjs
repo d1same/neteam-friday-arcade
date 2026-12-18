@@ -91,3 +91,23 @@ bake('fx_pass',1.37,(t,s,l,m,h)=>{
  const pitch=2*Math.PI*(290*t-79*t*t)
  return (.22*Math.sin(pitch)+.12*Math.cos(pitch*2.05)+l*2.8+m+.13*h)*Math.sin(Math.PI*t/1.37)**4
 })
+// Capacitor crack, barrel snap, magnetic spool and a seamless server-room fan.
+bake('fx_pulse',.28,(t,s,l,m,h)=>{
+ const burst=(h+.35*m)*Math.exp(-116*t)
+ const coil=s(215,t,3.9*Math.sin(tau*100*t)*Math.exp(-21*t))
+ return burst+.45*coil*Math.exp(-18*t)+.27*s(64,t)*Math.exp(-24*t)
+})
+bake('fx_breach',.72,(t,s,l,m,h)=>{
+ const d=Math.max(0,t-.033)
+ return (h+m)*Math.exp(-85*t)+.59*s(59,t,8*(1-Math.exp(-43*t)))*Math.exp(-11*t)
+       +(.62*m+1.4*l+.16*s(156,d))*Math.exp(-8*d)*Math.min(1,d*250)
+})
+bake('fx_hook',.67,(t,s,l,m,h)=>{
+ const whirr=3*Math.sin(tau*38*t)
+ return .15*s(165+340*t,t,whirr)*Math.sin(Math.PI*t/.67)**2
+       +(h+m+2*l)*Math.exp(-52*t)+m*Math.exp(-Math.abs(t-.16)*33)
+})
+bake('fx_grid',4,(t,s,l,m,h)=>{
+ const fans=.27*s(60,t)+.13*s(121,t)+.105*s(179,t,s(.5,t))
+ return fans+(.72*l+.22*m+.046*h)*(.78+.22*s(.75,t))
+})

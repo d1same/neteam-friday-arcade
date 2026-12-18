@@ -48,16 +48,23 @@ func awards(ui):
   if j==5:break
 
 var opponent=0
+var career_page=0
+var months_page=0
 func profile(ui):
  var p=ui.scores.get("profile")
  if not p:return
- ui.label(ui.nickname.to_upper()+"    /    LEVEL %d"%p.level,174,217,1050,60,39,ui.amber,0,true)
- ui.label("%d matches      %d wins      %d XP      Best streak ×%d"%[p.games,p.wins,p.xp,p.streak],174,282,1040,55,25,ui.white)
- var records=[]
- for rec in p.get("records",[]):records.append(ui.data.games[rec.game].name+"    "+str(int(rec.best)))
- ui.label("BEST SCORES       "+"      •      ".join(records),174,331,1090,34,16,ui.dim)
+ for i in 5:
+  ui.button(["MY STATS","TEAMS & CHAMPIONS","OFFICE RECORDS","TITLES & BADGES","AIM REPORT"][i],174+220*i,214,211,func():career_page=i;ui.paint(),career_page==i)
+ if career_page==1:champions(ui);return
+ if career_page==2:records(ui,p);return
+ if career_page==3:titles(ui,p);return
+ if career_page==4:aim_report(ui,p);return
+ ui.label(ui.nickname.to_upper()+"    /    LEVEL %d"%p.level,174,272,710,54,38,ui.amber,0,true)
+ for t in p.get("titles",[]):
+  if t.earned and ui.look.badge==t.badge:ui.label(t.name.to_upper(),858,272,400,54,28,ui.ice,2,true)
+ ui.label("%d matches      %d wins      %d XP      Best streak ×%d"%[p.games,p.wins,p.xp,p.streak],174,325,1040,48,24,ui.white)
  ui.label("TROPHIES       "+"      /      ".join(p.get("trophies",[])),174,622,1090,36,18,ui.amber)
- ui.label("WEEKLY CHALLENGES    /    RANKED",174,363,1090,55,27,ui.ice,0,true)
+ ui.label("WEEKLY CHALLENGES    /    RANKED",174,374,1090,45,26,ui.ice,0,true)
  for i in 2:
   var n=[p.weekly,p.variety][i]
   var target=[5,3][i]
@@ -71,7 +78,115 @@ func profile(ui):
   p.rival=p.opponents[opponent%p.opponents.size()]
   if p.opponents.size()>1:ui.button("NEXT RIVAL",1072,566,193,func():opponent+=1;ui.paint())
  if p.get("rival"):caption="RIVAL    /    %s     •     %d shared matches    •    %d wins to %d"%[p.rival.name,p.rival.games,p.rival.wins,p.rival.losses]
- ui.label(caption,174,561,1100,56,22,ui.dim)
+ ui.label(caption,174,561,886,56,20,ui.dim)
+
+func aim_report(ui,p):
+ var stats=p.get("precision",{})
+ ui.label("PULSE ARENA    /    RANKED",174,278,532,44,27,ui.ice,0,true)
+ if not stats.get("shots",0):
+  ui.label("Play a ranked Pulse match with a colleague to see your accuracy and hit locations.",174,345,960,82,22,ui.dim).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+  return
+ ui.label("%.1f%%"%stats.accuracy,174,332,465,99,83,ui.white,0,true)
+ ui.label("%d of %d shots hit    •    %d matches"%[stats.hits,stats.shots,stats.games],174,426,480,42,20,ui.dim)
+ ui.box(174,476,421,8,"#2a4058")
+ ui.box(174,476,421*stats.accuracy/100.,8,ui.ice)
+ ui.label("LONGEST DIRECT HIT",174,509,460,36,19,ui.dim)
+ ui.label("%.1f m"%stats.longest if stats.longest else "—",174,543,436,69,54,ui.amber,0,true)
+ ui.box(647,290,1,321,"#314860")
+ ui.label("HIT LOCATIONS",704,278,523,44,27,ui.ice,0,true)
+ var values=[stats.heads,stats.torso,stats.legs]
+ var total=maxf(1.,stats.heads+stats.torso+stats.legs)
+ var colors=[Color(ui.amber),Color(ui.ice),Color("#b69aff")]
+ var diagram=ui.element(Control.new(),700,339,143,264)
+ diagram.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ diagram.draw.connect(func():
+  diagram.draw_circle(Vector2(70,28),24,colors[0],true,-1,true)
+  diagram.draw_line(Vector2(53,28),Vector2(87,28),Color("#132739"),8,true)
+  diagram.draw_colored_polygon(PackedVector2Array([Vector2(26,68),Vector2(56,56),Vector2(84,56),Vector2(114,68),Vector2(100,100),Vector2(94,147),Vector2(46,147),Vector2(40,100)]),colors[1])
+  for side in [-1,1]:
+   var x=70+16*side
+   diagram.draw_line(Vector2(x,152),Vector2(x+side*6,244),colors[2],24,true)
+   diagram.draw_line(Vector2(x+side*6,247),Vector2(x+side*27,247),colors[2],14,true)
+   diagram.draw_line(Vector2(70+41*side,82),Vector2(70+52*side,150),colors[1],15,true))
+ for j in 3:
+  var y=337+j*93
+  var share=values[j]/total
+  ui.label(["HEAD","TORSO","LEGS"][j],864,y,147,34,23,colors[j],0,true)
+  ui.label("%d    /    %.1f%%"%[values[j],share*100.],978,y,276,34,20,ui.white,2)
+  ui.box(864,y+43,390,8,"#2a4058")
+  ui.box(864,y+43,390*share,8,colors[j])
+ ui.label("Since v8    •    Accuracy counts each shot once. Locations count individual impacts. Range and Roof are excluded.",174,621,1090,38,16,ui.dim)
+
+func champions(ui):
+ var crews=ui.scores.get("departments",[])
+ var history=ui.scores.get("champions",[])
+ ui.label("DEPARTMENT WARS",174,280,513,44,27,ui.ice,0,true)
+ ui.label("MONTHLY CHAMPIONS",756,280,493,44,27,ui.ice,0,true)
+ ui.label("Ranked • all time",174,325,520,31,16,ui.dim)
+ ui.label("Highest ranked XP per completed UTC month",756,325,520,31,16,ui.dim)
+ ui.box(713,283,1,353,"#314860")
+ for j in crews.size():
+  var q=crews[j]
+  var y=370+j*83
+  var col=[ui.ice,ui.amber,"#c698ff"][int(q.faction)]
+  ui.box(174,y+5,4,60,col)
+  var home=ui.scores.profile.get("department",-1)==q.faction
+  ui.label(q.name.to_upper()+("   /   YOUR TEAM" if home else ""),195,y,286,36,23,col,0,true)
+  ui.label("%d WINS"%q.wins,435,y,230,36,22,ui.white,2,true)
+  ui.label("%d matches    /    %d s in control"%[q.played,q.control],195,y+35,476,30,17,ui.dim)
+ if history.is_empty():
+  ui.label("The first champion appears after a ranked month closes.",756,386,473,94,20,ui.dim).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+  return
+ var pages=ceili(history.size()/5.)
+ months_page=months_page%pages
+ for j in mini(5,history.size()-months_page*5):
+  var q=history[months_page*5+j]
+  var y=370+j*45
+  ui.label(q.month,756,y,110,40,18,ui.dim)
+  ui.label(q.name,872,y,230,40,23,ui.white,0,true)
+  ui.label("%d XP"%q.xp,1096,y,163,40,19,ui.amber,2)
+ if pages>1:ui.button("NEXT    /    %d OF %d"%[months_page+1,pages],756,605,500,func():months_page+=1;ui.paint())
+
+func records(ui,p):
+ ui.label("RANKED HIGH SCORES    /    ALL TIME",174,272,990,43,25,ui.ice,0,true)
+ var rows=ui.scores.get("records",[])
+ if not rows:
+  ui.label("Finish a ranked match with a colleague to set a record.",174,351,1090,59,23,ui.dim)
+  return
+ var cols=[174,422,702,974,1120]
+ var widths=[239,269,262,130,138]
+ for i in 5:ui.label(["GAME","MODE","RECORD HOLDER","SCORE","YOUR BEST"][i],cols[i],318,widths[i],32,16,ui.dim,2 if i>2 else 0)
+ for j in mini(9,rows.size()):
+  var r=rows[j]
+  var own="—"
+  for a in p.get("records",[]):
+   if a.game==r.game:own=str(int(a.best))
+  var game=ui.data.games.get(r.game,{}).get("name",r.game)
+  var mode=ui.data.modes.get(r.game,{}).get(r.mode,{}).get("name",r.mode)
+  var values=[game,mode,r.name,int(r.score),own]
+  for i in 5:ui.label(values[i],cols[i],354+j*35,widths[i],34,18,ui.amber if i==3 else ui.white,2 if i>2 else 0)
+
+func equip(ui,p,code):
+ if ui.look.badge==code:
+  ui.customize("badge",ui.cfg.get_value("user","previous_avatar",""))
+  return
+ if not p.titles.any(func(t):return t.earned and t.badge==ui.look.badge):
+  ui.cfg.set_value("user","previous_avatar",ui.look.badge)
+ ui.customize("badge",code)
+
+func titles(ui,p):
+ ui.label("Equip a ranked title and its badge. Remove it to restore your previous avatar.",174,274,1090,37,18,ui.dim)
+ var rewards=p.get("titles",[])
+ for j in rewards.size():
+  var t=rewards[j]
+  var x=174+j%2*553
+  var y=326+floori(j/2.)*110
+  var active=ui.look.badge==t.badge and t.earned
+  ui.box(x,y,540,99,"#223b4d" if active else "#17293c")
+  badge(ui,t.badge,x+15,y+17,64)
+  ui.label(t.name.to_upper(),x+97,y+10,282,38,23,ui.amber if t.earned else ui.dim,0,true)
+  ui.label(t.goal,x+97,y+46,292,43,16,ui.white).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+  ui.button("REMOVE" if active else "EQUIP" if t.earned else "LOCKED",x+399,y+25,125,equip.bind(ui,p,t.badge),t.earned and not active,t.earned,49)
 
 func invite(ui):
  var players=ui.lobby.get("online",[]).filter(func(q):return q.id!=ui.me and not q.game and not q.get("watching") and not q.get("queued"))

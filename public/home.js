@@ -16,7 +16,9 @@ const games=[
     ['Thrust / reverse','W / S'],['Strafe','A / D'],['Aim','Mouse'],['Fire','Left click'],['Charge shot','Hold Space'],['Lock-on missile','Right click'],['Reflect','E'],['Boost','Shift'],['Camera','C'],['Flares','Q']]},
   {accent:'#79efbf',intro:'Save the servers, race office chairs or pass a smoldering laptop. Fourteen short party games for the whole team.',keys:[['Move','W A S D'],['Jump','Space'],['Interact','E'],['Dash','Shift'],['Vote','Click']]},
   {accent:'#ff6777',intro:'Steal the access card, jam the cameras and run the vault drive past the security team.',keys:[['Move','W A S D'],['Interact / use vent','E'],['Stun','Click'],['Jam cameras','Q']]},
-  {accent:'#ffda6b',intro:'Jump the rotating sweeper and bump your colleagues off a collapsing floor above the skyline.',keys:[['Move','W A S D'],['Jump','Space'],['Bump','Shift']]}
+  {accent:'#ffda6b',intro:'Jump the rotating sweeper and bump your colleagues off a collapsing floor above the skyline.',keys:[['Move','W A S D'],['Jump','Space'],['Bump','Shift']]},
+  {accent:'#62f6c0',intro:'The power is out at Neteam. Restore the network with your crew while security drones hunt you in the dark.',keys:[['Move','W A S D'],['Reboot','Hold E'],['Disable drones','Q'],['Dash','Shift']]},
+  {accent:'#e397ff',intro:'Infiltrate two rival networks, jam their servers and bring packets home. Gold packets score double.',keys:[['Move','W A S D'],['Take packet','Hold E'],['Jam / repair','Q'],['Stun','Click']]}
 ]
 let index=0, rooms=[], clients=null
 const modal=document.querySelector('dialog')
@@ -125,7 +127,7 @@ async function loadBoard(){
   }catch{if(request===n)host.textContent='Could not load the leaderboard. Check your network connection.'}
 }
 get('leader').onclick=()=>{
-  dialog('Leaderboard','<select aria-label="Game" id="filter"><option value="all">All games</option><option value="apex">Apex Rush</option><option value="pulse">Pulse Arena</option><option value="orbit">Void Shift</option><option value="office">Office Mayhem</option><option value="heist">Neteam Heist</option><option value="desk">Last Desk Standing</option></select><select aria-label="Period" id="period"><option value="all">All time</option><option value="week">Last 7 days</option><option value="month">This month</option></select><div id="table"></div>')
+  dialog('Leaderboard','<select aria-label="Game" id="filter"><option value="all">All games</option><option value="apex">Apex Rush</option><option value="pulse">Pulse Arena</option><option value="orbit">Void Shift</option><option value="office">Office Mayhem</option><option value="heist">Neteam Heist</option><option value="desk">Last Desk Standing</option><option value="hours">After Hours</option><option value="packet">Packet Panic</option></select><select aria-label="Period" id="period"><option value="all">All time</option><option value="week">Last 7 days</option><option value="month">This month</option></select><div id="table"></div>')
   get('filter').onchange=get('period').onchange=loadBoard
   loadBoard()
 }

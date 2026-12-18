@@ -3,6 +3,7 @@ import {distance,direction,empty} from '../shared/world.mjs'
 import {trace} from '../shared/trace.mjs'
 import {replayView} from '../shared/view.mjs'
 
+export const departments=['Network','Support','Security']
 const seek=mode=>mode==='hide'||mode==='props'
 const zone=mode=>mode==='departments'||mode==='roof'
 const opposing=(p,q)=>p.faction==null||q.faction!==p.faction
@@ -14,6 +15,10 @@ export function setRole(m,p,n,old) {
   const mode=m.mode
   if(mode==='snipers')p.weapon=7
   if(mode==='attack')p.faction=old?.faction??n%2
+  if(mode==='bounty'){
+    p.vip=old?!!old.vip:n===m.hunter
+    if(p.vip)m.event.markedAt=Math.max(m.tick,0)
+  }
   if(mode==='juggernaut'&&(old?.vip||(!old&&n===m.hunter))){p.vip=true;p.hp=old?.hp??12}
   if(mode==='infected')p.converted=!!old?.converted
   if(mode==='departments')p.faction=old?.faction??n%3
@@ -36,7 +41,10 @@ export function setupArena(m) {
   if(seek(mode))m.event.hide=900
   if(mode==='range'){m.end=3600;m.event.plates=Array.from({length:5},(_,i)=>({x:0,y:2,z:-16+i*7,r:1.08,ready:0}))}
   if(mode==='attack'){m.event.stage=0;m.event.capture=0;m.event.markers=[{x:0,y:0,z:-8,r:6}]}
-  if(mode==='departments')m.event.points=[0,0,0]
+  if(mode==='departments'){
+    m.event.points=[0,0,0]
+    m.event.departments=departments
+  }
   m.players.forEach((p,n)=>setRole(m,p,n))
 }
 export function arenaBot(m,p,i,k) {
@@ -67,6 +75,10 @@ export function arenaBot(m,p,i,k) {
   return i
 }
 export function arenaControl(m,p,i) {
+  if(p.heat){
+    p.heat=Math.max(0,p.heat-(p.vent?1/90:1/240))
+    if(!p.heat)p.vent=false
+  }
   p.emote=!!i.emote && !i.fire && !p.dead
   if(!m.event)return i
   if(seek(m.mode)){
@@ -79,6 +91,7 @@ export function arenaControl(m,p,i) {
   }
   if(m.mode==='arsenal'||m.mode==='range')p.weapon=i.weapon||0
   if(m.mode==='ladder')p.weapon=Math.min(8,p.score)
+  if(p.vent&&[1,8].includes(p.weapon))return {...i,tap:false,fire:false}
   if(p.weapon===3&&!p.bot){
     i.tap=false
     if(i.cancelCharge){p.energy=0;return {...i,fire:false}}
@@ -94,20 +107,40 @@ function lenWithin(gun,a,b){return Math.hypot(...a.map((v,k)=>v-b[k]))<=([160,36
 function push(p,a,speed){
   p.vx+=Math.sin(a)*speed;p.vz+=Math.cos(a)*speed;p.vy=10;p.launch=.55
 }
-function hit(m,p,q,amount,damage) {
-  if(!q||q.dead||q.shield||!opposing(p,q))return
-  if(m.mode==='arsenal'||q.vip){
-    q.hp-=amount
-    if(q.hp>0){p.hits++;m.events.push({type:'hit',id:p.id,target:q.id});return}
+function hit(m,p,q,amount,damage,impact) {
+  if(!q||q.dead||q.left||q.shield||q.guard||!opposing(p,q))return
+  // Hit locations describe accepted projectile impacts. Blast damage, target
+  // plates and disguised props have no body region. Trigger accuracy is
+  // counted separately so pellets and multiple targets cannot exceed 100%.
+  if(impact?.spot){
+    const key=impact.spot==='head'?'heads':impact.spot
+    p[key]=(p[key]||0)+1
+    if(!impact.bounce)p.longest=Math.max(p.longest||0,impact.meters)
+    if(key==='heads')m.events.push({type:'head',id:p.id,target:q.id})
   }
-  damage(m,p,q)
+  if(m.mode==='arsenal'||(q.vip&&m.mode!=='bounty')){
+    q.hp-=amount
+    if(q.hp>0){p.hits++;m.events.push({type:'hit',id:p.id,target:q.id,...impact});return}
+  }
+  const payback=m.mode==='revenge'&&p.lastAttacker===q.id
+  damage(m,p,q,1,true,impact)
   if(!q.dead)return
+  if(payback)p.score+=2
+  if(m.mode==='bounty'&&q.vip){
+    q.vip=false;p.vip=true;p.score+=2;m.event.markedAt=m.tick
+    m.events.push({type:'bounty',id:p.id,target:q.id})
+    return
+  }
   if(m.mode==='infected'&&p.faction){q.faction=1;q.dead=.85;q.converted=true}
   if(m.mode==='juggernaut'&&q.vip){q.vip=false;p.vip=true;p.hp=12;return}
   if(seek(m.mode)||m.mode==='last'||q.vip){q.out=true;q.dead=999}
 }
 export function fireArena(m,p,i,damage,shatter) {
   const gun=p.weapon||0
+  if(!p.bot&&(gun===1||gun===8)){
+    p.heat=Math.min(1,(p.heat||0)+(gun===1?.084:.132))
+    if(p.heat>=1){p.vent=true;m.events.push({id:p.id,type:'vent'})}
+  }
   p.cool=p.bot?1.78-.74*m.skill.get(p.id)+(m.skill.get(p.id)<.18?.35:0):[.57,.103,.76,.81,.86,.78,.98,1.12,.174][gun]
   const {source,targets,rewound}=replayView(m,p,i)
   if(m.mode==='range'){
@@ -133,23 +166,24 @@ export function fireArena(m,p,i,damage,shatter) {
     let aim={...source}
     if(j){aim.yaw+=.092*Math.cos(j*Math.PI/3);aim.pitch+=.092*Math.sin(j*Math.PI/3)}
     for(let bounce=0;bounce<=(gun===2?1:0);bounce++){
-      const {hit:id,from,to,pane}=trace(aim,opponents,false,m.shattered)
+      const {hit:id,from,to,pane,spot}=trace(aim,opponents,false,m.shattered)
       if(pane!=null&&lenWithin(gun,from,to))shatter(m,p,pane,to)
       const len=Math.hypot(...from.map((v,k)=>v-to[k]))
       const victim=m.players.find(q=>q.id===id)
       const shield=!!victim&&(!!victim.shield||!!targets.find(q=>q.id===id)?.shield)
-      const seen=targets.find(q=>q.id===id)
-      const head=!!seen&&!shield&&!seen.prop&&to[1]-seen.y>(seen.crouch?.88:1.48)
+      const head=spot==='head'
       const reach=gun===4?22:gun===1?36:gun===5&&m.mode!=='roof'?9:160
       const end=len>reach?from.map((v,k)=>v+(to[k]-v)*reach/len):to
-      if(head&&len<=reach&&!j){p.heads=(p.heads||0)+1;m.events.push({type:'head',id:p.id,target:id})}
       if(gun===7&&id&&!shield){
         let remaining=opponents.filter(q=>q.id!==id)
         for(let n=0;n<3;n++){
           const next=trace(aim,remaining,false,m.shattered)
           m.events.push({type:'ray',from,to:next.to,id:p.id,gun,bounce:1})
           if(!next.hit)break
-          hit(m,p,m.players.find(q=>q.id===next.hit),3,damage)
+          if(remaining.find(q=>q.id===next.hit)?.shield)break
+          hit(m,p,m.players.find(q=>q.id===next.hit),3,damage,{
+            spot:next.spot,meters:Math.hypot(...from.map((v,k)=>v-next.to[k])),
+          })
           remaining=remaining.filter(q=>q.id!==next.hit)
         }
       }
@@ -180,7 +214,10 @@ export function fireArena(m,p,i,damage,shatter) {
         }
       }
       // Gravity in King of the Roof displaces targets instead of tagging.
-      if(!shield&&end===to&&m.mode!=='roof')hit(m,p,victim,head?3:gun===1||gun===8||gun===4?1:gun===3&&energy<30?2:3,damage)
+      if(victim&&!shield&&end===to&&m.mode!=='roof'){
+        const amount=head?3:gun===1||gun===8||gun===4?1:gun===3&&energy<30?2:3
+        hit(m,p,victim,amount,damage,{spot,meters:len,bounce})
+      }
       if(gun!==2 || id || pane!=null || bounce || len>155)break
       // Probe the two tangents at the impact point to recover the face normal.
       const d=to.map((v,k)=>(v-from[k])/len)
@@ -203,6 +240,22 @@ export function fireArena(m,p,i,damage,shatter) {
 export function arenaRules(m,active){
   const {mode,tick,event:f}=m
   const living=active.filter(p=>!p.out)
+  if(mode==='bounty'){
+    let target=living.find(q=>q.vip&&!q.dead)
+    if(!target){
+      for(const q of m.players)q.vip=false
+      target=living.filter(q=>!q.dead).sort((a,b)=>b.score-a.score)[0]
+      if(target){target.vip=true;f.markedAt=tick}
+    }
+    if(target){
+      if(tick-f.markedAt>=480){
+        target.score++;f.markedAt=tick
+        m.events.push({type:'core',id:target.id,x:target.x,y:target.y,z:target.z})
+      }
+      f.label='BOUNTY   /   '+target.name+'   /   '+Math.ceil((480-tick+f.markedAt)/60)+' s'
+    }else f.label='BOUNTY   /   REASSIGNING'
+  }
+  if(mode==='revenge')f.label='PAYBACK   +3    /    FIRST TO 20'
   if(mode==='range'){
     f.plates.forEach((v,n)=>{v.x=11*Math.sin(tick*.012+n*3);v.y=2.4+1.2*Math.cos(tick*.021+n)})
     f.label='MOVING TARGETS'
@@ -252,7 +305,12 @@ export function arenaRules(m,active){
       if(f.points)f.points[inside[0].faction]++
       for(const p of inside)p.score+=3
     }
-    f.label=f.points?'CONTROL     '+f.points.join('  /  '):'HOLD THE ROOF'
+    if(f.points){
+      const crews=new Set(inside.map(p=>p.faction))
+      f.owner=crews.size===1?inside[0].faction:-1
+      const status=crews.size>1?'CONTESTED':f.owner===-1?'OPEN':departments[f.owner].toUpperCase()
+      f.label=status+'   '+f.points.join(' / ')+'   '+Math.ceil((1200-tick%1200)/60)+'s'
+    }else f.label='HOLD THE ROOF'
     if(f.points&&(tick>=m.end||Math.max(...f.points)>=45)){
       const max=Math.max(...f.points)
       m.winningSide=f.points.filter(v=>v===max).length===1?f.points.indexOf(max):-1

@@ -15,7 +15,8 @@ export const flightModes={
  survival:['Survival','Clear five drone waves. Your squad shares a limited supply of spare aircraft.'],
  soccer:['Air Soccer','Ram the ball through the opposite goal. Cyan scores at the amber end. First to five.'],
  meteor:['Meteor Escape','Stay airborne and dodge incoming meteors. The last pilot survives.'],
- invasion:['Alien Invasion','Destroy the invasion fleet before it reaches the city. Target the shield nodes first.']
+ invasion:['Alien Invasion','Destroy the invasion fleet before it reaches the city. Target the shield nodes first.'],
+ bombing:['Bombing Run','Fly above the five gold relays in order. Hold E to release guided payloads. Fly alongside a teammate for faster reloads.']
 }
 export const tours={
  touge:['Tokyo Ridge','midnight',[-2,3, -3,1, -2,-2, 1,-3, 3,-2, 2,0, 3,2, 1,3, 0,1],16],

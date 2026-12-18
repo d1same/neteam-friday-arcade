@@ -239,6 +239,7 @@ func build():
 render_mode cull_disabled;
 uniform vec3 hue : source_color = vec3(0.0,0.82,1.);
 uniform float charge = 1.;
+uniform float heat = 0.;
 uniform float flash = 0.;
 uniform float clock = 0.;
 varying vec3 pos;
@@ -255,17 +256,21 @@ void fragment(){
    scale=step(level,charge);
    flow=.9;
   }
-  vec3 light=mix(hue,vec3(1.),paint.r*paint.g+.23*flash);
+  vec3 light=mix(mix(hue,vec3(1.,.045,.005),smoothstep(.18,.93,heat)),vec3(1.),paint.r*paint.g+.23*flash);
   ALBEDO=light*.13;
   EMISSION=light*flow*scale*2.1;
   METALLIC=.34;
   ROUGHNESS=.2;
  }else{
-  ALBEDO=paint*(.81+grain*.18);
-  METALLIC=paint.r>.69?.32:.69;
-  ROUGHNESS=.24+.19*grain;
+  float grooves=abs(sin(pos.z*292.+pos.x*124.+pos.y*23.));
+  float brush=.5+.5*sin(pos.z*1751.+grain*.46);
+  float panel=1.-smoothstep(.0,.064,grooves);
+  float glazed=step(.69,paint.r);
+  ALBEDO=paint*(.87+grain*.15+brush*.08-panel*.086);
+  METALLIC=mix(.76,.22,glazed);
+  ROUGHNESS=.21+.13*grain+.065*brush+.11*panel;
   float pool=exp(-14.*abs(pos.z+.355))*(.2+.8*charge);
-  EMISSION=vec3(.045,.069,.093)*rim+hue*(pool*.28+.17*flash)*(.35+rim);
+  EMISSION=vec3(.056,.083,.14)*rim+hue*(pool*.31+.22*flash)*(.35+rim);
  }
 }"""
  glow_shader=Shader.new()

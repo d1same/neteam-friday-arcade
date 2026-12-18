@@ -2,6 +2,8 @@ extends RefCounted
 var planes={}
 var cockpit
 var inside=false
+var instruments
+var annunciator
 var beacons=[]
 var bursts=[]
 var models
@@ -20,6 +22,12 @@ func build(w):
  w.cam.add_child(cockpit)
  cockpit.position.y=.125
  cockpit.visible=false
+ instruments=w.text3(w.cam,"",Vector3(0,-.316,-.84),.023,"#aaffec")
+ annunciator=w.text3(w.cam,"",Vector3(0,.253,-.84),.024,"#ffbf78")
+ for lamp in [instruments,annunciator]:
+  lamp.visible=false
+  lamp.no_depth_test=true
+  lamp.outline_size=12
  if w.level.get("airOnly"):w.season.sky(w)
  for a in field.rocks:
   if w.level.get("airOnly"):continue
@@ -111,6 +119,24 @@ func update(w,frame,p,dt):
  var axis=Basis.from_euler(Vector3(-p.pitch,p.yaw,0.))
  var f=axis.z
  cockpit.visible=inside and not p.dead
+ instruments.visible=cockpit.visible
+ var fault=p.get("fault","")
+ if cockpit.visible:
+  instruments.text="%03d M/S     HDG %03d     ALT %+d     HULL %d"%[Vector3(p.vx,p.vy,p.vz).length(),posmod(roundi(rad_to_deg(p.yaw)),360),p.y,p.hp]
+ var warning=""
+ if p.get("formation"):warning="FORMATION   /   BOOST + REGEN"
+ if fault:
+  warning=fault+" DAMAGE"
+  var d=w.level.air.get("service")
+  if d:
+   var v=pt(d)-pos
+   var bearing=wrapf(atan2(v.x,v.z)-p.yaw,-PI,PI)
+   warning+="   /   DECK %d M "%v.length()+("LEFT" if bearing>.24 else "RIGHT" if bearing<-.24 else "AHEAD")
+   warning+="    SLOW BELOW 12" if v.length()<24 else "   DESCEND" if v.y< -6 else "   CLIMB" if v.y>6 else ""
+ if p.get("service"):warning="REPAIR   /   %d%%"%(p.service*100/90)
+ if p.get("warning"):warning="MISSILE   /   Q FLARES"
+ annunciator.visible=not p.dead and warning!=""
+ annunciator.text=warning
  var back=.18 if inside else -10.2
  var up=.57 if inside else 2.36
  var ideal=pos+f*back+axis.y*up

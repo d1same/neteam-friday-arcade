@@ -18,6 +18,11 @@ export const games = {
       ['Space', 'Jump'],
       ['Shift', 'Air dash'],
       ['Right click', 'Grapple'],
+      ['A / D + S', 'Swing and slow the reel'],
+      ['Space on cable', 'Slingshot'],
+      ['W along a wall', 'Run, then Space to kick'],
+      ['W + Space', 'Climb a ledge'],
+      ['A / D + second jump', 'Air dodge'],
       ['Q', 'Optic'],
     ],
   },
@@ -104,15 +109,33 @@ export function floorAt(x, z, r = 0, mapId = 'plaza', feet = Infinity) {
     if (block[4] <= feet + 0.002 && block[4] > h && overlap(x, z, r, block)) h = block[4]
   return h
 }
+function trick(p,name,rollDir=0){
+  p.trick=name
+  p.trickTime=.42
+  p.rollDir=rollDir
+}
+function capSpeed(p,limit){
+  const scale=Math.min(1,limit/Math.max(.001,Math.hypot(p.vx,p.vz)))
+  p.vx*=scale;p.vz*=scale
+}
 function unhook(p) {
   p.hook = null
   p.hookCool = 1.15
-  p.launch = 0.23
+  p.launch = Math.max(p.launch,.35)
 }
 // Tap to latch onto the first solid surface. A second tap releases early.
 // Derive every anchor from aim, never accept a destination from a client.
-function grapple(p, i) {
+function grapple(p, i,release) {
   p.hookCool = Math.max(0, (p.hookCool || 0) - dt)
+  if(release&&!i.dash){
+    unhook(p)
+    p.vy=clamp(p.vy+6,9,18)
+    capSpeed(p,46)
+    p.launch=Math.max(.53,p.launch)
+    p.hookHeld=!!i.hook
+    trick(p,'SLINGSHOT')
+    return
+  }
   if (i.hookTap || (i.hook && !p.hookHeld)) {
     if (p.hook) unhook(p)
     else if (!p.hookCool) {
@@ -133,15 +156,19 @@ function grapple(p, i) {
     unhook(p)
     return
   }
-  const speed = Math.min(45, 12 + d * 3)
-  // Limited lateral control lets runners arc around a rooftop edge. Taper
-  // steering on the final approach to avoid circling the anchor.
-  const side = clamp(i.x || 0, -1, 1) * Math.min(10, d * 0.7)
-  // Preserve tangential momentum while reeling the cable in.
-  const along=(p.vx*dx+p.vz*dz)/d
-  p.vx = (dx / d) * speed - Math.cos(i.yaw) * side + .64*(p.vx-dx*along/d)
-  p.vz = (dz / d) * speed + Math.sin(i.yaw) * side + .64*(p.vz-dz*along/d)
-  p.vy = (dy / d) * speed + Math.min(4, d * 0.25)
+  // Project momentum onto the plane normal to the cable. Side input pumps
+  // the swing and braking slows the winch without discarding the tangent.
+  const nx=dx/d,ny=dy/d,nz=dz/d
+  const brake=clamp(-i.z,0,1)
+  const speed=Math.min(45,12+d*3)*(1-.84*brake)
+  const side=clamp(i.x,-1,1)*3.2
+  const vx=p.vx*.945-Math.cos(i.yaw)*side,vy=p.vy*.91,vz=p.vz*.945+Math.sin(i.yaw)*side
+  const radial=vx*nx+vy*ny+vz*nz
+  const tx=vx-radial*nx,ty=vy-radial*ny,tz=vz-radial*nz
+  const scale=Math.min(1,Math.min(24,d*1.08)/Math.max(.001,Math.hypot(tx,ty,tz)))
+  p.vx=nx*speed+tx*scale
+  p.vz=nz*speed+tz*scale
+  p.vy=ny*speed+ty*scale+Math.min(.82,d*.055)
 }
 export function walk(p, i) {
   const { blocks, pads, gap } = arenas[p.mapId] || arenas.plaza
@@ -150,12 +177,18 @@ export function walk(p, i) {
   reduce(p, 'cool')
   reduce(p, 'dash')
   reduce(p, 'launch')
+  if(p.trickTime){
+    reduce(p,'trickTime')
+    if(!p.trickTime){p.rollDir=0;p.trick=''}
+  }
   const c = Math.cos(i.yaw),
     s = Math.sin(i.yaw),
     l = Math.max(1, Math.hypot(i.x, i.z))
   const x = (s * i.z - c * i.x) / l,
     z = (c * i.z + s * i.x) / l
   const grounded = p.y <= floorAt(p.x, p.z, 0.38, p.mapId, p.y) + 0.002 && p.vy <= 0
+  const traversal=!['floor','highrise','treasury'].includes(p.mapId)
+  const release=traversal&&p.hook&&i.jump&&!p.jumpHeld
   if(grounded)p.airJump=true
   if(grounded && i.slide && !p.slide && !p.crouch && Math.hypot(p.vx,p.vz)>6){
     p.slide=.52;p.vx*=1.62;p.vz*=1.62
@@ -165,13 +198,23 @@ export function walk(p, i) {
   const accel = grounded&&i.jump&&Math.hypot(p.vx,p.vz)>10?.018:p.slide?.009: grounded ? 0.29 : p.launch > 0 ? 0.0019 : 0.05
   p.vx += (x * 11 - p.vx) * accel
   p.vz += (z * 11 - p.vz) * accel
-  if (grounded && i.jump && (!p.crouch||p.slide)) p.vy = p.slide?12.8:11.8
+  if (grounded && i.jump && !release && (!p.crouch||p.slide)) p.vy = p.slide?12.8:11.8
   else if(!grounded && i.jump && !p.jumpHeld && p.airJump && !p.hook && !p.crouch){
     p.airJump=false;p.vy=11.4
-    if(p.wall){ p.vx+=p.wallX*10;p.vz+=p.wallZ*10 }
+    if(p.wall){
+      p.vx+=p.wallX*12;p.vz+=p.wallZ*12
+      p.launch=Math.max(p.launch,.18)
+      trick(p,'WALL KICK')
+    }else if(traversal&&Math.abs(i.x)>.5&&!i.dash){
+      const dir=Math.sign(i.x)
+      p.vx-=c*dir*10;p.vz+=s*dir*10
+      capSpeed(p,32)
+      p.launch=Math.max(p.launch,.2)
+      trick(p,'AIR DODGE',dir)
+    }
   }
   p.jumpHeld=!!i.jump
-  p.wall=false
+  p.wall=false;p.wallRun=false
   if (i.dash && !p.dash) {
     p.dash = 2.2
     p.launch = 0.33
@@ -179,7 +222,7 @@ export function walk(p, i) {
     p.vz = (x || z ? z : c) * 29
     p.vy = Math.max(4, p.vy)
   }
-  grapple(p, i)
+  grapple(p, i,release)
   if (grounded && !p.hook)
     for (const [a, b] of pads) {
       if (Math.hypot(a - p.x, b - p.z) < 2.15) {
@@ -210,13 +253,24 @@ export function walk(p, i) {
       const [, , , , top, bottom = 0, kind] = block
       if (top <= p.y + 0.001 || p.y + (p.crouch?1.12:1.93) <= bottom + 0.001 || !overlap(p.x, p.z, 0.38, block)) continue
       if (grounded && (kind === 'step' || kind === 'base') && top <= p.y + 0.505) step = Math.max(step, top)
-      else if(i.jump && !p.crouch && top-p.y<=1.08 && p.vy>-6 &&
+      else if(i.jump && !p.crouch && !p.hook &&
+        ((top-p.y<=1.08&&p.vy>-6)||(traversal&&!grounded&&i.z>0&&top-p.y<=1.58&&p.vy>-12)) &&
         !blocks.some(b=>b[4]>top+.001 && (b[5]||0)<top+1.93 && overlap(p.x,p.z,.38,b))){
+        if(traversal&&!grounded&&i.z>0&&top-p.y>.16){
+          // Climb against the face; enter the platform only when feet clear
+          // the edge. This avoids tunnelling through overhangs in one tick.
+          p[k]=prev;p['v'+k]=0;p.vy=Math.min(7.5,.45+10*(top-p.y))
+          trick(p,'LEDGE GRAB')
+          break
+        }
         step=Math.max(step,top);p.vy=Math.max(1,p.vy)
       }else {
-        if(!grounded && i.z>0 && !p.crouch && p.vy<1 && (p.wallTime||0)<.68){
+        if(!grounded && i.z>0 && !p.crouch && !p.hook && p.vy<1 && (p.wallTime||0)<.85){
           p.wall=true;p.wallX=k==='x'?-Math.sign(p.vx):0;p.wallZ=k==='z'?-Math.sign(p.vz):0
-          p.vy=Math.max(p.vy,-1.6)
+          const tangent=k==='x'?'vz':'vx',along=k==='x'?z:x
+          p.wallRun=traversal&&Math.abs(along)>.42&&Math.abs(p[tangent])>3
+          if(p.wallRun)p[tangent]+=(Math.sign(along)*14-p[tangent])*.24
+          p.vy=Math.max(p.vy,p.wallRun?-.32:-1.6)
         }
         p[k] = prev
         p['v' + k] = 0

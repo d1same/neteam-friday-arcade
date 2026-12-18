@@ -14,6 +14,7 @@ windows
 downloads/*
 !downloads/NeteamArcadeSetup.exe
 !downloads/release.json
+!downloads/ultra-v8.zip
 !downloads/.keep
 !downloads/play/
 !downloads/play/*

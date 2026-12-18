@@ -7,15 +7,43 @@ const tile=j=>at((j%9-4)*8,(Math.floor(j/9)-4)*8,4)
 const index=p=>Math.floor((p.x+36)/8)+9*Math.floor((p.z+36)/8)
 const closest=(p,a)=>a.reduce((v,q)=>!v||distance(p,q)<distance(p,v)?q:v,null)
 const cone=(c,p)=>distance(c,p)<19&&Math.cos(direction(c,p)-c.yaw)>.81
+const halfCone=Math.acos(.81)
+const cameraHeight=3.4
+// The raycast helper starts 1.57 m above the supplied foot position.
+const cameraView=(cam,mapId,yaw,pitch)=>({x:cam.x,y:cameraHeight-1.57,z:cam.z,mapId,yaw,pitch})
+function sees(cam,p){
+ if(!cone(cam,p))return false
+ const view=cameraView(cam,p.mapId,direction(cam,p),Math.atan2(p.y+1.2-cameraHeight,distance(cam,p)))
+ return trace(view,[p],false).hit===p.id
+}
+function sweep(cam,mapId){
+ // Sample against the same server geometry used for spotting. Only send the
+ // clipped lengths. The client draws the outline without doing more raycasts.
+ const pitch=Math.atan2(1.2-cameraHeight,19)
+ cam.ranges=Array.from({length:9},(_,i)=>{
+  const view=cameraView(cam,mapId,cam.yaw+halfCone*(i-4)/4,pitch)
+  const {to}=trace(view,[],false)
+  return Math.min(19,Math.hypot(cam.x-to[0],cam.z-to[2]))
+ })
+}
 const zone=(p,v)=>v&&distance(p,v)<v.r
 const team=mode=>['vault','coffee'].includes(mode)
 const marks=[at(-15,-15),at(15,0),at(-15,15),at(15,15),at(-15,0),at(15,-15)]
 export function seat(m,p,n,old){
  if(team(m.mode))p.faction=old?.faction??n%2
  Object.assign(p,{progress:0,stun:0,task:0,immune:90,vent:0,jammer:0,carrying:false,emote:false})
- if(m.mode==='vault'){p.x=n*3-12;p.z=p.faction?32:-32;p.yaw=p.faction?Math.PI:0}
+ if(m.mode==='vault'){
+  const attacker=p.faction===m.event.attack
+  Object.assign(p,{x:n*3-12,y:0,z:attacker?-32:32,yaw:attacker?0:Math.PI,pitch:0,
+   vx:0,vy:0,vz:0,dash:0,launch:0,cool:0,exposure:0,jumpHeld:false,airJump:true,
+   wall:false,wallTime:0,wallRun:false,trick:'',trickTime:0,rollDir:0,shield:1.5})
+ }
  if(old&&!old.left){
-  for(const key of ['x','y','z','dead','out','carrying','progress','task','stun'])if(old[key]!=null)p[key]=old[key]
+  for(const key of ['x','y','z','dead','out','carrying','progress','task','stun','jammer','vent','exposure'])if(old[key]!=null)p[key]=old[key]
+  if(m.mode==='vault'){
+   // A live substitution must not grant a fresh shield to a carrier.
+   for(const key of ['immune','shield','cool','dash','vx','vy','vz','launch','airJump','wallTime','yaw','pitch'])p[key]=old[key]
+  }
   if(m.event.holder===old.id)m.event.holder=p.id
  }else if(towerModes.includes(m.mode)&&m.tick>0){
   const spot=closest(p,m.event.tiles.flatMap((v,j)=>v?[]:[tile(j)]))
@@ -35,7 +63,7 @@ export function setupSeven(m,game,mode){
   f.markers=[at(-26,-5),at(0,30,5),at(0,-36,6)]
   f.vents=[at(-37,-26),at(37,28),at(37,-26),at(-37,28)]
   f.cams=[at(-13,-11),at(13,11),at(0,21)]
-  f.jam=0
+  Object.assign(f,{jam:0,alarm:0,attack:0,legStart:0,progress:[0,0],times:[0,0]})
  }
  if(mode==='slacker')f.cams=[at(0,0)]
  if(mode==='coffee')f.markers=[at(0,-32,5),at(0,32,5)]
@@ -51,7 +79,7 @@ function aim(m,p,alive){
  }
  if(m.mode==='vault'){
   const carrier=alive.find(q=>q.carrying)
-  return p.faction?(carrier||f.markers[1]):f.stage===2&&!p.carrying?carrier:f.markers[f.stage]
+  return p.faction!==f.attack?(carrier||f.markers[1]):f.stage===2&&!p.carrying?carrier:f.markers[f.stage]
  }
  if(m.mode==='coffee')return f.markers[p.carrying?p.faction:1-p.faction]
  if(m.mode==='slacker')return at(36*Math.cos(m.tick*.011+p.avatar),36*Math.sin(m.tick*.011+p.avatar))
@@ -66,7 +94,7 @@ function robot(m,p,alive){
  const go=distance(p,goal)>(m.mode==='dodge'?9:1.6)
  return {...empty(),yaw:angle+(.24-.19*skill)*Math.sin(m.tick*.021+p.avatar),pitch:Math.atan2(target.y-p.y-.42,distance(p,target)),
  x:go?-Math.sin(d)*.76:0,z:go?Math.cos(d)*.76:0,use:true,fire:!!rival&&target===rival&&m.tick>65&&(m.tick+p.avatar*27)%Math.round(154-70*skill)===0,
- jump:m.tick%96<2||!!m.event.tiles&&m.event.tiles[index(p)]>0,dash:go&&m.tick%237===0,flare:m.tick%840===0}
+ jump:m.tick%96<2||!!m.event.tiles&&m.event.tiles[index(p)]>0,dash:go&&m.tick%237===0,flare:(m.tick-(m.event.legStart||0))%840===0}
 }
 function reward(m,p,n){
  p.score+=n
@@ -126,13 +154,46 @@ function collapse(m,alive){
  if(left.length<(m.players.filter(p=>!p.left).length>1?2:1)||m.tick>=m.end){m.survivors=true;return true}
  return false
 }
+function finishLeg(m,inputs){
+ const f=m.event
+ if(f.stage===3)f.times[f.attack]=m.tick-f.legStart
+ if(f.attack===1){
+  const margin=f.progress[0]-f.progress[1]||f.times[1]-f.times[0]
+  m.winningSide=margin>0?0:margin<0?1:-1
+  return true
+ }
+ // Preserve the original teams and their voice channels. Reset only the
+ // objective, movement and ability state. Both crews receive the same time.
+ Object.assign(f,{attack:1,legStart:m.tick,legEnd:m.tick+m.legDuration,stage:0,holder:null,jam:0,alarm:0,label:'SWAP SIDES'})
+ m.end=f.legEnd
+ m.history=[]
+ m.players.forEach((p,n)=>{
+  seat(m,p,n)
+  if(p.left)return
+  const input=inputs.get(p.id)
+  if(input)Object.assign(input,empty(),{yaw:p.yaw,tap:false,hookTap:false,use:false,flare:false,emote:false})
+  m.events.push({type:'spawn',id:p.id,yaw:p.yaw,pitch:0})
+ })
+ return false
+}
 export function sevenStep(m,inputs){
  const f=m.event,mode=m.mode,tick=m.tick
  const active=m.players.filter(p=>!p.left),alive=active.filter(p=>!p.out)
- if(mode==='vault'&&f.holder&&!alive.some(p=>p.id===f.holder)){f.stage=1;f.holder=null}
+ if(mode==='vault'){
+  // The Cup can shorten a match after setup. Split its final duration here.
+  if(!m.legDuration)f.legEnd=m.legDuration=Math.floor(m.end/2)
+  if(f.holder&&!alive.some(p=>p.id===f.holder)){
+   // Leave the drive at the vault. A reconnect restores the old seat and
+   // must not resurrect the item after a teammate has taken it.
+   const lost=m.players.find(p=>p.id===f.holder)
+   if(lost){lost.carrying=false;lost.progress=0}
+   f.stage=1;f.holder=null
+  }
+ }
  for(const [j,c] of f.cams.entries()){
   if(mode==='slacker'){c.x=20*Math.sin(tick*.012);c.z=22*Math.cos(tick*.009)}
-  c.yaw=tick*.022+j*2.2
+  c.yaw=(tick-(f.legStart||0))*.022+j*2.2
+  if(mode==='vault'&&(!c.ranges||tick%2===0))sweep(c,m.mapId)
  }
  for(const p of alive){
   const i=p.bot?robot(m,p,alive):inputs.get(p.id)||empty()
@@ -152,15 +213,22 @@ export function sevenStep(m,inputs){
     const dst=f.vents[vent^1]
     p.x=dst.x;p.z=dst.z;p.vent=180;m.history=[]
    }
-   if(!p.faction){
+   if(p.faction===f.attack){
     if(i.flare&&!p.jammer){f.jam=tick+240;p.jammer=900}
-    if(f.jam<tick&&f.cams.some(c=>cone(c,p))&&!p.immune){p.stun=34;p.immune=150;f.label='ALARM'}
+    p.exposure=f.jam<=tick&&!p.immune&&f.cams.some(c=>sees(c,p))?p.exposure+1:0
+    if(p.exposure>=12){
+     p.stun=34;p.immune=150;p.progress=0;p.exposure=0;f.alarm=tick+72
+     continue
+    }
     const node=f.markers[f.stage]
-    if(zone(p,node)&&i.use&&(f.stage!==2||p.carrying)){
-     if(++p.progress>=(f.stage===1?105:28)){
+    if(zone(p,node)&&i.use&&(f.stage!==2||p.carrying&&f.holder===p.id)){
+     const required=f.stage===1?105:28
+     p.progress++
+     f.progress[f.attack]=Math.max(f.progress[f.attack],f.stage+p.progress/required)
+     if(p.progress>=required){
       reward(m,p,5);p.progress=0;f.stage++
       if(f.stage===2){p.carrying=true;f.holder=p.id}
-      if(f.stage===3){m.winningSide=0;return true}
+      if(f.stage===3)return finishLeg(m,inputs)
      }
     }else p.progress=0
    }
@@ -200,8 +268,8 @@ export function sevenStep(m,inputs){
   f.label='COFFEE   '+f.points.join(' / ')
   if(Math.max(...f.points)>=5||tick>=m.end){m.winningSide=f.points[0]===f.points[1]?-1:+(f.points[1]>f.points[0]);return true}
  }else if(mode==='vault'){
-  f.label=['KEYCARD','CRACK THE VAULT','EXTRACT'][f.stage]+(tick<f.jam?'    /    CAMERAS OFF':'')
-  if(tick>=m.end){m.winningSide=1;return true}
+  f.label=['KEYCARD','CRACK VAULT','EXTRACT'][f.stage]+(tick<f.alarm?'   /   ALARM':tick<f.jam?'   /   JAMMED':'')
+  if(tick>=f.legEnd)return finishLeg(m,inputs)
  }else if(mode==='outage'){
   f.label='SWITCHES   '+f.stage+'/6'
   if(f.stage>=6||tick>=m.end){m.winners=f.stage>=6?active.map(p=>p.id):[];return true}

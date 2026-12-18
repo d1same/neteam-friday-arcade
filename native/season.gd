@@ -321,6 +321,7 @@ func point(q):return Vector3(q.x,q.get("y",0),q.z)
 func update(w,f,p):
  w.expansion.update(w,f,p)
  w.seven.update(w,f,p)
+ if w.mode in ["restoration","packets"]:w.eight_games.update(w,f,p);return
  if w.expansion.office or w.mode=="vault":return
  for r in props.values():r.visible=false
  for motor in carriers:motor.rotation.z=w.elapsed*.49

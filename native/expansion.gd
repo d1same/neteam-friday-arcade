@@ -8,6 +8,10 @@ var rain
 var labels=[]
 var traffic=[]
 var rubble=[]
+var tokyo=preload("res://tokyo.gd").new()
+var posts=[]
+var barrier
+var boost_line
 func pt(q):return Vector3(q.x,q.get("y",0.),q.z)
 func path(a,j):
  var q=a[posmod(j,a.size())]
@@ -32,10 +36,23 @@ func track(w):
   if j:length+=v.distance_to(path(a,j-1))
   banks.append([v,r,length])
  var corner=int(w.level.cut.corner)
+ if id=="touge":tokyo.build(w,banks)
+ for j in range(4,a.size(),8):
+  if abs(j-corner)>=7:posts.append(banks[j][0]+banks[j][1]*(9. if j%16==4 else -9.))
  var entry=path(a,corner-5)
  var exit=path(a,corner+5)
  var axis=(exit-entry).normalized()
  var side=Vector3(axis.z,0,-axis.x).normalized()
+ barrier=w.group(w,entry+axis*4.4)
+ barrier.rotation.y=atan2(axis.x,axis.z)
+ w.part(barrier,"#322334",Vector3(0,.61,0),Vector3(13.4,.81,.4))
+ for n in range(-8,9):w.part(barrier,"+#fc4933",Vector3(n*.75,.65,.235),Vector3(.3,.69,.054),Vector3(0,0,.52))
+ var right_vector=banks[corner][1]
+ boost_line=w.group(w,banks[corner][0]-right_vector*6*w.level.cut.side)
+ boost_line.rotation.y=atan2(-right_vector.z,right_vector.x)
+ boost_line.rotation.z=atan(right_vector.y)
+ for n in 3:
+  for s in [-1,1]:w.part(boost_line,"+#51ff98",Vector3(s*1.55,.23,n*2-2),Vector3(3.67,.076,.53),Vector3(0,s*.48,0))
  span(w,entry-Vector3.UP*.25,exit-Vector3.UP*.25,14.5,.5,"deck:3:15")
  for s in [-1,1]:
   span(w,entry+side*s*6.97+Vector3.UP*.085,exit+side*s*6.97+Vector3.UP*.085,.29,.166,"+#59ff87")
@@ -73,7 +90,7 @@ func track(w):
     var h=w.rng.randf_range(16,54) if j%3 else 12
     w.part(w,"#a25132" if id=="mesa" else "basalt:4:5",spot-Vector3.UP*9,Vector3(21,h,19),Vector3(.1,j,.2),"bluff")
     if id=="glacier":w.part(w,"#e6f2fd",spot+Vector3.UP*(h*.35-9.),Vector3(17,h*.36,15),Vector3(.13,j,.24),"bluff")
-   if id in ["island","touge","riviera"]:
+   if id in ["island","touge","riviera"] and (id!="touge" or j<11 or j>21):
     var base=v+r*s*15
     var tip=base+Vector3(s,8,.9)
     span(w,base-Vector3.UP*12,tip,.482,.45,"#473328")
@@ -110,7 +127,9 @@ func chair(w,root):
   var foot=Vector3(.37,.087,0).rotated(Vector3.UP,TAU*j/5)
   w.part(root,ink,foot,Vector3(.135,.135,.135),Vector3.ZERO,"orb")
   w.part(root,"#737d83",foot*.5,Vector3(.4,.068,.081),Vector3(0,TAU*j/5,0))
+var flight8=preload("res://flight8.gd").new()
 func build(w,info):
+ if w.wings:flight8.build(w,info)
  office=info.get("office",false)
  var id=w.map_id
  if id in ["rainway","glacier","storm","cyber","manhattan"] and w.quality>0 and w.details:
@@ -207,6 +226,22 @@ func build(w,info):
      w.part(w,"#e7761a",at,Vector3(.15,5.5,.17),Vector3(0,0,.74*k))
    w.part(w,"#f0b62d",Vector3(23*s,32,-36*s),Vector3(45,1.29,1.51))
 func update(w,f,p):
+ if w.wings:flight8.update(w,f,w.get_process_delta_time())
+ if barrier:
+  if w.map_id=="touge":tokyo.update(w)
+  barrier.visible=w.mode in ["sprint","rally"] and p.gate>=f.event.markers.size()
+  boost_line.visible=barrier.visible and not p.get("outer")
+  for j in posts.size():
+   var v=posts[j]
+   if w.cam.position.distance_squared_to(v)>20736.:continue
+   var t=(f.tick-f.event.broken.get(str(j),-10000)+600.)/60.
+   if t<9.9:
+    if t<1.1:
+     var off=Vector3(sin(j)*t*4.,.4+maxf(0,6.*t-7.*t*t),t*3.)
+     w.prop("post"+str(j),amber,v+off,Vector3(.38,1.05,.38),"tube").rotation=Vector3(6.*t,0.,t*4.)
+    continue
+   w.prop("post"+str(j),"#eb5d21",v+Vector3.UP*.56,Vector3(.38,1.12,.38),"tube").rotation=Vector3.ZERO
+   w.prop("band"+str(j),"+#fff2cf",v+Vector3.UP*.81,Vector3(.394,.2,.394),"tube")
  if rain:rain.position=w.cam.position-w.cam.global_basis.z*8+Vector3.UP*6
  for train in trains:train[0].position=Vector3(train[1]*40,0,train[1]*(fposmod(w.elapsed*19,180)-71-train[2]*13.8))
  for q in f.players:
@@ -235,7 +270,7 @@ func update(w,f,p):
    traffic.append(model)
   traffic[j].position=pt(car)
   traffic[j].rotation.y=car.yaw
- if office and w.mode in w.seven.special:return
+ if office and (w.mode in w.seven.special or w.mode=="restoration"):return
  if office:
   for j in e.markers.size():
    var d=e.markers[j]

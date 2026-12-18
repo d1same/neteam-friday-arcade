@@ -5,7 +5,9 @@ import http from 'node:http'
 import { writeFileSync, mkdirSync, createReadStream, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
-import { mapDefaults } from '../shared/seven.mjs'
+import { checkpoint } from './continuity.mjs'
+import { eightMaps } from '../shared/eight-games.mjs'
+import { mapDefaults as defaults } from '../shared/seven.mjs'
 import { WebSocketServer } from 'ws'
 import { games, clamp, empty } from '../shared/world.mjs'
 import { createMatch, step, standings, joinLive } from './match.mjs'
@@ -16,7 +18,8 @@ import {TeamRadio} from './voice.mjs'
 import {monitorEventLoopDelay} from 'node:perf_hooks'
 const lag=monitorEventLoopDelay({resolution:10})
 lag.enable()
-let packets=0,skips=0
+let packets=0,skips=0,peak=0,honorsAt=0,honors={}
+const mapDefaults={...defaults,...eightMaps}
 const practice = process.argv[2] === '--practice'
 const dir = practice ? process.argv[5] : process.env.DATA_DIR || 'data'
 mkdirSync(dir, { recursive: true })
@@ -88,12 +91,26 @@ const server = http.createServer((req, res) => {
   }
   if(!practice && url==='/operations.json'){
     res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'})
-    return res.end(JSON.stringify({uptime:Math.floor(process.uptime()),lag:Math.round(lag.percentile(95)/1e6),packets,skips,
+    if(Date.now()>honorsAt){honors=scores.honors();honorsAt=Date.now()+5000}
+    return res.end(JSON.stringify({version:'8.0.0',peak,honors,rss:Math.round(process.memoryUsage().rss/1048576),
+      online:[...users.values()].filter(u=>u.ws).length,lag99:Math.round(lag.percentile(99)/1e6),uptime:Math.floor(process.uptime()),lag:Math.round(lag.percentile(95)/1e6),packets,skips,
       rooms:[...rooms.values()].map(r=>({game:r.game,playing:!!r.match,mode:r.match?.mode||r.mode,map:r.match?.mapId||r.mapId,
+        modeName:gameModes[r.match?.game||r.game]?.[r.match?.mode||r.mode]?.name,mapName:(maps[r.match?.game||r.game]||maps.pulse)?.[r.match?.mapId||r.mapId]?.name,
         players:r.members.filter(u=>u.ws).length,watching:r.spectators.size,waiting:r.waiting.length,
+        votes:r.votes.size,recovered:!!r.recovered,cup:r.cup?r.cup.round+1:0,bots:r.match?.players.filter(p=>p.bot&&!p.left).length||0,
+        ping:Math.max(0,...r.members.map(u=>u.ping||0)),slow:r.members.filter(u=>u.ping>100||u.ws?.bufferedAmount>24576).length,
+        fps:r.members.filter(u=>u.fps).reduce((n,u)=>n?Math.min(n,u.fps):u.fps,0),
         seconds:r.match?Math.ceil((r.match.end-r.match.tick)/60):0}))}))
   }
   const file = url === '/' ? 'index.html' : url==='/admin'?'admin.html':url.slice(1)
+  if(!practice && file==='ultra-v8.zip'){
+    const path='downloads/'+file
+    const size=statSync(path,{throwIfNoEntry:false})?.size
+    if(!size){res.writeHead(404);return res.end()}
+    res.writeHead(200,{'Content-Length':size,'Content-Type':'application/zip','Cache-Control':'no-cache'})
+    if(req.method==='HEAD')return res.end()
+    return createReadStream(path).on('error',()=>res.destroy()).pipe(res)
+  }
   if (desktop && (file === installer || file === "NeteamArcade.msi" || file === 'release.json')) {
     const path = 'downloads/' + file
     const size = statSync(path, { throwIfNoEntry: false })?.size
@@ -110,7 +127,7 @@ const server = http.createServer((req, res) => {
     return createReadStream(path).pipe(res)
   }
   const mime = types[extname(file)]
-  if (practice || (!/^map-[a-z0-9]+\.webp$/.test(file) && !['admin.html','voice.html','voice.js','index.html','credits.txt','company.png','office.webp','heist.webp','desk.webp','vanguard.webp','apex.webp','orbit.webp','condensed.woff2','inter.woff2','home.css','home.js'].includes(file)) || !mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
+  if (practice || (!/^map-[a-z0-9]+\.webp$/.test(file) && !['admin.html','voice.html','voice.js','index.html','credits.txt','company.png','office.webp','heist.webp','desk.webp','hours.webp','packet.webp','vanguard.webp','apex.webp','orbit.webp','condensed.woff2','inter.woff2','home.css','home.js'].includes(file)) || !mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
     res.writeHead(404)
     return res.end()
   }
@@ -150,6 +167,7 @@ const users = new Map(),
         mapId: mapDefaults[game]||(game === 'apex' ? 'neon' : Object.keys(maps[game])[0]),
         members: [],
         spectators: new Set(),
+        votes:new Map(),
         waiting: [],
         bots: 3,
         difficulty: 'mixed',
@@ -162,20 +180,22 @@ const radio=new TeamRadio(rooms)
 const send = (u, data) => {
   if (u?.ws?.readyState === 1) u.ws.send(JSON.stringify(data))
 }
-const profile = ({ id, name, avatar, game, car, style, hair, kit, rim,spoiler,glow,plate,badge,plane,livery }) => ({ id, name, avatar, game, car, style, hair, kit,rim,spoiler,glow,plate,badge,plane,livery })
+const profile = ({ id, name, avatar, game, car, style, hair, kit, rim,spoiler,glow,plate,badge,plane,livery,title,paint,bodykit }) => ({ id, name, avatar, game, car, style, hair, kit,rim,spoiler,glow,plate,badge,plane,livery,title,paint,bodykit })
 const bots = ['Flux', 'Dash', 'Glitch', 'Bit', 'Echo', 'Nova', 'Switch', 'Pixel']
 function lobby() {
   const online = [...users.values()]
     .filter((u) => u.ws)
     .map((u) => ({ ...profile(u), watching: u.watching, queued: u.queued }))
+  peak=Math.max(peak,online.length)
   const info = [...rooms.values()].map((r) => ({
     game: r.game,
     mode: r.mode,
     mapId: r.mapId,
     playing: !!r.match,
+    ballots:r.members.filter(v=>r.votes.has(v.id)).map(v=>r.votes.get(v.id)),
     cup:r.cup?r.cup.round+1:0,total:r.cup?.schedule.length,
     audience: [...r.spectators].filter((u) => u.ws).length,
-    bots: Math.min(9 - r.members.length, r.bots),
+    bots: Math.min(9 - r.members.length, ['departments','packets'].includes(r.mode)?9:r.mode==='range'?0:r.bots),
     difficulty: r.difficulty,
     members: r.members.map(profile),
     waiting: r.waiting.map(profile),
@@ -238,6 +258,7 @@ function unwatch(u) {
 function leave(u) {
   radio.drop(u)
   unwatch(u)
+  rooms.get(u.game)?.votes.delete(u.id)
   if (u.queued) {
     const room = rooms.get(u.queued)
     room.waiting = room.waiting.filter((other) => other !== u)
@@ -254,6 +275,7 @@ function leave(u) {
       closeAudience(r)
       r.match = null
       r.cup=null
+      saveRound()
       if (!r.waiting.length) {
         r.bots = 3
         r.difficulty = 'mixed'
@@ -292,6 +314,12 @@ function enter(u, game) {
 }
 function start(r) {
   if (r.match || !r.members.length) return
+  if(!r.cup&&r.votes.size){
+    const tally=new Map([[r.mapId,0]])
+    for(const id of r.votes.values())if(mapFor(r.game,r.mode,id)===id)tally.set(id,(tally.get(id)||0)+1)
+    r.mapId=[...tally].sort((a,b)=>b[1]-a[1])[0][0]
+  }
+  r.votes.clear()
   const {game,mode,mapId}=r.cup?fixture(r.cup):r
   const roster = r.members.map(profile)
   if(['teams','ctf','relay','squad','siege','carrier','vault','coffee','attack','control','cargo','soccer'].includes(mode)){
@@ -300,13 +328,23 @@ function start(r) {
     for(let i=2;i+1<ranks.length;i+=4)[ranks[i],ranks[i+1]]=[ranks[i+1],ranks[i]]
     roster.splice(0,roster.length,...ranks.map(({rate,...p})=>p))
   }
-  for (let i = 0; i < Math.min((mode==='range'?0:Math.max(r.cup?1:0,r.bots)), 9 - r.members.length); i++)
+  if(mode==='vault'&&roster.length%2){
+    if(r.swapVault)roster.push(roster.shift())
+    r.swapVault=!r.swapVault
+  }
+  if(['departments','packets'].includes(mode)){
+    const ranked=roster.sort((a,b)=>scores.rating(b.id)-scores.rating(a.id))
+    roster.splice(0,roster.length,...[0,1,2,5,4,3,6,7,8].map(i=>ranked[i]).filter(Boolean))
+  }
+  for (let i = 0; i < Math.min((['departments','packets'].includes(mode)?9:mode==='range'?0:Math.max(r.cup?1:0,r.bots)), 9 - r.members.length); i++)
     roster.push({ name: bots[i], id: 'bot' + i, bot: true, avatar: i + 1,car:i%7,style:i%5,hair:i%6,kit:i%5,plane:i%3,livery:i%4 })
   if (['teams','relay','ctf','departments','hide','props','infected','escort','last','derby','chase','knockout','squad','control','siege','cargo','carrier','soccer','impostor','potato','attack','coffee','vault','juggernaut','royale'].includes(mode) && roster.length < 2)
     return send(r.members[0], {
       type: 'error',
       message: 'Add at least one bot or another player for a team match.',
     })
+  if(mode==='departments')roster.splice(0,roster.length,...scores.draft(roster))
+  r.recovered=false
   r.match = createMatch(game,roster,mapId,mode,r.difficulty)
   if(r.cup)r.match.end=Math.min(r.match.end,60*90)
   // A cold WebGL scene can take longer to compile than the countdown.
@@ -318,6 +356,7 @@ function start(r) {
     r.inputs.set(p.id, { ...empty(), yaw: p.yaw, pitch: p.pitch })
     if (!p.bot) sendStart(users.get(p.id), r)
   }
+  saveRound()
   lobby()
 }
 function number(v, min, max) {
@@ -334,6 +373,9 @@ function update(u, d) {
   u.name = name || 'Player ' + u.id.slice(0, 3).toUpperCase()
   for(const [k,max] of Object.entries({car:6,style:4,hair:5,kit:4,rim:2,spoiler:2,glow:3,plane:2,livery:3}))u[k]=Math.round(number(d[k],0,max))
   u.badge=typeof d.badge==='string'&&/^[0-6]{64}$/.test(d.badge)?d.badge:''
+  u.title=scores.title(u.id,u.badge)
+  u.paint=Math.round(number(d.paint,0,6))
+  u.bodykit=Math.round(number(d.bodykit,0,2))
   u.plate=typeof d.plate==='string'?d.plate.toUpperCase().replace(/[^0-9A-Z -]/g,'').slice(0,8):''
   u.avatar = Math.round(number(d.avatar, 0, 8))
 }
@@ -390,7 +432,7 @@ wss.on('connection', (ws) => {
       if (d.type !== 'hello' || typeof d.key !== 'string' || !/^[a-f0-9]{32}$/.test(d.key)) return ws.close()
       const id = scores.linkedPlayer(deviceId(d.key))
 
-      const compatible = d.protocol === 70
+      const compatible = d.protocol === 80
       const existing = users.get(id)
       if (!compatible && (existing?.game || existing?.watching || existing?.queued)) {
         ws.send(JSON.stringify({ type: 'error', message: 'Open Settings and check for updates to play on this LAN.' }))
@@ -419,7 +461,10 @@ wss.on('connection', (ws) => {
       }
       send(u, { type: 'welcome', desktop, id, avatar: u.avatar, url: process.env.ARCADE_URL || '' })
       const current = rooms.get(u.game || u.watching)
-      if (current?.match) sendStart(u, current)
+      if(current?.match){
+        if(current.recovered&&!u.web)current.match.loading.delete(u.id)
+        sendStart(u,current)
+      }
       lobby()
       return
     }
@@ -431,7 +476,10 @@ wss.on('connection', (ws) => {
       return send(u,ticket?{type:'voiceTicket',ticket}:{type:'error',message:'Team voice requires a live team or co-op match.'})
     }
     if (d.type === 'loaded') r?.match?.loading.delete(u.id)
-    if(d.type==='ping')send(u,{type:'pong',now:Number.isFinite(d.now)?d.now:0})
+    if(d.type==='ping'){
+      u.ping=Math.round(number(d.ms,0,9999));u.fps=Math.round(number(d.fps,0,1000))
+      send(u,{type:'pong',now:Number.isFinite(d.now)?d.now:0})
+    }
     if(d.type==='invite'&&r&&!r.match&&u.compatible&&performance.now()>(u.invited||0)){
       const other=users.get(d.id)
       if(other&&other!==u&&!other.game&&!other.queued&&!other.watching){
@@ -469,11 +517,16 @@ wss.on('connection', (ws) => {
       })
     if (!r) return
     if(d.type==='cup'&&!r.match&&!r.cup&&r.game==='pulse'&&r.members[0]===u){
-      r.cup=makeCup(d.preset)
+      r.cup=makeCup(d.preset,d.picks)
       return start(r)
     }
     if(r.cup&&!r.match){
       if(d.type==='vote'&&r.cup.schedule[r.cup.round].slice(2).includes(d.mapId))r.cup.votes[u.id]=d.mapId
+      return
+    }
+    if(d.type==='mapVote'&&!r.match&&!r.cup&&typeof d.mapId==='string'&&mapFor(r.game,r.mode,d.mapId)===d.mapId){
+      r.votes.set(u.id,d.mapId)
+      lobby()
       return
     }
     if (
@@ -484,6 +537,7 @@ wss.on('connection', (ws) => {
       mapFor(r.game,r.mode,d.mapId)===d.mapId
     ) {
       r.mapId = d.mapId
+      if(r.members.length>1)r.votes.set(u.id,d.mapId)
       if (r.mode === 'roam' && d.mapId !== 'neon') r.mode = 'clash'
       lobby()
     }
@@ -494,6 +548,7 @@ wss.on('connection', (ws) => {
       typeof d.mode === 'string' &&
       Object.hasOwn(gameModes[r.game], d.mode)
     ) {
+      r.votes.clear()
       r.mode = d.mode
       r.mapId=mapFor(r.game,d.mode,r.mapId)
       if (d.mode === 'relay') r.mapId = 'port'
@@ -576,6 +631,11 @@ setInterval(() => {
         m.nextPreview = performance.now()+250
       }
       if (!loading && step(m, r.inputs)) {
+        // Send the decisive shot even when the final tick falls between snapshots.
+        if(m.events.some(e=>e.type==='tag'))for(const u of [...r.members,...r.spectators]){
+          const {tick,end,players,events,cores,bolts,shattered,traffic,team,flux,respawns,event}=m
+          send(u,{type:'frame',tick,end,players,events,cores,bolts,shattered,traffic,team,flux,respawns,event})
+        }
         const rows = standings(m)
         if (m.mode !== 'roam') scores.save(m.game, rows, Date.now(), m.mapId, m.mode)
         const result = { type: 'end', game: m.game,room:r.game, mapId: m.mapId, mode: m.mode, rows }
@@ -589,6 +649,8 @@ setInterval(() => {
         for (const u of r.members){radio.drop(u);send(u, result)}
         closeAudience(r, result)
         r.match = null
+        r.recovered=false
+        saveRound()
         admit(r)
         lobby()
       } else if (m.tick % (m.game === 'apex' ? 3 : 2) === 0) {
@@ -604,6 +666,8 @@ setInterval(() => {
     }
   }
 }, 5)
+const saveRound=practice?()=>{}:checkpoint(dir,rooms,users,profile,leave,lobby)
+if(!practice)for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{saveRound();process.exit(0)})
 server.listen(practice ? 0 : Number(process.env.PORT || 4802), practice || process.env.LOOPBACK_ONLY === '1' ? '127.0.0.1' : '0.0.0.0', () => {
   if (practice) {
     writeFileSync(process.argv[4], String(server.address().port))

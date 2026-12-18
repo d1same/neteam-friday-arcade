@@ -90,7 +90,7 @@ function move(m,p,i,crew){
   p.roll=clamp(slip*.011,-.16,.16)
   p.tilt=clamp((prev-v)*.045,-.1,.1)
   p.skid=p.drift&&Math.abs(slip)>2?p.skid+1:0
-  if(m.mode==='drift'&&p.skid&&m.tick%6===0)p.score+=Math.ceil(Math.abs(slip)*Math.min(4,1+p.skid/90))
+  if(m.mode==='drift')p.driftPoints=p.skid?Math.ceil(Math.abs(slip)*Math.min(4,1+p.skid/90)):0
   const flying=p.height>0
   if(m.track)driveTrack(m,p)
   else {
@@ -170,6 +170,10 @@ export function motorStep(m,inputs){
   gadgets(m,crew)
   rivals(m,crew)
   for(const [j,p] of crew.entries())move(m,p,p.bot?auto(m,p,j,crew):inputs.get(p.id)||empty(),crew)
+  if(m.mode==='drift')for(const p of crew){
+    p.tandem=!!p.skid&&crew.some(q=>q!==p&&q.skid&&Math.cos(p.yaw-q.yaw)>.73&&Math.abs(q.y-p.y)<2&&distance(p,q)<13)
+    if(m.tick%6===0)p.score+=p.driftPoints*(p.tandem?2:1)
+  }
   for(let j=0;j<crew.length;j++)for(let k=j+1;k<crew.length;k++)bump(m,crew[j],crew[k])
   if(m.mode==='case'){
     let holder=crew.find(p=>p.caseHeld)

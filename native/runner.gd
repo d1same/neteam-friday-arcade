@@ -20,7 +20,37 @@ var aim=0.
 var cable=0.
 var ankle
 
+var blink_offset=0.
+var grin=0.
+var wince=0.
+
+# All offsets are in metres, evaluated from this frame's animated facial pose.
+# The rig stores individual face controls relative to several different parents.
+func nudge(name,delta):
+ var id=bones.get("Bip01 "+name,-1)
+ if id<0:return
+ var parent=sk.get_bone_parent(id)
+ if parent<0:return
+ var local=sk.get_bone_global_pose(parent).basis.inverse()*delta
+ sk.set_bone_pose_position(id,sk.get_bone_pose_position(id)+local)
+func expression(p,chase):
+ var blink_time=fposmod(elapsed+blink_offset,3.8+blink_offset*.11)
+ var blink=clampf(1.-absf(blink_time-.083)/.08,0.,1.)
+ grin=lerpf(grin,1. if p.get("emote") or p.get("carrying") else 0.,chase)
+ wince=lerpf(wince,1. if p.get("stun") else rifle_kick*.81,chase)
+ var up=Vector3.UP.rotated(Vector3.RIGHT,-aim*.78)
+ for side in [-1,1]:
+  var s="L" if side==1 else "R"
+  nudge(s+"EyeBlinkTop",-up*(.009*blink+.0019*wince))
+  nudge(s+"EyeBlinkBottom",up*(.0034*blink+.001*wince))
+  nudge(s+"InnerEyebrow",up*(grin*.0028-wince*.0037))
+  nudge(s+"MouthCorner",up*(grin*.004-wince*.002)+Vector3.RIGHT*(side*grin*.003))
+  nudge(s+"Cheek",up*.0028*grin)
+ nudge("MBottomLip",-up*(.0016*weight+.003*wince))
+ nudge("MJaw",-up*(.001*weight+.004*wince))
+
 func bind(model):
+ blink_offset=randf_range(0.,3.45)
  sk=model.find_children("*","Skeleton3D",true,false)[0]
  anim=model.find_children("*","AnimationPlayer",true,false)[0]
  anim.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
@@ -110,6 +140,7 @@ func update(a,p,dt):
   var face=pos(bones["Bip01 MNose"])-pos(bones.Head)
   var look=Vector3(0,sin(aim*.78+.27),cos(aim*.78+.27))
   if face.length()>.02:rotate_bone(bones.Head,Basis(Quaternion(face.normalized(),look)))
+ if a.get("portrait",false):expression(p,chase)
  var chest=pos(bones.Spine2)
  if a.has("hat"):
   a.hat.position=pos(bones.Head)+Vector3.UP*.05
@@ -144,6 +175,9 @@ func update(a,p,dt):
   var grip=Vector3(.069,-.117,.167) if s>0 else Vector3(-.044,-.125,-.086)
   var grip_at=a.rifle.position+a.rifle.basis*grip
   if not a.rifle.visible:grip_at=Vector3(.31*s,.79,.27 if seated else steps*along*.26)
+  if not a.rifle.visible and not seated:
+   var swing_arm=Vector3(s*.286,.94+.117*weight+absf(steps*along)*.087,steps*along*.31+.09)
+   grip_at=swing_arm.lerp(Vector3(.38*s,1.19,.36),airborne)
   if p.get("carrying") and not a.rifle.visible:grip_at=Vector3(.18*s,1.18,.39)
   if p.get("progress"):grip_at=Vector3(.21*s,1.13+.05*sin(elapsed*21+s),.43)
   if p.get("stun"):grip_at=Vector3(.41*s,1.35+sin(elapsed*14+s)*.31,.17)
