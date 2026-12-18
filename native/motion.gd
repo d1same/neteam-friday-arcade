@@ -1,0 +1,97 @@
+extends RefCounted
+# Replay the same fixed steps as shared/world.mjs and shared/view.mjs.
+# Only input and timing go back to the server, never a client position.
+static func touches(p,b):
+ return absf(p.x-b[0])<b[2]*.5+.38 and absf(p.z-b[1])<b[3]*.5+.38
+
+static func ground(level,p):
+ var h=-100. if level.get("gap") and absf(p.z)+.38<level.gap else 0.
+ for b in level.blocks:
+  if b[4]<=p.y+.002 and b[4]>h and touches(p,b):h=b[4]
+ return h
+
+static func step(level,id,p,i):
+ p.dash=maxf(0.,p.dash-1./60.)
+ p.launch=maxf(0.,p.launch-1./60.)
+ var c=cos(i.yaw)
+ var s=sin(i.yaw)
+ var length=maxf(1.,sqrt(i.x*i.x+i.z*i.z))
+ var x=(s*i.z-c*i.x)/length
+ var z=(c*i.z+s*i.x)/length
+ var grounded=p.y<=ground(level,p)+.002 and p.vy<=0
+ var accel=.29 if grounded else .0019 if p.launch>0 else .05
+ p.vx+=(x*11.-p.vx)*accel
+ p.vz+=(z*11.-p.vz)*accel
+ if grounded and i.jump:p.vy=11.8
+ if i.dash and not p.dash:
+  p.dash=2.2;p.launch=.33
+  p.vx=(x if x or z else s)*29.
+  p.vz=(z if x or z else c)*29.
+  p.vy=maxf(4.,p.vy)
+ # New anchors are always chosen by the server's ray test.
+ if p.hook:
+  var dx=p.hook[0]-p.x;var dy=p.hook[1]-p.y-1.1;var dz=p.hook[2]-p.z
+  var d=sqrt(dx*dx+dy*dy+dz*dz)
+  p.hookTime-=1./60.
+  if d<1.35 or p.hookTime<=0 or i.dash:
+   p.hook=null;p.launch=.23
+  else:
+   var rate=minf(45.,12.+d*3.)/d
+   var side=i.x*minf(10.,d*.7)
+   p.vx=dx*rate-c*side;p.vz=dz*rate+s*side
+   p.vy=dy*rate+minf(4.,d*.25)
+ if grounded and not p.hook:
+  for pad in level.pads:
+   var a=pad[0];var b=pad[1]
+   if (a-p.x)**2+(b-p.z)**2>=2.15**2:continue
+   var d=sqrt(a*a+b*b)
+   p.vx=-a/d*31.;p.vz=-b/d*31.;p.vy=24. if a and b else 28.
+   if id=="bridge":
+    var roof=absf(a)>10
+    p.vx=((signf(a)*18 if roof else 0.)-p.x)/1.4
+    p.vz=-p.z/1.4;p.vy=28. if roof else 25.
+   if level.get("gap"):
+    p.vx=(a-p.x)/1.55;p.vz=(-signf(b)*24.5-p.z)/1.55;p.vy=23.
+   p.launch=1.82
+ for k in ["x","z"]:
+  var prev=p[k]
+  p[k]=clampf(prev+p["v"+k]/60.,-43.6,43.6)
+  var up=p.y
+  for b in level.blocks:
+   var bottom=b[5] if b.size()>5 and b[5]!=null else 0.
+   if b[4]<=p.y+.001 or p.y+1.93<=bottom+.001 or not touches(p,b):continue
+   if grounded and b.size()>6 and b[6] in ["step","base"] and b[4]<=p.y+.505:
+    up=maxf(up,b[4])
+   else:
+    p[k]=prev;p["v"+k]=0.;up=p.y
+    break
+  p.y=up
+ if level.get("gap"):
+  if p.y<0 and absf(p.z)+.38>=level.gap:p.z=signf(p.z)*(level.gap-.39)
+  if grounded and absf(p.z)>=level.gap:p.bank=signf(p.z)
+  if p.y< -10:
+   p.x=0.;p.y=0.;p.z=(p.bank if p.bank else 1)*30.
+   p.vx=0.;p.vy=0.;p.vz=0.;p.hook=null;p.launch=0.
+   return
+ var h=ground(level,p)
+ var old=p.y
+ p.vy-=27./60.
+ p.y+=p.vy/60.
+ if p.vy>0:
+  for b in level.blocks:
+   if b.size()<6 or b[5]==null:continue
+   var ceiling=b[5]-1.93
+   if old<=ceiling and p.y>ceiling and touches(p,b):
+    p.y=ceiling;p.vy=0.
+ if p.y<=h:p.y=h;p.vy=0.
+
+static func project(level,id,snapshot,view):
+ var p=snapshot.duplicate()
+ for j in floori(view.steps):step(level,id,p,view)
+ var f=fposmod(view.steps,1.)
+ if f>0:
+  var next=p.duplicate()
+  step(level,id,next,view)
+  if absf(next.y-p.y)<3:
+   for k in ["x","y","z"]:p[k]=lerpf(p[k],next[k],f)
+ return p

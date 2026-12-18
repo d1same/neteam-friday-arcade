@@ -1,6 +1,6 @@
 param(
   [Parameter(Mandatory=$true)][string]$Server,
-  [string]$Version='3.0.0',
+  [string]$Version='3.1.0',
   [switch]$InitializeSigningKey
 )
 $ErrorActionPreference='Stop'

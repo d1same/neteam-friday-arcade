@@ -44,3 +44,15 @@ bake('traffic',18,(t,s,l,m,h)=>{
 })
 bake('orbit',6,(t,s,l,m)=>l*1.6+.3*s(47,t)+.19*s(94,t,.6*s(1,t))+.07*s(189,t)+.055*s(235,t)+m*.17)
 bake('charge',2,(t,s,l,m)=>.29*s(224,t)+.22*s(227,t)+.19*s(446,t,.6*s(43,t))+.09*m)
+// Discharge transient, resonant cavity and rising capacitor recharge.
+// Integrate the sweep frequency for a clean phase at every sample.
+bake('discharge',.57,(t,s,l,m,h)=>{
+ const a=1-Math.exp(-1850*t)
+ const phase=242*t+55*(1-Math.exp(-76*t))
+ const plasma=Math.sin(tau*phase+.38*Math.sin(tau*phase*1.91))
+ const sub=Math.sin(tau*(64*t+3.85*(1-Math.exp(-58*t))))
+ const attack=(1.28*h+1.75*m)*Math.exp(-177*t)
+ const tail=.16*s(405,t,6.5*s(3,t))+.087*s(806,t)+.26*m
+ const ring=t<.33?0:.052*s(750,t,(t-.33)**2*810)*Math.sin(Math.PI*(t-.33)/.24)**2
+ return a*(attack+.83*plasma*Math.exp(-23*t)+1.37*sub*Math.exp(-21*t)+tail*Math.exp(-8*t)+ring)
+})

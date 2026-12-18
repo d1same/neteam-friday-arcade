@@ -22,14 +22,10 @@ var sprites={}
 var muzzle
 var flash
 var gun
-var slide
 var optic=0.0
-var kick=0.0
-var thunder=[]
 var elapsed=0.0
 var lamp
 var ambient
-var lights=[]
 func group(parent,pos=Vector3.ZERO):
  var obj=Node3D.new()
  parent.add_child(obj)
@@ -498,105 +494,93 @@ func ship(root,c):
  part(root,c,Vector3(0,.06,.19),Vector3(.7,.47,2.67),Vector3.ZERO,"orb")
  part(root,"#102233",Vector3(0,.28,.39),Vector3(.46,.32,1.14),Vector3.ZERO,"orb")
  part(root,"+#b2fffe",Vector3(0,.42,.42),Vector3(.14,.053,.64),Vector3.ZERO,"orb")
+var laser=preload("res://laser.gd").new()
+var rig
+var cell
+var lens
+var recoil_age=2.
+var gait=0.
+var shifting=Vector3.ZERO
+var look=Vector2.ZERO
+var prev_look
+var impact=0.
+var last_vy=0.
 func carbine():
+ laser.build()
+ own_cable=part(group(self),"+"+gold,Vector3.ZERO,Vector3.ONE)
+ own_cable.visible=false
  gun=group(cam)
- slide=group(gun)
- var ivory="#e9e3d7"
- var steel="#72818f"
- var light="+"+cyan
- var rx=Vector3(PI/2,0,0)
- part(gun,black,Vector3(0,-.02,-.06),Vector3(.164,.176,.58))
- part(gun,"#384452",Vector3(0,.034,-.27),Vector3(.137,.094,.46))
- part(slide,black,Vector3(0,.018,-.54),Vector3(.108,.394,.108),rx,"tube")
- part(slide,light,Vector3(0,.018,-.635),Vector3(.086,.249,.086),rx,"tube")
- for i in 11:
-  var z=-.317-i*.034
-  part(slide,steel if i%3 else black,Vector3(0,.028,z),Vector3(.123,.021,.123),rx,"tube")
- for i in 9:part(gun,"#455361",Vector3(0,.085,.143-i*.027),Vector3(.117,.019,.017))
- for s in [-1,1]:
-  var angle=Vector3(0,0,-s*.14)
-  part(gun,ivory,Vector3(s*.08,.006,.013),Vector3(.052,.153,.397),angle)
-  part(gun,"#135784",Vector3(s*.082,.008,.114),Vector3(.056,.155,.053),angle)
-  part(gun,gold,Vector3(s*.082,.008,.079),Vector3(.057,.155,.009),angle)
-  part(gun,"visor",Vector3(s*.107,.013,-.036),Vector3(.007,.11,.194),angle)
-  part(gun,light,Vector3(s*.107,.049,-.042),Vector3(.016,.01,.127),angle)
-  part(gun,steel,Vector3(s*.069,.028,-.328),Vector3(.051,.095,.27),angle)
-  part(slide,ivory,Vector3(s*.068,.023,-.53),Vector3(.058,.115,.3),angle)
-  part(slide,light,Vector3(s*.064,.081,-.53),Vector3(.013,.008,.25))
-  part(slide,black,Vector3(s*.067,.032,-.665),Vector3(.071,.121,.052),angle)
-  part(slide,gold,Vector3(s*.067,.032,-.648),Vector3(.072,.121,.008),angle)
-  for j in 6:
-   part(gun,black,Vector3(s*.073,.085,.049-j*.033),Vector3(.031,.006,.018),Vector3(0,s*.18,0))
-  for z in [-.154,.181]:
-   part(gun,black,Vector3(s*.075,.084,z),Vector3(.019,.006,.019),Vector3.ZERO,"tube")
-   part(gun,steel,Vector3(s*.075,.088,z),Vector3(.011,.005,.011),Vector3.ZERO,"tube")
-  part(gun,black,Vector3(s*.052,.131,-.091),Vector3(.019,.087,.041),Vector3(0,0,s*.095))
-  part(gun,light,Vector3(s*.053,.111,-.069),Vector3(.006,.016,.005))
- part(gun,black,Vector3(0,.177,-.091),Vector3(.114,.015,.042))
- part(gun,ivory,Vector3(0,.187,-.091),Vector3(.113,.006,.042))
- part(gun,black,Vector3(0,.019,.221),Vector3(.204,.14,.035),Vector3(-.52,0,0))
- part(gun,"visor",Vector3(0,.031,.241),Vector3(.188,.119,1),Vector3(-.52,0,0),"panel")
- for i in 10:lights.append(part(gun,light,Vector3((i-4.5)*.017,-.008,.271),Vector3(.013,.01,.004),Vector3(-.52,0,0)))
- for s in [-1,1]:
-  for j in 8:
-   part(gun,"#48505a",Vector3(.097*s,.042,.136+j*.009),Vector3(.018,.063,.004),Vector3(-.12,0,-s*.14))
-  part(gun,"#262d37",Vector3(.087*s,.021,.2),Vector3(.034,.098,.084),Vector3(-.28,0,-s*.14))
-  for j in 4:
-   part(gun,light if j==0 else steel,Vector3(.103*s,.038-j*.014,.209),Vector3(.01,.007,.041))
-  part(gun,"#1c2530",Vector3(.094*s,-.002,.233),Vector3(.029,.109,.057),Vector3(-.36,0,-s*.18))
- var glove=group(gun,Vector3(-.121,-.103,-.291))
- glove.rotation.z=-.85
- part(glove,"#21272e",Vector3.ZERO,Vector3(.144,.192,.195),Vector3.ZERO,"orb")
- part(glove,"#26374c",Vector3(0,-.23,0),Vector3(.178,.55,.185),Vector3.ZERO,"tube")
- for j in range(2,9):
-  part(glove,"#20293b",Vector3(0,-.121-j*.036,0),Vector3(.186,.041,.191),Vector3(.02*j,0,-.046),"tube")
- for i in 4:part(glove,black,Vector3(-.014,.076,-.068+i*.048),Vector3(.123,.132,.053),Vector3.ZERO,"orb")
- for j in 4:part(glove,gold if j==1 else black,Vector3(0,-.081-j*.016,0),Vector3(.191,.014,.192),Vector3.ZERO,"tube")
- part(glove,black,Vector3(-.048,.124,.058),Vector3(.071,.171,.061),Vector3(0,0,-.31),"orb")
- muzzle=group(slide,Vector3(0,.027,-.761))
- flash=part(muzzle,"+#dcffff",Vector3.ZERO,Vector3(.102,.104,.36),Vector3.ZERO,"orb")
+ rig=laser.create(gun,cyan,true)
+ muzzle=group(gun,Vector3(0,.026,-.808))
+ flash=laser.flare(muzzle,Vector3.ZERO,Vector2(.69,.42),cyan)
+ cell=laser.flare(gun,Vector3(0,.081,-.29),Vector2(.45,.29),cyan)
+ lens=laser.flare(gun,Vector3(0,0,.248),Vector2(.26,.205),cyan)
  lamp=OmniLight3D.new()
  muzzle.add_child(lamp)
  lamp.light_color=Color(cyan)
- lamp.omni_range=3
- for x in gun.find_children("*","MeshInstance3D",true,false):x.cast_shadow=0
+ lamp.omni_range=2.9
  gun.scale=Vector3.ONE*.17
+ var type=text3(gun,"NETEAM   /   L-09",Vector3(-.15,-.025,-.035),.021,"#142536",-PI/2)
+ type.outline_size=0
+ for x in gun.find_children("*","MeshInstance3D",true,false):x.cast_shadow=0
+
+func handle_weapon(p,dt):
+ recoil_age+=dt
+ var speed=Vector2(p.vx,p.vz).length()
+ var side=Vector3(p.vx,0,p.vz).rotated(Vector3.UP,-p.yaw).x
+ var move=minf(1.,speed/11.)
+ var run=move if absf(p.vy)<.05 else 0.
+ gait+=dt*TAU*(.67+minf(11.,speed)*.151)*clampf(speed/2.5,0.,1.)
+ if last_vy< -4 and absf(p.vy)<.05:impact=minf(.088,-last_vy*.005)
+ last_vy=p.vy
+ impact*=exp(-dt*15)
+ var want=Vector3(clampf(side*.003,-.045,.045)+sin(gait)*run*.016,sin(gait*2.)*run*.012-clampf(p.vy*.002,-.042,.05),.038*move)
+ shifting=shifting.lerp(want,1-exp(-dt*14))
+ var now=Vector2(p.yaw,p.pitch)
+ if prev_look!=null:
+  var delta=now-prev_look
+  look=look.lerp(Vector2(wrapf(delta.x,-PI,PI),delta.y).limit_length(.2)/maxf(.002,dt),1.-exp(-dt*16.))
+ prev_look=now
+ var sway=look.limit_length(4.)*.01
+ var charge=clampf(1.-p.cool/.57,0.,1.)
+ var burst=exp(-recoil_age*19.)
+ var pulse=(1.-exp(-recoil_age*125))*exp(-recoil_age*18.)
+ gun.visible=not p.dead
+ var hold=Vector3(.319,-.251,-.886)+shifting+Vector3(sway.x,-sway.y+sin(elapsed*2.7)*.004-impact,0)
+ var ads=Vector3(0,-.174,-.958)
+ gun.position=(hold.lerp(ads,optic)+Vector3(0,.011,.068)*pulse)*.17
+ gun.rotation=Vector3(.044+pulse*.054-shifting.y*.56,.086+sway.x*.53,.076-shifting.x*1.61+(.32 if p.get("hook") else 0))*(1.-optic)
+ gun.rotation.x+=pulse*.034
+ flash.material_override.set_shader_parameter("energy",burst*3.8)
+ cell.material_override.set_shader_parameter("energy",.42*charge+burst*1.9)
+ lens.material_override.set_shader_parameter("energy",.56*charge+burst*.6)
+ lamp.light_energy=burst*1.87
+ rig.material_override.set_shader_parameter("charge",charge)
+ rig.material_override.set_shader_parameter("clock",elapsed)
+ rig.material_override.set_shader_parameter("flash",burst*1.75)
 func tint(p):
  if p.has("team"):return [cyan,gold][int(p.team)]
  return ["#79ee82","#54c4eb","#ff871c","#ba83ff","#ff4270","#508bff","#ffe55b","#14e3cc","#fa5d38"][int(p.avatar)%9]
 func actor(p):
  var root=group(self)
  var c=tint(p)
- var a={"root":root,"glow":[],"animation":null,"tag":null}
+ var a={"root":root,"glow":[],"tag":null}
  actors[p.id]=a
  if game=="pulse":
   var model=load("res://models/"+people[int(p.avatar)%9]+".glb").instantiate()
   root.add_child(model)
-  var player=model.find_children("*","AnimationPlayer",true,false)[0]
-  player.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-  a.animation=player
-  a.skeleton=model.find_children("*","Skeleton3D",true,false)[0]
-  for anim in ["Walk","Idle"]:
-   var clip=player.get_animation(anim)
-   clip.loop_mode=Animation.LOOP_LINEAR
-   for n in clip.get_track_count():
-    if clip.track_get_type(n)==Animation.TYPE_POSITION_3D and "Hips" in str(clip.track_get_path(n)):
-     var base=clip.track_get_key_value(n,0)
-     for j in clip.track_get_key_count(n):
-      var v=clip.track_get_key_value(n,j)
-      v.x=base.x;v.z=base.z;clip.track_set_key_value(n,j,v)
+  a.runner=preload("res://runner.gd").new()
+  a.runner.bind(model)
   var top=group(root,Vector3(0,1.31,0))
   a.top=top
   part(top,black,Vector3(0,-.066,-.16),Vector3(.237,.308,.105))
   part(top,"+"+c,Vector3(0,-.046,-.222),Vector3(.198,.044,.017))
   part(top,"+"+c,Vector3(0,.017,.171),Vector3(.17,.036,.016))
-  var rifle=group(root,Vector3(-.161,1.296,.159))
-  a.rifle=rifle
-  for j in 3:part(rifle,black,Vector3(0,.015,.36+j*.043),Vector3(.108,.152,.023))
-  part(rifle,black,Vector3(0,0,.196),Vector3(.091,.117,.682))
-  part(rifle,"#e4edf5",Vector3(0,.012,.26),Vector3(.098,.096,.404))
-  part(rifle,"+"+c,Vector3(0,.066,.268),Vector3(.067,.018,.29))
-  part(rifle,"+"+c,Vector3(0,0,.529),Vector3(.095,.076,.08),Vector3(PI/2,0,0),"tube")
+  a.rifle=group(root)
+  a.laser=laser.create(a.rifle,c,false)
+  a.laser.rotation.y=PI
+  a.laser.scale=Vector3.ONE*.72
+  a.emitter=group(a.rifle,Vector3(0,.019,.582))
   a.cable=part(group(self),"+"+gold,Vector3.ZERO,Vector3.ONE)
  elif game=="apex":
   var car=load("res://models/car.glb").instantiate()
@@ -630,7 +614,7 @@ func actor(p):
  if game=="apex":
   var lamp_glow=part(root,"+#ff1804",Vector3(0,.885,-2.068),Vector3(1.54,.047,.045))
   a.stop=lamp_glow
- var tag=text3(root,p.name,Vector3(0,2.19,0),.25,c)
+ var tag=text3(root,p.name,Vector3(0,2.04,0),.195,c)
  tag.billboard=BaseMaterial3D.BILLBOARD_ENABLED
  tag.outline_size=12
  tag.visibility_range_end=55
@@ -641,44 +625,73 @@ func actor(p):
  a.tag=tag
  return a
 func pose(a,p,dt):
- var speed=Vector2(p.vx,p.vz).length()
- var anim="Walk" if speed>.8 else "Idle"
- if a.animation.current_animation!=anim:a.animation.play(anim,.16)
- a.animation.advance(dt*(clampf(speed*.32,.8,2.45) if anim=="Walk" else 1))
- var sk=a.skeleton
- a.rifle.rotation.x=-p.pitch*.88-maxf(0,p.cool-.44)*.62
- a.rifle.position.z=.16-maxf(0,p.cool-.445)*.39
- for sign in [-1,1]:
-  var prefix="mixamorig_"+("Left" if sign>0 else "Right")
-  for joint in ["Arm","ForeArm"]:
-   var idx=sk.find_bone(prefix+joint)
-   var child=sk.find_bone(prefix+("ForeArm" if joint=="Arm" else "Hand"))
-   if idx<0 or child<0:continue
-   var tr=sk.get_bone_global_pose(idx)
-   var orig=(sk.get_bone_global_pose(child).origin-tr.origin).normalized()
-   var target=Vector3(sign*.27,1.135,.145) if joint=="Arm" else a.rifle.position+a.rifle.basis*Vector3(0,-.047,.294 if sign>0 else .075)
-   var dir=(sk.to_local(a.root.to_global(target))-tr.origin).normalized()
-   tr.basis=Basis(Quaternion(orig,dir))*tr.basis
-   sk.set_bone_global_pose(idx,tr)
+ a.runner.update(a,p,dt)
+ a.laser.material_override.set_shader_parameter("clock",elapsed)
+ a.laser.material_override.set_shader_parameter("flash",a.runner.rifle_kick*2.)
 func line_between(o,start,end,width):
  var diff=end-start
  if diff.length()<.01:return
  var up=Vector3.RIGHT if abs(diff.normalized().y)>.99 else Vector3.UP
  o.global_transform=Transform3D(Basis.looking_at(diff.normalized(),up).scaled_local(Vector3(width,width,diff.length())),(start+end)*.5)
 func beam(e,local):
- if local:kick=1.0
- var start=muzzle.global_position if local else Vector3(e.from[0],e.from[1],e.from[2])
+ var start=Vector3(e.from[0],e.from[1],e.from[2])
+ if local:
+  recoil_age=0.
+  start=muzzle.global_position
+ elif actors.has(e.id):
+  var shooter=actors[e.id]
+  start=shooter.emitter.global_position
+  shooter.runner.rifle_kick=1.
  var end=Vector3(e.to[0],e.to[1],e.to[2])
  var holder=group(self)
- var color="+"+(cyan if local else "#ff3925")
- var line=part(holder,color,Vector3.ZERO,Vector3.ONE)
- line_between(line,start,end,.014 if local else .035)
- for j in 7:
+ var color=cyan if local else "#ff522b"
+ if e.get("shield"):color="#bd86ff"
+ var pieces=[]
+ for j in 3:
+  var line=part(holder,"+#ffffff",Vector3.ZERO,Vector3.ONE)
+  var m=StandardMaterial3D.new()
+  m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+  m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+  if j==2:m.blend_mode=BaseMaterial3D.BLEND_MODE_ADD
+  m.albedo_color=Color([white_ray,color,color][j])
+  m.render_priority=3-j
+  line.material_override=m
+  pieces.append(line)
+ var flare=laser.flare(holder,end,Vector2(2.91,1.36),color)
+ if end.distance_to(cam.position)>.12:
+  flare.look_at(cam.position,Vector3.UP if absf(end.direction_to(cam.position).y)<.99 else Vector3.RIGHT)
+  flare.position+=end.direction_to(cam.position)*.055
+ var debris=[]
+ for j in 8:
   var v=Vector3(randf()-.5,randf()-.5,randf()-.5)
-  var dot=part(holder,color,end,Vector3(.026,.026,.139))
+  var dot=part(holder,"+"+color,end,Vector3(.012,.012,.105))
   dot.look_at(end+v)
-  dot.create_tween().tween_property(dot,"position",end+v*.96,.164)
- holder.create_tween().tween_callback(holder.queue_free).set_delay(.155)
+  debris.append([dot,v])
+ var ray={"root":holder,"age":0.,"from":start,"to":end,"pieces":pieces,"flare":flare,"bits":debris,"local":local}
+ rays.append(ray)
+ draw_ray(ray)
+const white_ray="#f3ffff"
+var rays=[]
+var own_cable
+func draw_ray(ray):
+ var f=clampf(1.-ray.age/.183,0.,1.)
+ var src=muzzle.global_position if ray.local else ray.from
+ for j in 3:
+  var o=ray.pieces[j]
+  var width=([.0026,.006,.016] if ray.local else [.014,.035,.074])[j]
+  line_between(o,src,ray.to,width*(.34+.66*f))
+  o.material_override.albedo_color.a=f*[1.,.78,.47][j]
+ ray.flare.scale=Vector3.ONE*maxf(.01,f)
+ for v in ray.bits:
+  v[0].position=ray.to+v[1]*(1.-f)
+  v[0].scale=Vector3(.017,.017,.12)*maxf(.01,f)
+func tether(cable,start,q,width):
+ var v=q.hook
+ var end=Vector3(v[0],v[1],v[2])
+ cable.visible=true
+ line_between(cable,start,end,width)
+ prop("hook"+q.id,"+"+gold,end,Vector3.ONE*.39)
+ prop("pulse"+q.id,"+#ffffff",start.lerp(end,fmod(elapsed*1.86,1)),Vector3.ONE*.064)
 func prop(key,color,pos,size,kind="orb"):
  var o=sprites.get(key)
  if not o:
@@ -698,16 +711,15 @@ func update_frame(frame,p,dt,aim):
   cam.rotation=Vector3(p.pitch,p.yaw+PI,0)
   optic=lerpf(optic,1.0 if aim else 0.0,1-exp(-dt*17))
   cam.fov=lerpf(76,45,optic)
-  kick=maxf(0,kick-dt*6.4)
-  var run=minf(1,Vector2(p.vx,p.vz).length()/11)
-  gun.visible=not p.dead
-  gun.position=Vector3(.327+sin(elapsed*7)*run*.012,-.289+sin(elapsed*14)*run*.009+sin(elapsed*2.1)*.004,-.696).lerp(Vector3(0,-.135,-.51),optic)*.17
-  gun.position.z+=kick*.011
-  gun.rotation=Vector3(.06*(1-optic)+kick*kick*.114,.13*(1-optic),(.062+(.31 if p.get("hook") else 0))*(1-optic))
-  slide.position.z=kick*.12
-  flash.visible=kick>.48
-  lamp.light_energy=kick*kick*3.1
-  for i in lights.size():lights[i].visible=i<10*(1-p.cool/.57)
+  handle_weapon(p,dt)
+  own_cable.visible=false
+  for j in range(rays.size()-1,-1,-1):
+   var ray=rays[j]
+   ray.age+=dt
+   if ray.age>.185:
+    ray.root.queue_free()
+    rays.remove_at(j)
+   else:draw_ray(ray)
  elif game=="apex":
   var rear=road(p.s-7.15,p.lane*.85,2.64+p.y*.78)
   cam.position=rear
@@ -728,7 +740,9 @@ func update_frame(frame,p,dt,aim):
   if a.has("cable"):a.cable.visible=false
  for q in frame.players:
   if q.get("left") or q.dead:continue
-  if q.id==me and game=="pulse" and not q.get("hook"):continue
+  if q.id==me and game=="pulse":
+   if q.get("hook"):tether(own_cable,muzzle.global_position,q,.0037)
+   continue
   var a=actors.get(q.id)
   if a==null:a=actor(q)
   var r=a.root
@@ -740,13 +754,7 @@ func update_frame(frame,p,dt,aim):
    r.visible=q.id!=me
    if r.visible:pose(a,q,dt)
    if q.get("hook"):
-    var v=q.hook
-    var start=muzzle.global_position if q.id==me else r.position+Vector3.UP*1.33
-    var end=Vector3(v[0],v[1],v[2])
-    a.cable.visible=true
-    line_between(a.cable,start,end,.024)
-    prop("hook"+q.id,"+"+gold,end,Vector3.ONE*.39)
-    prop("pulse"+q.id,"+#ffffff",start.lerp(end,fmod(elapsed*1.86,1)),Vector3.ONE*.094)
+    tether(a.cable,a.emitter.global_position,q,.017)
   elif game=="apex":
    var a0=point(q.s,q.lane)
    r.position=Vector3(a0.x,q.y+.04,a0.z)

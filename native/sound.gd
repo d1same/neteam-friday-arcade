@@ -23,7 +23,7 @@ func set_level(value):
  AudioServer.set_bus_volume_db(0,linear_to_db(maxf(.00001,value)))
 func cache(key,loop=false):
  if streams.has(key):return streams[key]
- var path="res://audio/"+key+(".wav" if loop else ".ogg")
+ var path="res://audio/"+key+(".wav" if loop or key=="discharge" else ".ogg")
  if not ResourceLoader.exists(path):return null
  var stream=load(path)
  if loop:
@@ -99,10 +99,11 @@ func cue(e,mine):
  var t=e.type
  if t=="ray":
   var pos=Vector3(e.from[0],e.from[1],e.from[2]) if not mine else null
-  play("laserLarge_00"+str(randi()%3),-7,.83,pos)
-  play("impactPunch_heavy_001",-4,.68,pos)
-  play("impactMetal_light_002",-10,1.32,pos)
-  play("impactMetal_heavy_00"+str(randi()%3),-9,1.1,Vector3(e.to[0],e.to[1],e.to[2]))
+  play("discharge",-4,1.,pos)
+  play("laserLarge_00"+str(randi()%3),-13,1.14,pos)
+  var impact=Vector3(e.to[0],e.to[1],e.to[2])
+  if e.get("shield"):play("forceField_001",-8,1.2,impact)
+  else:play("impactMetal_light_00"+str(randi()%3),-12,1.34,impact)
  if t in ["pulse","tag"]:
   var v=Vector3(e.x,e.get("y",0),e.z)
   play("explosionCrunch_00"+str(randi()%3),-5,.93,v)
@@ -132,7 +133,7 @@ func move(p,game,dt,snow):
   foot-=dt
   if vel>1.9 and abs(p.vy)<.03 and foot<=0 and not p.dead:
    play(("footstep_snow_" if snow else "footstep_concrete_")+"00"+str(randi()%4),-8,.96)
-   foot=clampf(2.7/vel,.22,.49)
+   foot=.5/clampf(.67+vel*.151,.95,2.37)
   if prior.get("vy",0)<-4 and abs(p.vy)<.05:play("impactPunch_heavy_001",-6,.8)
   if p.get("hook") and not prior.get("hook"):
    play("switch_003",-5)

@@ -14,7 +14,7 @@ Use Windows x64, PowerShell 7, Node 24 x64, .NET Framework 4.8 and a recent .NET
 ```powershell
 npm ci
 npm test
-pwsh -File windows/build.ps1 -Server http://arcade.lan:4802 -Version 3.0.0
+pwsh -File windows/build.ps1 -Server http://arcade.lan:4802 -Version 3.1.0
 pwsh -File windows/verify.ps1 -BuildDir 'windows/out/<version-guid>'
 ```
 
@@ -25,6 +25,22 @@ The build exports the Godot pack and release template, generated map data, baked
 The verification script checks the signature, rejects tampering, tests installation and upgrade with isolated product and component IDs, confirms the installed pack hash, checks downgrade rejection and removes the temporary product.
 
 For a rendering smoke test, copy test/native-smoke.gd to a disposable local directory outside the exported pack. In a temporary copy of the script replace res://../reports/ with an absolute, forward-slash output directory ending in /. Run the staged app/game/Arcade.exe with --resolution 1280x720 --script <absolute-script-path> --log-file <absolute-log-path>. This starts local practice and writes real frame captures and stereo float mix samples. Use a test Windows account. The editor-only native-photo.gd fixture expects exported match snapshots in res://frames.json. Test scripts are excluded from the shipped game.
+
+## Arena animation and replay tests
+
+Use a local development copy after building to populate native/art, native/normal, native/content.json and imported assets. The tests under test/ stay outside the shipped pack. To check camera movement, compare the rig pose with the held grip and export a scripted 8-second demonstration, run the following from the repository root.
+
+```powershell
+$god = "$PWD\sdk\godot\Godot_v4.5.1-stable_win64_console.exe"
+node test/native-motion.mjs
+node test/native-demo.mjs
+Copy-Item test/native-motion.gd,test/native-demo.gd,test/native-rig.gd native/
+& $god --headless --path native --script native-motion.gd
+& $god --headless --path native --script native-rig.gd
+& $god --path native --resolution 1280x720 --script native-demo.gd --write-movie ../reports/laser.avi --fixed-fps 60
+```
+
+The replay fixtures include strafing, stairs, dash, jumps, pad launches, an attached hook and a fall into the gap. They compare the camera origin with the server reconstruction, excluding live network delay and packet loss. The demo uses deliberately scripted movement and wall shots with scoring disabled. Frame timing from movie export is unsuitable for performance measurements.
 
 ## Publish
 

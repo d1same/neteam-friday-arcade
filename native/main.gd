@@ -58,6 +58,8 @@ var player={}
 var yaw=0.0
 var pitch=0.0
 var view={}
+const motion=preload("res://motion.gd")
+var render_tick=0.
 var action_clock=0.0
 var perf_clock=0.0
 var menu=false
@@ -180,6 +182,7 @@ func receive(d):
    capture();paint()
   "frame":
    if not world:return
+   if not latest:render_tick=d.tick
    previous=latest;latest=d;recv=Time.get_ticks_msec()
    for e in d.events:
     if e.type=="spawn" and e.id==me:yaw=e.yaw;pitch=0
@@ -448,7 +451,8 @@ func draw_hud():
  if info.game=="pulse":
   for s in [-1,1]:
    box(719+s*10,404,3,3,white);box(719,404+s*10,3,3,white)
-  box(718,403,4,4,amber)
+  box(716,401,8,8,"#0b1e2eb0")
+  box(718,403,4,4,ice)
  hud.hit=label("",690,372,60,62,34,amber,1,true)
  hud.red=box(-1024,-720,3500,2200,"#ff120000")
  if menu:
@@ -513,12 +517,26 @@ func _process(dt):
   a.sort_custom(func(x,y):return not x.get("bot") and y.get("bot",false))
  var id=a[posmod(follow,a.size())].id if info.spectating else me
  var t=clampf((now-recv)*.06/maxf(1,latest.tick-previous.get("tick",latest.tick)),0,1)
+ if info.game=="pulse":
+  # Advance by elapsed time, even when a packet is early or late. A new
+  # snapshot corrects clock drift without snapping the camera to its tick.
+  var error=latest.tick-render_tick
+  render_tick=clampf(render_tick+dt*60.*clampf(1.+.065*error,.86,1.16),latest.tick-1.,latest.tick+3.)
+  t=clampf((render_tick-latest.tick)/maxf(1.,latest.tick-previous.get("tick",latest.tick)),0.,1.)
+ view={"start":previous.get("tick",latest.tick),"end":latest.tick,"t":t,"steps":0,"x":0,"z":0,"yaw":yaw,"jump":false,"dash":false}
  var frame=latest.duplicate()
  frame.players=[]
  player={}
  for q in a:
   var b=q.duplicate()
   if id==q.id and not info.spectating and info.game=="pulse":
+   if not q.dead and latest.tick>0 and not (latest.get("team") and latest.team.restart):
+    if not menu:
+     view.x=int(pressed(KEY_D) or pressed(KEY_RIGHT))-int(pressed(KEY_A) or pressed(KEY_LEFT))
+     view.z=int(pressed(KEY_W) or pressed(KEY_UP))-int(pressed(KEY_S) or pressed(KEY_DOWN))
+     view.jump=pressed(KEY_SPACE);view.dash=pressed(KEY_SHIFT)
+    view.steps=clampf(render_tick-latest.tick+.5+minf(ping*.03,1.0),0.,5.)
+    b=motion.project(world.level,info.mapId,q,view)
    b.yaw=yaw;b.pitch=pitch
   else:
    for old in previous.get("players",[]):
@@ -530,7 +548,6 @@ func _process(dt):
   if id==q.id:player=b
   frame.players.append(b)
  if not player:return
- view={"start":previous.get("tick",latest.tick),"end":latest.tick,"t":t,"steps":0,"x":0,"z":0,"yaw":yaw}
  world.update_frame(frame,player,dt,not menu and pressed(KEY_Q))
  for e in fx:
   var mine=e.get("id")==id
