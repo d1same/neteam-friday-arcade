@@ -24,10 +24,21 @@ static func step(level,id,p,i):
  var x=(s*i.z-c*i.x)/length
  var z=(c*i.z+s*i.x)/length
  var grounded=p.y<=ground(level,p)+.002 and p.vy<=0
- var accel=.29 if grounded else .0019 if p.launch>0 else .05
+ if grounded:p.airJump=true
+ if grounded and i.get("slide") and not p.get("slide") and not p.get("crouch") and Vector2(p.vx,p.vz).length()>6:
+  p.slide=.52;p.vx*=1.62;p.vz*=1.62
+ p.slide=maxf(0.,p.get("slide",0.)-1./60.)
+ p.crouch=i.get("slide",false)
+ for block in level.blocks:
+  if block.size()>5 and block[5]!=null and block[5]>p.y+1.12 and block[5]<p.y+1.93 and touches(p,block):p.crouch=true
+ var accel=.009 if p.slide else .29 if grounded else .0019 if p.launch>0 else .05
  p.vx+=(x*11.-p.vx)*accel
  p.vz+=(z*11.-p.vz)*accel
- if grounded and i.jump:p.vy=11.8
+ if grounded and i.jump and not p.crouch:p.vy=11.8
+ elif not grounded and i.jump and not p.get("jumpHeld") and p.get("airJump") and not p.hook and not p.crouch:
+  p.airJump=false;p.vy=11.4
+  if p.get("wall"):p.vx+=p.wallX*10;p.vz+=p.wallZ*10
+ p.jumpHeld=i.jump;p.wall=false
  if i.dash and not p.dash:
   p.dash=2.2;p.launch=.33
   p.vx=(x if x or z else s)*29.
@@ -43,7 +54,9 @@ static func step(level,id,p,i):
   else:
    var rate=minf(45.,12.+d*3.)/d
    var side=i.x*minf(10.,d*.7)
-   p.vx=dx*rate-c*side;p.vz=dz*rate+s*side
+   var along=(p.vx*dx+p.vz*dz)/d
+   p.vx=dx*rate-c*side+.64*(p.vx-dx*along/d)
+   p.vz=dz*rate+s*side+.64*(p.vz-dz*along/d)
    p.vy=dy*rate+minf(4.,d*.25)
  if grounded and not p.hook:
   for pad in level.pads:
@@ -64,10 +77,14 @@ static func step(level,id,p,i):
   var up=p.y
   for b in level.blocks:
    var bottom=b[5] if b.size()>5 and b[5]!=null else 0.
-   if b[4]<=p.y+.001 or p.y+1.93<=bottom+.001 or not touches(p,b):continue
+   if b[4]<=p.y+.001 or p.y+(1.12 if p.crouch else 1.93)<=bottom+.001 or not touches(p,b):continue
    if grounded and b.size()>6 and b[6] in ["step","base"] and b[4]<=p.y+.505:
     up=maxf(up,b[4])
+   elif i.jump and not p.crouch and b[4]-p.y<=1.08 and p.vy> -6. and not level.blocks.any(func(ob):return ob[4]>b[4]+.001 and (ob.size()<6 or ob[5]==null or ob[5]<b[4]+1.93) and touches(p,ob)):
+    up=maxf(up,b[4]);p.vy=maxf(1.,p.vy)
    else:
+    if not grounded and i.z>0 and not p.crouch and p.vy<1 and p.get("wallTime",0.)<.68:
+     p.wall=true;p.wallX=-signf(p.vx) if k=="x" else 0.;p.wallZ=-signf(p.vz) if k=="z" else 0.;p.vy=maxf(p.vy,-1.6)
     p[k]=prev;p["v"+k]=0.;up=p.y
     break
   p.y=up
@@ -80,12 +97,13 @@ static func step(level,id,p,i):
    return
  var h=ground(level,p)
  var old=p.y
- p.vy-=27./60.
+ p.wallTime=0. if grounded else p.get("wallTime",0.)+(1./60. if p.wall else 0.)
+ p.vy-=(12. if p.get("lunar") else 27.)/60.
  p.y+=p.vy/60.
  if p.vy>0:
   for b in level.blocks:
    if b.size()<6 or b[5]==null:continue
-   var ceiling=b[5]-1.93
+   var ceiling=b[5]-(1.12 if p.crouch else 1.93)
    if old<=ceiling and p.y>ceiling and touches(p,b):
     p.y=ceiling;p.vy=0.
  if p.y<=h:p.y=h;p.vy=0.

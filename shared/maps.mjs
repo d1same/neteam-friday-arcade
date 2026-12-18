@@ -1,3 +1,4 @@
+import {expand} from './season.mjs'
 export const pads = [
   [-21, -21],
   [21, 21],
@@ -448,6 +449,7 @@ arenas.hq={
  spawns:[[0,-35],[0,35],[18,-30],[-18,30],[-18,-30],[18,30],[22,0,5.2],[-22,0,5.2],[0,0,5.2]]
 }
 
+expand(arenas,gameModes)
 // Optional eighth entry is the corner radius in metres. The renderer, player
 // movement, bot routes and ray tests all use this same horizontal footprint.
 for (const [id, map] of Object.entries(arenas)) {

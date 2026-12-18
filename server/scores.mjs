@@ -5,6 +5,7 @@ export class Scores {
     this.db = new DatabaseSync(file)
     this.db.exec(`
       PRAGMA journal_mode=WAL;
+      CREATE TABLE IF NOT EXISTS championships(id INTEGER PRIMARY KEY,ended INTEGER,ranked INTEGER,results TEXT);
       CREATE TABLE IF NOT EXISTS devices(device TEXT PRIMARY KEY,player TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS matches(
         id INTEGER PRIMARY KEY, ended INTEGER,game TEXT,ranked INTEGER,results TEXT
@@ -33,6 +34,14 @@ export class Scores {
         .some((c) => c.name === 'mode')
     )
       this.db.exec("ALTER TABLE matches ADD COLUMN mode TEXT DEFAULT 'solo'")
+  }
+  saveCup(result){
+    this.db.prepare('INSERT INTO championships(ended,ranked,results) VALUES(?,?,?)')
+      .run(Date.now(),+(result.board.length>1),JSON.stringify(result))
+  }
+  cups(practice){
+    return this.db.prepare('SELECT ended,results FROM championships WHERE ranked=? ORDER BY id DESC LIMIT 12')
+      .all(+!practice).map(row=>({ended:row.ended,...JSON.parse(row.results)}))
   }
   linkedPlayer(id) {
     return this.db.prepare('SELECT player FROM devices WHERE device=?').get(id)?.player || id

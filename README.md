@@ -1,4 +1,4 @@
-# Neteam Arcade 4
+# Neteam Arcade 5
 
 A shared browser and Windows x64 game client for the Neteam Solutions LAN. The native Godot application renders the games, handles input and mixes the audio. A Node 24 server in Docker runs the authoritative simulation and keeps the SQLite standings. Each game supports up to nine players plus spectators.
 
@@ -8,11 +8,25 @@ Open **Play in browser** on the LAN landing page or visit **/play/** in a WebGL 
 
 For the native app visit your LAN server from a Windows 10 or 11 PC with .NET Framework 4.8 and an OpenGL 3.3 driver. Run **Install for Windows** while connected to the LAN. The alternative **Offline MSI** contains all game files. Setup creates Desktop and Start menu shortcuts. You can uninstall from Windows Installed apps.
 
-Update all players and spectators to 4.0.0 before the next LAN session. Older clients can still access the update and profile linking screens. Accept the update offered at startup. Leave the old installation in place. For subsequent releases the app checks at launch or under **Settings → Check for updates**. The installer is tied to a specific server address and release key.
+Update all players and spectators to 5.0.0 before the next LAN session. Older clients can still access the update and profile linking screens. Accept the update offered at startup. Leave the old installation in place. For subsequent releases the app checks at launch or under **Settings → Check for updates**. The installer is tied to a specific server address and release key.
 
-To transfer a legacy browser profile, use **Link my old player** in the original browser on the original LAN address, then enter the code in **Settings** in the Windows app within two minutes. To link a second native installation, use **Get code for another PC** on the first. Codes move access to the existing identity and do not merge separate histories. The old Windows WebView profile is separate. Version 3 starts a new native profile unless linked.
+To transfer a legacy browser profile, use **Link my old player** in the original browser on the original LAN address, then enter the code in **Settings** in the Windows app within two minutes. To link a second native installation, use **Get link code** on the first. Codes move access to the existing identity and do not merge separate histories. The old Windows WebView profile is separate. Version 3 starts a new native profile unless linked.
 
 In **Settings** choose your name and character, aim sensitivity, vertical inversion, volume and quality. Adaptive changes rendering scale with measured frame rate. Economy uses a lower internal resolution. High adds multisampling. The Windows game opens fullscreen by default starting in 3.2.1. Press F or use the Full Screen setting to switch modes and save that choice for the next launch. Press M to mute, Tab for scores or Esc for match options.
+
+## Friday Cup
+
+In **Pulse Arena**, the host can start **Friday Cup**. Everyone in the room travels through eight rounds together. The regular Apex and Void rooms stay open independently. After each round players have 12 seconds to vote between two locations. Ties use the first location. Scoring awards nine points for first, eight for second and so on, plus three for a win. Bots affect finishing position but only people appear in Cup standings. A single player gets at least one bot and counts as practice. Select **Recent winners** in Standings to switch to Cup champions.
+
+The sequence is Laser Madness, Battle Racing, Prop Hunt, Team Dogfight, Infected, Demolition, Capture the Flag and Last Employee. Each round has a 90-second cap. The server saves each completed round and the final podium. Emptying the room cancels an unfinished Cup.
+
+## What to try in version 5
+
+* **Pulse Arena** has 14 modes and 11 locations. Try Arsenal in Data Center. Use 1–6 to switch between Photon, Arc, Prism ricochets, a charged Singularity, short-range scatter and Gravity. Press Space again in the air for a second jump. Hold Ctrl to slide or crouch. Jump at a low ledge to vault. Run into a wall while airborne to slow your fall and jump away. Steer across a grapple with A/D. Hold G to wave. In Prop Hunt, hiders can press E to change their disguise.
+* **Apex Rush** has 10 modes and 7 locations. For free steering pick Street GP, Battle Racing, Police Chase, Demolition, Drift King, Elimination or Briefcase. Follow the amber gate and the radar. W/S drive and reverse, A/D steer, Shift boosts and Space drifts. Use E on a Battle Racing pickup. Select one of seven vehicle builds in **Settings → Crew & Garage**. Weight affects turning and acceleration in the street modes.
+* **Void Shift** has 10 modes and 8 sectors. Team Dogfight, Air Superiority, Cargo Escort, Air Race, Mothership and Raid use the same full-flight controls as Sky Duel. Press Q to break missile lock, E to reflect shots and C for cockpit view. Hull repairs start after ten seconds without taking damage. In Raid all players fight a single automated Sentinel.
+* **Settings** offers nine office roles, gear, headwear and color accents. Music and announcer cues have separate switches.
+* **Hosts** choose a mode first. The location picker shows compatible maps. In one-life modes, some late entrants have to wait for the next round. Ranked scores still require at least two human players.
 
 ## Play with colleagues
 
@@ -20,7 +34,7 @@ In **Settings** choose your name and character, aim sensitivity, vertical invers
 
 | Game | Controls | Maps |
 | --- | --- | --- |
-| Pulse Arena | WASD, mouse aim, left click fire, right click grapple, Q sight, Space jump, Shift dash, E upload | Airgap, Skybridge, Pulse Plaza, Ice Station, Breakwater, Neteam HQ |
+| Pulse Arena | WASD, mouse aim, left click fire, right click grapple, Q sight, Space jump, Shift dash, E upload | Twin Towers, Skybridge, Pulse Plaza, Ice Station, Breakwater, Neteam HQ |
 | Apex Rush | W accelerate, S brake, A/D steer, Space drift, Shift nitro, E or click to use a gadget, C camera | Sunset Coast and Midnight District |
 | Void Shift | Mouse aim, W/S forward and reverse, A/D strafe, left click fire, Space hold and release charge, Shift dash, E reflect, right click locked missile and C camera in Sky Duel | Outer Belt and The Eye |
 

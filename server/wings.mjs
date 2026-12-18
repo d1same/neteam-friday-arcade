@@ -1,3 +1,4 @@
+import { setupOps,airTarget,hitShip,airRules } from './air_ops.mjs'
 import { dt, tau, clamp, empty } from '../shared/world.mjs'
 import { deflect } from './flux.mjs'
 import { sector3D } from '../shared/air.mjs'
@@ -14,6 +15,8 @@ function obstacle(field,p,radius) {
 }
 
 export function flightSpawn(m,p,index) {
+  if(m.mode!=='rings'&&m.mode!=='wings')p.faction??=m.mode==='boss'?0:index%2
+  p.gate??=0;p.flare=0;p.regen=0
   const angle=tau*(index*4%9)/9+p.deaths*1.7
   const x=145*Math.cos(angle), z=118*Math.sin(angle), y=22*Math.sin(3*angle)
   Object.assign(p,{x,y,z,vx:0,vy:0,vz:0,yaw:Math.atan2(-x,-z),pitch:Math.atan2(-y,Math.hypot(x,z)),
@@ -24,20 +27,22 @@ export function prepareFlight(m) {
   m.air=sector3D(m.mapId)
   m.end=60*240
   m.cores=[]
+  setupOps(m)
   m.players.forEach((p,n)=>flightSpawn(m,p,n))
 }
 function bot(m,p,n,active) {
   const skill=m.skill.get(p.id), t=m.tick*dt+n*2.3
-  const q=active.filter(q=>q!==p && !q.dead).sort((a,b)=>dist(p,a)-dist(p,b))[0]
-  const target=q||{x:50*Math.cos(t*.3),z:50*Math.sin(t*.3),y:0}
+  const q=active.filter(q=>q!==p && !q.dead && (p.faction==null||q.faction!==p.faction)).sort((a,b)=>dist(p,a)-dist(p,b))[0]
+  const objective=airTarget(m,p)
+  const target=(objective&&(!q||m.mode==='rings'||n%2||dist(p,q)>60)?objective:q)||{x:50*Math.cos(t*.3),z:50*Math.sin(t*.3),y:0}
   const aim=delta(p,target), d=length(aim)
   const spread=.115-.075*skill
   const yaw=Math.atan2(aim.x,aim.z)+Math.sin(t*3.1)*spread
   const pitch=Math.atan2(aim.y,Math.hypot(aim.x,aim.z))+Math.cos(t*2.67)*spread
   const steer=clamp(Math.atan2(Math.sin(yaw-p.yaw),Math.cos(yaw-p.yaw)),-.041,.041)
   return {...empty(),yaw:p.yaw+steer,pitch:p.pitch+clamp(pitch-p.pitch,-.024,.024),
-    x:Math.sin(t*.82)*.68,z:d>42?.72:d<23?-.37:.24,
-    fire:!!q && d<99 && Math.abs(steer)<.04 && Math.sin(t*1.3)>-.24,
+    x:objective===target?0:Math.sin(t*.82)*.68,z:objective===target&&!m.event.vessels?(d>6?.8:0):d>42?.72:d<23?-.37:.24,
+    fire:!!(q||objective) && d<120 && Math.abs(steer)<.04 && Math.sin(t*1.3)>-.24,
     dash:d>145 && Math.cos(t)>.95, hook:skill>.45 && Math.sin(t*.63)>.984}
 }
 function move(m,p,i) {
@@ -75,6 +80,14 @@ function move(m,p,i) {
     m.respawns[j]=m.tick+660
     m.events.push({...item,type:'pickup',id:p.id})
   }
+  p.flare=Math.max(0,p.flare-dt)
+  if(i.flare&&!p.flare){
+    p.flare=7
+    for(const b of m.bolts)if(b.target===p.id)b.target=null
+    m.events.push({type:'parry',id:p.id})
+  }
+  p.regen+=dt
+  if(p.regen>=10&&p.hp<5){p.hp++;p.regen=0}
   deflect(m,p,i)
 }
 function clearSight(field,p,q) {
@@ -90,7 +103,7 @@ function weapons(m,p,i,active){
   let best=.964
   p.lock=null
   for (const q of active) {
-    if(p===q||q.dead||q.shield||dist(p,q)>165)continue
+    if(p===q||(p.faction!=null&&p.faction===q.faction)||q.dead||q.shield||dist(p,q)>165)continue
     const align=dot(f,unit(delta(p,q)))
     if(align>best && clearSight(m.air,p,q)){p.lock=q.id;best=align}
   }
@@ -115,7 +128,7 @@ function weapons(m,p,i,active){
 }
 function advance(m,b,active,damage){
   b.life-=dt
-  const shooter=active.find(q=>q.id===b.id)
+  const shooter=b.id==='sentinel'?{id:'sentinel',faction:1,score:0,streak:0,hits:0,top:0}:active.find(q=>q.id===b.id)
   if(!shooter||b.life<=0)return false
   const q=b.target && active.find(q=>q.id===b.target&&!q.dead)
   if(q){
@@ -127,7 +140,8 @@ function advance(m,b,active,damage){
   for(let step=0;step<3;step++){
     for(const k of axes)b[k]+=b['d'+k]*b.speed*dt/3
     if(obstacle(m.air,b,.17))return false
-    const victim=active.find(u=>!u.dead&&u!==shooter&&dist(u,b)<(b.power>1?3:2.44))
+    if(hitShip(m,shooter,b))return false
+    const victim=active.find(u=>!u.dead&&u!==shooter&&(shooter.faction==null||u.faction!==shooter.faction)&&dist(u,b)<(b.power>1?3:2.44))
     if(!victim) continue
     if(victim.reflect){
       b.id=victim.id; b.target=null
@@ -137,6 +151,8 @@ function advance(m,b,active,damage){
       return true
     }
     damage(m,shooter,victim,b.power)
+    victim.regen=0
+    if(victim.dead && m.mode==='squad')m.event.points[shooter.faction]++
     return false
   }
   return true
@@ -158,9 +174,9 @@ export function flyStep(m,inputs,damage) {
     frames.push([p,i])
   }
   for(const [p,i] of frames){
-    weapons(m,p,i,active)
+    if(m.mode!=='rings')weapons(m,p,i,active)
     i.tap=false
   }
   m.bolts=m.bolts.filter(b=>advance(m,b,active,damage))
-  return m.tick>=m.end || active.some(p=>p.score>=30)
+  return airRules(m,active)
 }

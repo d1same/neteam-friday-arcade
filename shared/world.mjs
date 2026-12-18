@@ -137,8 +137,10 @@ function grapple(p, i) {
   // Limited lateral control lets runners arc around a rooftop edge. Taper
   // steering on the final approach to avoid circling the anchor.
   const side = clamp(i.x || 0, -1, 1) * Math.min(10, d * 0.7)
-  p.vx = (dx / d) * speed - Math.cos(i.yaw) * side
-  p.vz = (dz / d) * speed + Math.sin(i.yaw) * side
+  // Preserve tangential momentum while reeling the cable in.
+  const along=(p.vx*dx+p.vz*dz)/d
+  p.vx = (dx / d) * speed - Math.cos(i.yaw) * side + .64*(p.vx-dx*along/d)
+  p.vz = (dz / d) * speed + Math.sin(i.yaw) * side + .64*(p.vz-dz*along/d)
   p.vy = (dy / d) * speed + Math.min(4, d * 0.25)
 }
 export function walk(p, i) {
@@ -154,10 +156,22 @@ export function walk(p, i) {
   const x = (s * i.z - c * i.x) / l,
     z = (c * i.z + s * i.x) / l
   const grounded = p.y <= floorAt(p.x, p.z, 0.38, p.mapId, p.y) + 0.002 && p.vy <= 0
-  const accel = grounded ? 0.29 : p.launch > 0 ? 0.0019 : 0.05
+  if(grounded)p.airJump=true
+  if(grounded && i.slide && !p.slide && !p.crouch && Math.hypot(p.vx,p.vz)>6){
+    p.slide=.52;p.vx*=1.62;p.vz*=1.62
+  }
+  p.slide=Math.max(0,(p.slide||0)-dt)
+  p.crouch=!!i.slide || blocks.some(b=>b[5]>p.y+1.12 && b[5]<p.y+1.93 && overlap(p.x,p.z,.38,b))
+  const accel = p.slide?.009: grounded ? 0.29 : p.launch > 0 ? 0.0019 : 0.05
   p.vx += (x * 11 - p.vx) * accel
   p.vz += (z * 11 - p.vz) * accel
-  if (grounded && i.jump) p.vy = 11.8
+  if (grounded && i.jump && !p.crouch) p.vy = 11.8
+  else if(!grounded && i.jump && !p.jumpHeld && p.airJump && !p.hook && !p.crouch){
+    p.airJump=false;p.vy=11.4
+    if(p.wall){ p.vx+=p.wallX*10;p.vz+=p.wallZ*10 }
+  }
+  p.jumpHeld=!!i.jump
+  p.wall=false
   if (i.dash && !p.dash) {
     p.dash = 2.2
     p.launch = 0.33
@@ -194,9 +208,16 @@ export function walk(p, i) {
     let step = p.y
     for (const block of blocks) {
       const [, , , , top, bottom = 0, kind] = block
-      if (top <= p.y + 0.001 || p.y + 1.93 <= bottom + 0.001 || !overlap(p.x, p.z, 0.38, block)) continue
+      if (top <= p.y + 0.001 || p.y + (p.crouch?1.12:1.93) <= bottom + 0.001 || !overlap(p.x, p.z, 0.38, block)) continue
       if (grounded && (kind === 'step' || kind === 'base') && top <= p.y + 0.505) step = Math.max(step, top)
-      else {
+      else if(i.jump && !p.crouch && top-p.y<=1.08 && p.vy>-6 &&
+        !blocks.some(b=>b[4]>top+.001 && (b[5]||0)<top+1.93 && overlap(p.x,p.z,.38,b))){
+        step=Math.max(step,top);p.vy=Math.max(1,p.vy)
+      }else {
+        if(!grounded && i.z>0 && !p.crouch && p.vy<1 && (p.wallTime||0)<.68){
+          p.wall=true;p.wallX=k==='x'?-Math.sign(p.vx):0;p.wallZ=k==='z'?-Math.sign(p.vz):0
+          p.vy=Math.max(p.vy,-1.6)
+        }
         p[k] = prev
         p['v' + k] = 0
         step = p.y
@@ -215,12 +236,13 @@ export function walk(p, i) {
     }
   }
   const f = floorAt(p.x, p.z, 0.38, p.mapId, p.y)
-  p.vy -= 27 * dt
+  p.wallTime=grounded?0:(p.wallTime||0)+(p.wall?dt:0)
+  p.vy -= (p.lunar?12:27) * dt
   const old = p.y
   p.y += p.vy * dt
   if (p.vy > 0) {
     for (const block of blocks) {
-      const ceiling = block[5] - 1.93
+      const ceiling = block[5] - (p.crouch?1.12:1.93)
       if (old <= ceiling && p.y > ceiling && overlap(p.x, p.z, 0.38, block)) {
         p.y = ceiling
         p.vy = 0

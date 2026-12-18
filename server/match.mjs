@@ -4,7 +4,9 @@ import { prepareTeams, teamSpawn, resetRound, teamStep, relayGoal } from './team
 import { clashInput, clashTick, collect } from './clash.mjs'
 import { deflect, returnBolt, fluxRoute, fluxTick } from './flux.mjs'
 import { flagGoal } from './flags.mjs'
-import { replayView } from '../shared/view.mjs'
+import { airMode,roadMode,catalog } from '../shared/season.mjs'
+import { grid,driver,motorStep } from './motor.mjs'
+import { setupArena,setRole,arenaBot,arenaControl,fireArena,arenaRules } from './arena.mjs'
 import { trace } from '../shared/trace.mjs'
 import {
   chargeTicks,
@@ -41,7 +43,7 @@ function spawn(p, game, index) {
     cool: 0,
     launch: 0,
     ...(game === 'pulse'
-      ? { hook: null, hookHeld: false, hookCool: 0, hookTime: 0, bank: z < 0 ? -1 : 1 }
+      ? { energy:0, slide:0,crouch:false,wallTime:0,wall:false,jumpHeld:false,airJump:true,hook: null, hookHeld: false, hookCool: 0, hookTime: 0, bank: z < 0 ? -1 : 1 }
       : {}),
     dash: 0,
   })
@@ -135,7 +137,7 @@ export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo'
     m.players.push(p)
   }
   if (game === 'pulse' || (game === 'orbit' && mode === 'ctf')) {
-    prepareTeams(m, mode)
+    if(!Object.hasOwn(catalog.pulse,mode))prepareTeams(m, mode)
     for (const p of m.players) teamSpawn(m, p)
   }
   if (game === 'orbit' && mode !== 'ctf')
@@ -144,7 +146,9 @@ export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo'
     m.route = fluxRoute(m.field)
     fluxTick(m, [])
   }
-  if (mode === 'wings') prepareFlight(m)
+  if(game==='pulse')setupArena(m)
+  if(roadMode(mode))grid(m)
+  if(airMode(mode))prepareFlight(m)
   if (mode === 'roam') {
     m.players.forEach(citySpawn)
     m.end=60*600
@@ -233,7 +237,7 @@ export function joinLive(m, user) {
       }
     }
   }
-  if (game === 'apex' && m.tick > 0) {
+  if (game === 'apex' && !roadMode(mode) && m.tick > 0) {
     const tail = live.filter((q) => !q.finish && q !== old).sort((a, b) => a.s - b.s)[0]
     if (old && !old.left && !old.finish) {
       for (const key of ['s', 'speed', 'lane', 'side', 'fuel', 'flight', 'y', 'ice', 'boost'])
@@ -253,7 +257,9 @@ export function joinLive(m, user) {
     m.sight.delete(old.id)
     m.bolts = m.bolts.filter((b) => b.id !== old.id && b.target !== old.id)
   }
-  if (mode === 'wings') flightSpawn(m,p,n)
+  if(game==='pulse'&&m.event)setRole(m,p,n,old)
+  if(roadMode(mode))driver(m,p,n,old)
+  if(airMode(mode))flightSpawn(m,p,n)
   if (mode === 'roam') citySpawn(p,n)
   players[n] = p
   return p
@@ -301,14 +307,7 @@ function shot(m, p, i, power = 1) {
   p.shots++
   p.shield = 0
   if (m.game === 'pulse') {
-    p.cool = p.bot ? 1.78 - 0.74 * m.skill.get(p.id) + (m.skill.get(p.id) < 0.18 ? 0.35 : 0) : 0.57
-    const { source, targets, rewound } = replayView(m, p, i)
-    const { hit, from, to, pane } = trace(source, targets, false, m.shattered)
-    if (pane != null) shatter(m,p,pane,to)
-    const victim = m.players.find((q) => q.id === hit)
-    const shield = !!victim && (!!victim.shield || !!targets.find((q) => q.id === hit)?.shield)
-    m.events.push({ type: 'ray', from, to, id: p.id, shield, rewound })
-    if (!shield) damage(m, p, victim)
+    fireArena(m,p,i,damage,shatter)
   } else {
     p.cool = p.bot
       ? 0.91 - 0.47 * m.skill.get(p.id)
@@ -385,7 +384,7 @@ function botInput(m, p, k) {
   }
   if (m.tick < (1.14 - skill * 0.92) * 60) return { ...i, yaw: p.yaw }
   const rivals = m.players
-    .filter((q) => q !== p && !q.dead && !q.left && (!m.team || p.team !== q.team))
+    .filter((q) => q !== p && !q.dead && !q.left && (!m.team || p.team !== q.team) && (p.faction==null||q.faction!==p.faction) && (!q.prop||distance(p,q)<9||Math.hypot(q.vx,q.vz)>2))
     .sort((a, b) => distance(p, a) - distance(p, b))
   const visible =
     m.game === 'pulse' &&
@@ -485,7 +484,8 @@ function supplies(m, p) {
 export function step(m, inputs) {
   m.tick++
   if (m.tick <= 0) return false
-  if (m.mode === 'wings') return flyStep(m,inputs,damage)
+  if(roadMode(m.mode))return motorStep(m,inputs)
+  if(airMode(m.mode))return flyStep(m,inputs,damage)
   if (m.mode === 'roam') return cityStep(m,inputs)
   if (m.team?.restart) {
     if (m.tick >= m.team.restart) resetRound(m, spawn)
@@ -493,6 +493,7 @@ export function step(m, inputs) {
   }
   const active = m.players.filter((p) => !p.left)
   for (const [n, p] of active.entries()) {
+    if(p.out)continue
     if (p.dead) {
       if (m.mode === 'relay') continue
       reduce(p, 'dead')
@@ -503,9 +504,14 @@ export function step(m, inputs) {
       }
       continue
     }
-    const i = p.bot ? botInput(m, p, n) : inputs.get(p.id) || empty()
+    let i = p.bot ? botInput(m, p, n) : inputs.get(p.id) || empty()
+    if(m.game==='pulse'){
+      if(p.bot)i=arenaBot(m,p,i,n)
+      i=arenaControl(m,p,i)
+    }
     reduce(p, 'shield')
     const prev = p.s
+    if(m.event?.hide&&p.faction&&m.tick<m.event.hide)continue
     if (m.mode === 'clash') clashInput(m, p, i, active)
     motion[m.game](p, i, m.tick)
     if(m.shattered) for(const [j,[x,z,width,,top,base]] of arenas[m.mapId].glass.entries()) {
@@ -588,6 +594,7 @@ export function step(m, inputs) {
         q.lane = clamp(q.lane - push, -7.6, 7.6)
       }
   }
+  if(m.game==='pulse'&&m.event)return arenaRules(m,active)
   if (m.team) return teamStep(m, inputs)
   return (
     m.tick >= m.end ||
@@ -596,18 +603,26 @@ export function step(m, inputs) {
 }
 
 export function standings(m) {
+  const wonSide=p=>m.winningSide!=null&&m.winningSide===p.faction&&!p.out&&!p.converted
+  const order=(a,b)=>{
+    if(!m.event)return compare(m.game,a,b)
+    return Number(wonSide(b))-Number(wonSide(a)) ||
+      Number(!!a.out)-Number(!!b.out) || (b.eliminated||0)-(a.eliminated||0) ||
+      (a.finish||a.raceTime||1e6)-(b.finish||b.raceTime||1e6) ||
+      (b.rank||0)-(a.rank||0)||b.score-a.score||a.deaths-b.deaths
+  }
   const points = m.team?.points
   const winner = !points || points[0] === points[1] ? null : points[0] > points[1] ? 0 : 1
   return m.players
     .filter((p) => !p.left)
-    .sort((a, b) => (points ? points[b.team] - points[a.team] : 0) || compare(m.game, a, b))
+    .sort((a, b) => (points ? points[b.team] - points[a.team] : 0) || order(a,b))
     .map((p, index, list) => {
-      const place = points ? index + 1 : list.findIndex((q) => !compare(m.game, p, q)) + 1
-      const win = points
+      const place = points ? index + 1 : list.findIndex((q) => !order(p,q)) + 1
+      const win = m.winningSide!=null ? wonSide(p) : m.survivors ? !p.out : m.event ? place===1&&list.length>1&&p.score>0 : points
         ? winner === p.team
         : place === 1 && (m.game === 'apex' ? !!p.finish : p.score > 0) && list.length > 1
       const score = p.score - (p.inherited || 0)
-      const xp = m.mode === 'roam' ? 0 : 10 + (win ? 25 : 0) + (m.game === 'apex' ? score * 10 : score * 2)
+      const xp = m.mode === 'roam' ? 0 : 10 + (win ? 25 : 0) + (m.event?Math.min(60,score*2):m.game === 'apex' ? score * 10 : score * 2)
       return {
         id: p.id,
         name: p.name,

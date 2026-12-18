@@ -11,7 +11,7 @@ func build(w):
  var field=w.level.air
  w.cam.far=1450.
  w.cam.near=.08
- w.ambient.sky.sky_material.panorama=load("res://art/"+("galaxy" if w.map_id=="eye" else "orbital")+".webp")
+ if not w.level.get("airOnly"):w.ambient.sky.sky_material.panorama=load("res://art/"+("galaxy" if w.map_id=="eye" else "orbital")+".webp")
  w.ambient.sky_rotation.y=.43
  w.ambient.ambient_light_energy=1.2
  w.ambient.fog_enabled=false
@@ -20,7 +20,9 @@ func build(w):
  w.cam.add_child(cockpit)
  cockpit.position.y=.125
  cockpit.visible=false
+ if w.level.get("airOnly"):w.season.sky(w)
  for a in field.rocks:
+  if w.level.get("airOnly"):continue
   var pos=Vector3(a[0],a[1],a[2])
   var radius=a[3]
   w.part(w,"basalt",pos,Vector3.ONE*radius*1.91,Vector3(1,a[0],.5),"orb")
@@ -30,7 +32,7 @@ func build(w):
  if w.map_id=="eye":
   for j in 4:
    w.part(w,"+#ffa74b" if j==1 else "#4c2f3c",Vector3.ZERO,Vector3.ONE*(50+j*2.2),Vector3(.24,0,-.34),"filament")
- for j in 180:
+ for j in (0 if w.level.get("airOnly") else 180):
   var pos=Vector3(w.rng.randf_range(-1,1),w.rng.randf_range(-.8,.8),w.rng.randf_range(-1,1)).normalized()*w.rng.randf_range(340.,640.)
   w.part(w,"basalt",pos,Vector3.ONE*w.rng.randf_range(2.,18.),Vector3(1,pos.z,0),"orb")
  var c=["#64ffbb","#55e5ff","#ff7be9"]
@@ -51,6 +53,7 @@ func build(w):
     w.part(w,"+#ff8541",Vector3(0,y,z*148),Vector3(352,.21,.21))
     w.part(w,"cladding",anchor+Vector3.UP*y,Vector3(8,11,8),Vector3.ZERO,"tube")
     w.part(w,"+#ffe98e",anchor+Vector3.UP*y,Vector3(12,2,12),Vector3.ZERO,"ring")
+ if w.level.get("airOnly") and w.map_id!="station":return
  # Distant orbital docks give pilots a horizon and a sense of scale.
  for side in [-1,1]:
   var dock=Vector3(96*side,-68.,side*237)
@@ -127,7 +130,7 @@ func update(w,frame,p,dt):
   if not a:a=plane(w,q)
   var local=q.id==p.id
   var d=pt(q).distance_to(pos)
-  if not local and d<best:
+  if not local and d<best and (not p.has("faction") or p.faction!=q.faction):
    nearest=q
    best=d
   a.r.visible=not (local and (inside or w.cam.position.distance_to(pos)<4.))

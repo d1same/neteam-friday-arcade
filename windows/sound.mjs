@@ -64,3 +64,24 @@ bake('discharge',.57,(t,s,l,m,h)=>{
  const ring=t<.33?0:.052*s(750,t,(t-.33)**2*810)*Math.sin(Math.PI*(t-.33)/.24)**2
  return a*(attack+.83*plasma*Math.exp(-23*t)+1.37*sub*Math.exp(-21*t)+tail*Math.exp(-8*t)+ring)
 })
+// Five distinct envelopes, transients and harmonic signatures for the arsenal.
+for(let i=1;i<=5;i++)bake('beam'+i,[0,.17,.61,.94,.42,.74][i],(t,s,l,m,h)=>{
+ const root=[0,462,695,87,122,55][i]
+ const fall=[0,64,15,6,22,9][i]
+ const chirp=2*Math.PI*root*t+(i===3?72:18)*(1-Math.exp(-t*32))
+ const tone=Math.sin(chirp+1.6*s(root*1.97,t))+s(root*.5,t)
+ const body=i===4?(h+m*3+l*6):tone+(i===2?.88*s(1391,t):1.35*l)
+ return (1-Math.exp(-1200*t))*(body*Math.exp(-fall*t)+h*Math.exp(-71*t)+
+    (i===5?1.24*s(56,t)*Math.exp(-5*t):0))
+})
+// Four-bar original synth loop. The client lifts it on boosts and final countdowns.
+bake('nightline',8,(t,s,l,m,h)=>{
+ const beat=t%.5,sub=t%.125,bar=Math.floor(t/2)
+ const hz=[55,41.203,48.999,36.708][bar]
+ const bass=s(hz,beat,.38*s(hz*2,beat))*Math.exp(-beat*6)
+ const kick=s(53,beat,6*(1-Math.exp(-beat*56)))*Math.exp(-beat*16)
+ const seq=[0,7,12,15,19,12,7,22][Math.floor(t*8)%8]
+ const lead=s(4*hz*2**(seq/12),sub,.42*s(3*hz,sub))*Math.sin(Math.PI*sub*8)**2
+ const drum=t%1>.5?m*Math.exp(-beat*21):0
+ return (.56*bass+.84*kick+.117*lead+.49*drum+.18*h*Math.exp(-sub*87))*Math.min(1,sub*360,(.125-sub)*370)
+})

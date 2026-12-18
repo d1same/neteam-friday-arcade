@@ -58,8 +58,21 @@ try {
  await page.waitForTimeout(1000)
  await snap('room')
  assert.equal(room?.game,game)
- if(process.argv[3]==='hq'){await click(842,410);await page.waitForTimeout(900)}
- if(process.argv[3]==='roam'){await click(180,468);await page.waitForTimeout(900)}
+ if(process.argv[3]==='hq'){await click(800,446);await page.waitForTimeout(400);await click(560,347);await page.waitForTimeout(900)}
+ if(process.argv[3]==='roam'){await click(180,446);await page.waitForTimeout(400);await click(295,263);await page.waitForTimeout(900)}
+ const feature={arsenal:[4,6,'data'],rally:[9,3,'downtown'],boss:[9,6,'volcano']}[process.argv[3]]
+ if(feature){
+   const pick=async(x,i)=>{
+     await click(x,446)
+     await page.waitForTimeout(600)
+     await click(305+275*(i%4),262+88*Math.floor(i/4))
+     await page.waitForTimeout(600)
+   }
+   await pick(235,feature[0])
+   assert.equal(room.mode,process.argv[3])
+   await pick(730,feature[1])
+   assert.equal(room.mapId,feature[2])
+ }
  if (process.env.CROSSPLAY_EXE){
    assert.equal(game,'orbit')
    native=spawn(process.env.CROSSPLAY_EXE,['--audio-driver','Dummy','--windowed','--resolution','960x540','--position','-1600,0','--script',process.cwd()+'/test/crossplay.gd','--log-file',process.cwd()+'/reports/crossplay.log','--','--server='+url.replace('arcade.test','127.0.0.1')],{windowsHide:true})
@@ -71,6 +84,10 @@ try {
  assert(await wait(()=>last?.tick>0,37000),'countdown did not complete')
  if(native)assert.equal(last.players.filter(p=>!p.bot && !p.left).length,2)
  if(game!=='apex')await click(721,407)
+ if(process.argv[3]==='arsenal'){
+   await page.keyboard.press('3')
+   await page.mouse.down()
+ }
  await page.keyboard.down('w')
  const cadence=await page.evaluate(()=>new Promise(resolve=>{
    let n=0
@@ -90,6 +107,12 @@ try {
  await page.keyboard.up('w')
  console.log('Browser packets',frames,'tick',last?.tick,'errors',errors)
  assert(last?.tick>60)
+ if(feature)assert(last?.event)
+ if(process.argv[3]==='arsenal'){
+   assert.equal(last.players[0].weapon,2)
+   assert(last.players[0].shots>=1)
+   await page.mouse.up()
+ }
  if(process.argv[3]==='hq')assert.equal(room.mapId,'hq')
  if(process.argv[3]==='roam')assert.equal(room.mode,'roam')
  if(game!=='apex')assert(await page.evaluate(()=>!!document.pointerLockElement),'mouse not captured')

@@ -1,3 +1,5 @@
+import { fixture,makeCup,finishRound,mapFor } from './cup.mjs'
+import { series } from '../shared/season.mjs'
 import { sampleInput } from '../shared/input.mjs'
 import http from 'node:http'
 import { writeFileSync, mkdirSync, createReadStream, statSync } from 'node:fs'
@@ -146,7 +148,7 @@ const users = new Map(),
 const send = (u, data) => {
   if (u?.ws?.readyState === 1) u.ws.send(JSON.stringify(data))
 }
-const profile = ({ id, name, avatar, game }) => ({ id, name, avatar, game })
+const profile = ({ id, name, avatar, game, car, style, hair, kit }) => ({ id, name, avatar, game, car, style, hair, kit })
 const bots = ['Flux', 'Dash', 'Glitch', 'Bit', 'Echo', 'Nova', 'Switch', 'Pixel']
 function lobby() {
   const online = [...users.values()]
@@ -157,6 +159,7 @@ function lobby() {
     mode: r.mode,
     mapId: r.mapId,
     playing: !!r.match,
+    cup:r.cup?r.cup.round+1:0,
     audience: [...r.spectators].filter((u) => u.ws).length,
     bots: Math.min(9 - r.members.length, r.bots),
     difficulty: r.difficulty,
@@ -170,7 +173,7 @@ function sendStart(u, r) {
   const match = r.match
   send(u, {
     type: 'start',
-    game: r.game,
+    game: match.game, room:r.game, air:match.air, cup:r.cup?r.cup.round+1:0,
     seats: match.seats,
     mode: match.mode,
     mapId: match.mapId,
@@ -235,10 +238,12 @@ function leave(u) {
     if (!r.members.length) {
       closeAudience(r)
       r.match = null
+      r.cup=null
       if (!r.waiting.length) {
         r.bots = 3
         r.difficulty = 'mixed'
         r.mode = defaultMode[r.game]
+        if (r.game === 'orbit') r.mapId='belt'
         if (r.game === 'pulse') r.mapId = 'gap'
         if (r.game === 'apex') r.mapId = 'neon'
       }
@@ -271,15 +276,17 @@ function enter(u, game) {
 }
 function start(r) {
   if (r.match || !r.members.length) return
+  const {game,mode,mapId}=r.cup?fixture(r.cup):r
   const roster = r.members.map(profile)
-  for (let i = 0; i < Math.min(r.bots, 9 - r.members.length); i++)
-    roster.push({ name: bots[i], id: 'bot' + i, bot: true, avatar: i + 1 })
-  if (['teams', 'relay', 'ctf'].includes(r.mode) && roster.length < 2)
+  for (let i = 0; i < Math.min(Math.max(r.cup?1:0,r.bots), 9 - r.members.length); i++)
+    roster.push({ name: bots[i], id: 'bot' + i, bot: true, avatar: i + 1,car:i%7,style:i%5,hair:i%4,kit:i%5 })
+  if (['teams','relay','ctf','departments','hide','props','infected','escort','last','derby','chase','knockout','squad','control','siege','cargo'].includes(mode) && roster.length < 2)
     return send(r.members[0], {
       type: 'error',
       message: 'Add at least one bot or another player for a team match.',
     })
-  r.match = createMatch(r.game, roster, r.mapId, r.mode, r.difficulty)
+  r.match = createMatch(game,roster,mapId,mode,r.difficulty)
+  if(r.cup)r.match.end=Math.min(r.match.end,60*90)
   // A cold WebGL scene can take longer to compile than the countdown.
   // Only wait for original players, never an observer or a live join.
   r.match.loading = new Set(r.members.filter(u=>u.web).map(u=>u.id))
@@ -303,6 +310,7 @@ function update(u, d) {
           .slice(0, 16)
       : ''
   u.name = name || 'Player ' + u.id.slice(0, 3).toUpperCase()
+  for(const [k,max] of Object.entries({car:6,style:4,hair:3,kit:4}))u[k]=Math.round(number(d[k],0,max))
   u.avatar = Math.round(number(d.avatar, 0, 8))
 }
 const deviceId = (key) => createHash('sha256').update(key).digest('hex').slice(0, 14)
@@ -351,7 +359,7 @@ wss.on('connection', (ws) => {
       if (d.type !== 'hello' || typeof d.key !== 'string' || !/^[a-f0-9]{32}$/.test(d.key)) return ws.close()
       const id = scores.linkedPlayer(deviceId(d.key))
 
-      const compatible = d.protocol === 40
+      const compatible = d.protocol === 50
       const existing = users.get(id)
       if (!compatible && (existing?.game || existing?.watching || existing?.queued)) {
         ws.send(JSON.stringify({ type: 'error', message: 'Open Settings and check for updates to play on this LAN.' }))
@@ -407,7 +415,7 @@ wss.on('connection', (ws) => {
     }
     if (d.type === 'scores')
       send(u, {
-        type: 'scores',
+        type: 'scores', cups:scores.cups(!!d.practice),
         ...scores.read(
           rooms.has(d.game) ? d.game : '',
           !!d.week,
@@ -417,12 +425,20 @@ wss.on('connection', (ws) => {
         ),
       })
     if (!r) return
+    if(d.type==='cup'&&!r.match&&!r.cup&&r.game==='pulse'&&r.members[0]===u){
+      r.cup=makeCup()
+      return start(r)
+    }
+    if(r.cup&&!r.match){
+      if(d.type==='vote'&&series[r.cup.round].slice(2).includes(d.mapId))r.cup.votes[u.id]=d.mapId
+      return
+    }
     if (
       d.type === 'map' &&
       !r.match &&
       r.members[0] === u &&
       typeof d.mapId === 'string' &&
-      Object.hasOwn(maps[r.game], d.mapId)
+      mapFor(r.game,r.mode,d.mapId)===d.mapId
     ) {
       r.mapId = d.mapId
       if (r.mode === 'roam' && d.mapId !== 'neon') r.mode = 'clash'
@@ -436,7 +452,7 @@ wss.on('connection', (ws) => {
       Object.hasOwn(gameModes[r.game], d.mode)
     ) {
       r.mode = d.mode
-      if (d.mode === 'roam') r.mapId = 'neon'
+      r.mapId=mapFor(r.game,d.mode,r.mapId)
       if (d.mode === 'relay') r.mapId = 'port'
       lobby()
     }
@@ -495,13 +511,16 @@ setInterval(() => {
     acc -= 1000 / 60
     for (const r of rooms.values()) {
       const m = r.match
-      if (!m) continue
+      if (!m) {
+        if(r.cup&&now>=r.cup.next)start(r)
+        continue
+      }
       for (const i of r.inputs.values())
         if (now - i.at > 450)
           Object.assign(i, empty(), {
             yaw: i.yaw,
             pitch: i.pitch,
-            tap: false,
+            tap: false,slide:false,flare:false,emote:false,useTap:false,
             hookTap: false,
             use: false,
             charge: false,
@@ -514,8 +533,15 @@ setInterval(() => {
       }
       if (!loading && step(m, r.inputs)) {
         const rows = standings(m)
-        if (m.mode !== 'roam') scores.save(r.game, rows, Date.now(), m.mapId, m.mode)
-        const result = { type: 'end', game: r.game, mapId: m.mapId, mode: m.mode, rows }
+        if (m.mode !== 'roam') scores.save(m.game, rows, Date.now(), m.mapId, m.mode)
+        const result = { type: 'end', game: m.game,room:r.game, mapId: m.mapId, mode: m.mode, rows }
+        if(r.cup){
+          result.cup=finishRound(r.cup,rows)
+          if(result.cup.final){
+            scores.saveCup(result.cup)
+            r.cup=null
+          }else r.cup.next=now+12000
+        }
         for (const u of r.members) send(u, result)
         closeAudience(r, result)
         r.match = null
@@ -524,7 +550,7 @@ setInterval(() => {
       } else if (m.tick % (m.game === 'apex' ? 3 : 2) === 0) {
         const { tick, end, players, events, cores, bolts } = m
         const msg = JSON.stringify(
-          { type: 'frame', loading, shattered: m.shattered, traffic: m.traffic, team: m.team, flux: m.flux, respawns: m.respawns, tick, end, players, events, cores, bolts },
+          { type: 'frame', event:m.event, loading, shattered: m.shattered, traffic: m.traffic, team: m.team, flux: m.flux, respawns: m.respawns, tick, end, players, events, cores, bolts },
           (_, v) => (typeof v === 'number' ? Math.round(v * 10000) / 10000 : v),
         )
         for (const { ws } of [...r.members, ...r.spectators])

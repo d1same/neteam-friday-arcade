@@ -1,4 +1,7 @@
 extends Node
+var radio=true
+var music=true
+var announced={}
 var volume=0.86
 var streams={}
 var loops={}
@@ -16,14 +19,15 @@ func _ready():
  room.dry=1
  AudioServer.add_bus_effect(1,room)
  var limiter=AudioEffectLimiter.new()
- limiter.ceiling_db=-1.4
+ limiter.ceiling_db=-3.4
  AudioServer.add_bus_effect(0,limiter)
 func set_level(value):
  volume=value
  AudioServer.set_bus_volume_db(0,linear_to_db(maxf(.00001,value)))
 func cache(key,loop=false):
  if streams.has(key):return streams[key]
- var path="res://audio/"+key+(".wav" if loop or key in ["discharge","glass"] else ".ogg")
+ var path="res://audio/"+key+(".wav" if loop or key in ["discharge","glass"] or key.begins_with("beam") else ".ogg")
+ if key.begins_with("radio/"):path="res://"+key+".wav"
  if not ResourceLoader.exists(path):return null
  var stream=load(path)
  if loop:
@@ -62,7 +66,25 @@ func bed(key,db,rate=1.0):
  var o=loops[key]
  o.volume_db=lerpf(o.volume_db,float(db),.18)
  o.pitch_scale=lerpf(o.pitch_scale,float(rate),.16)
+func callout(key):
+ if radio and not announced.has(key):
+  announced[key]=true
+  play("radio/"+key,-10,.94)
+func rhythm(frame,p,game):
+ if frame.tick<0:return
+ callout({"pulse":"start","apex":"race","orbit":"sky"}[game])
+ if frame.end-frame.tick<=600:callout("final")
+ if frame.get("event"):
+  var f=frame.event
+  if f.get("hide") and frame.tick>=f.hide:callout("hunt")
+  if p.get("gate") and p.gate==f.markers.size():callout("last")
+ if p.get("streak",0)>=3:callout("streak")
+ if game=="orbit" and frame.bolts.any(func(b):return b.get("target")==p.id):callout("locked")
+ if music:
+  var final=frame.end-frame.tick<1200
+  bed("nightline",-21 if final or p.get("turbo") or p.get("launch") else -27,1.08 if final else 1.)
 func stop():
+ announced.clear()
  for o in loops.values():o.queue_free()
  loops.clear()
  for player in passing.values():player.queue_free()
@@ -109,9 +131,10 @@ func cue(e,mine):
    "flux":play("select_002",-10,1.53)
    "spin":play("impactMetal_heavy_000",-5,.91)
  if t=="shatter":play("glass",-5,randf_range(.89,1.14),Vector3(e.at[0],e.at[1],e.at[2]))
- if t=="ray":
+ if t=="ray" and not e.get("pellet"):
+  var g=int(e.get("gun",0))
   var pos=Vector3(e.from[0],e.from[1],e.from[2]) if not mine else null
-  play("discharge",-4,1.,pos)
+  play("discharge" if not g else "beam"+str(g),-11 if g==1 or e.get("bounce") else -7,.88 if e.get("bounce") else 1.,pos)
   play("laserLarge_00"+str(randi()%3),-13,1.14,pos)
   var impact=Vector3(e.to[0],e.to[1],e.to[2])
   if e.get("shield"):play("forceField_001",-8,1.2,impact)
@@ -143,6 +166,9 @@ func move(p,game,dt,snow):
   if p.cool>prior.get("cool",0):play("laserSmall_002",-8,1.03)
  else:
   bed("traffic",-22)
+  if p.get("energy"):bed("charge",-16,.8+p.energy*.021)
+  elif loops.has("charge"):bed("charge",-70)
+  if p.get("slide") and not prior.get("slide"):play("impactMetal_light_000",-10,.62)
   bed("road",clampf(-54+vel,-55,-19),.72)
   foot-=dt
   if vel>1.9 and abs(p.vy)<.03 and foot<=0 and not p.dead:

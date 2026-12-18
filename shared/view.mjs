@@ -58,7 +58,7 @@ export function replayView(m, p, input) {
   if (!local || local.dead || local.deaths !== p.deaths) return live
   const source = predictPlayer(
     local,
-    { x: v.x, z: v.z, jump: !!v.jump, dash: !!v.dash, hook: !!v.hook, yaw: v.yaw, pitch: input.pitch },
+    { x: v.x, z: v.z, jump: !!v.jump, slide: !!v.slide, dash: !!v.dash, hook: !!v.hook, yaw: v.yaw, pitch: input.pitch },
     v.steps,
   )
   source.yaw = input.yaw

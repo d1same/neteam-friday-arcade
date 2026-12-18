@@ -20,6 +20,11 @@ function box(o, d, min, max) {
 // A rounded helmet and separate torso and leg volumes keep the empty
 // space beside a player's head outside the hit area.
 function avatar(o, d, q) {
+  if (q.crouch || q.prop) {
+    const h=q.prop?[1.1,1.25,1.4,.9,1.52][q.prop-1]:1.12
+    const r=q.prop?.47:.34
+    return box(o,d,[q.x-r,q.y,q.z-r],[q.x+r,q.y+h,q.z+r])
+  }
   const x = q.x - o[0],
     y = q.y + 1.69 - o[1],
     z = q.z - o[2]
@@ -82,7 +87,7 @@ function surfaces(map, grapple) {
   return grapple ? boxes.hook : boxes.laser
 }
 export function trace(p, targets, grapple = false, shattered = null) {
-  const o = [p.x, p.y + 1.57, p.z],
+  const o = [p.x, p.y + (p.crouch?.96:1.57), p.z],
     c = Math.cos(p.pitch)
   const d = [Math.sin(p.yaw) * c, Math.sin(p.pitch), Math.cos(p.yaw) * c]
   let t = 160,

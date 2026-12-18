@@ -1,4 +1,5 @@
 import {maps,archived,gameModes,flightField,sites} from '../shared/maps.mjs'
+import {districts,skies,weapons,cars,roles,series} from '../shared/season.mjs'
 import {sector3D} from '../shared/air.mjs'
 import {games} from '../shared/world.mjs'
 import {copyFileSync,writeFileSync,mkdirSync} from 'node:fs'
@@ -12,9 +13,11 @@ for(const [k,track] of Object.entries(maps.apex)){
    return [x,z,angle].map(x=>+x.toFixed(5))
  })
 }
+for(const [id,[name,sky,hint]] of Object.entries(districts))maps.apex[id]={name,sky,hint,roadOnly:true}
+for(const [id,[name,sky,hint]] of Object.entries(skies))maps.orbit[id]={name,sky,hint,airOnly:true}
 for(const id of Object.keys(maps.orbit))maps.orbit[id].air=sector3D(id)
 for(const group of Object.values(maps))for(const id in group)copyFileSync('public/map-'+id+'.webp',dir+'/'+id+'-map.webp')
 for(const id of Object.keys(maps.orbit))maps.orbit[id].sizes=Array.from({length:9},(_,i)=>{const {halfX,halfZ,rocks,pickups}=flightField(id,i+1);return {halfX,halfZ,rocks,pickups}})
 for(const [folder,file] of [['@fontsource-variable/inter/files','inter-latin-wght-normal'],['@fontsource/barlow-condensed/files','barlow-condensed-latin-800-italic']])copyFileSync('node_modules/'+folder+'/'+file+'.woff2',dir+'/'+file.split('-')[0]+'.woff2')
-writeFileSync('native/content.json',JSON.stringify({games,maps,archived,modes:gameModes,sites}))
+writeFileSync('native/content.json',JSON.stringify({games,maps,archived,modes:gameModes,sites,weapons,cars,roles,series}))
 await build({entryPoints:['server/index.mjs'],platform:'node',format:'cjs',bundle:true,outfile:'windows/out/practice.cjs',minify:true})

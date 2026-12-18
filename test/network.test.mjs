@@ -40,7 +40,7 @@ test('nine independent clients join, start, move, reconnect and leave all three 
       ws.key = key
       await once(ws, 'open')
       const answer = wait(ws, (d) => d.type === 'welcome')
-      send(ws, { type: 'hello', protocol: index === 10 ? undefined : 40, web: index === 1, key, name: 'LAN ' + index })
+      send(ws, { type: 'hello', protocol: index === 10 ? undefined : 50, web: index === 1, key, name: 'LAN ' + index })
       ws.player = (await answer).id
       return ws
     }

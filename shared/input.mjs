@@ -12,6 +12,10 @@ export function sampleInput(d, old) {
     charge: !!d.charge,
     cancelCharge: !!d.cancelCharge,
     dash: !!d.dash,
+    slide: !!d.slide,
+    flare: !!d.flare,
+    emote: !!d.emote,
+    weapon: Number.isInteger(d.weapon) ? clamp(d.weapon,0,5) : 0,
     fire: !!d.fire,
 
     view: d.view,

@@ -8,6 +8,9 @@ var quality=1
 var level
 var game
 var clash=false
+var season=preload("res://season.gd").new()
+var mode=""
+var variant=false
 var roam=false
 var wings=false
 var district=preload("res://district.gd").new()
@@ -149,13 +152,17 @@ func build(data,info,q):
  quality=q
  game=info.game
  clash=info.get("mode")=="clash"
- roam=info.get("mode")=="roam"
- wings=info.get("mode")=="wings"
+ mode=info.get("mode","solo")
+ var family=data.modes[game][mode].get("family","")
+ variant=family!="" and mode!="wings"
+ roam=mode=="roam" or family=="road"
+ wings=family=="air"
  map_id=info.mapId
  rng.seed=map_id.hash()
  level=data.maps[game][map_id].duplicate(true)
  if game=="orbit":level.merge(level.sizes[clampi(int(info.seats)-1,0,8)],true)
- night=level.sky=="midnight" or game=="orbit"
+ if info.get("air"):level.air=info.air
+ night=level.sky in ["midnight","orbital"] or game=="orbit" and not level.get("airOnly")
  var e=Environment.new()
  ambient=e
  var sky=Sky.new()
@@ -213,6 +220,7 @@ func build(data,info,q):
   "orbit":
    if wings:sky_duel.build(self)
    else:sector()
+ season.build(self)
  curves.finish(self)
  bake()
 func skyline(origin,angle,wide,high,style):
@@ -245,12 +253,12 @@ func street_lamp(pos,yaw):
  part(self,black,pos+Vector3.UP*6+f*.83,Vector3(.16,.13,1.9),r)
  part(self,"+#fff0ca",pos+Vector3.UP*5.92+f*1.34,Vector3(.28,.06,.82),r)
 func arena(data):
- if map_id=="hq":campus.build(self)
+ if map_id in ["hq","after"]:campus.build(self)
  var gap=level.get("gap",0)
- var dock=map_id=="port"
+ var dock=map_id in ["port","warehouse"]
  var ice=map_id=="reactor"
  var hue=gold if dock else cyan
- var floor_mat="deck" if gap or ice or map_id=="hq" else "asphalt" if dock else "cement"
+ var floor_mat="deck" if gap or ice or map_id in ["hq","after"] else "asphalt" if dock else "cement"
  for s in [-1,1]:
   var depth=44.0-gap
   var mid=s*(gap+depth*.5)
@@ -571,7 +579,8 @@ func handle_weapon(p,dt):
  var charge=clampf(1.-p.cool/.57,0.,1.)
  var burst=exp(-recoil_age*19.)
  var pulse=(1.-exp(-recoil_age*125))*exp(-recoil_age*18.)
- gun.visible=not p.dead
+ gun.visible=not p.dead and not p.get("prop") and not (mode=="hide" and not p.get("faction"))
+ season.weapon(self,p,burst)
  var hold=Vector3(.319,-.251,-.886)+shifting+Vector3(sway.x,-sway.y+sin(elapsed*2.7)*.004-impact,0)
  var ads=Vector3(0,-.174,-.958)
  gun.position=(hold.lerp(ads,optic)+Vector3(0,.011,.068)*pulse)*.17
@@ -585,7 +594,10 @@ func handle_weapon(p,dt):
  rig.material_override.set_shader_parameter("clock",elapsed)
  rig.material_override.set_shader_parameter("flash",burst*1.75)
 func tint(p):
+ if p.get("vip"):return "#ffd965"
+ if p.has("faction"):return [cyan,gold,"#ce72ff"][int(p.faction)]
  if p.has("team"):return [cyan,gold][int(p.team)]
+ if game=="apex" and p.get("style"):return ["","#2393ff","#fc792a","#11b787","#ab59fa"][int(p.style)]
  return ["#79ee82","#54c4eb","#ff871c","#ba83ff","#ff4270","#508bff","#ffe55b","#14e3cc","#fa5d38"][int(p.avatar)%9]
 func actor(p):
  var root=group(self)
@@ -597,6 +609,7 @@ func actor(p):
   root.add_child(model)
   a.runner=preload("res://runner.gd").new()
   a.runner.bind(model)
+  season.dress(self,a,p)
   var top=group(root,Vector3(0,1.31,0))
   a.top=top
   part(top,black,Vector3(0,-.066,-.16),Vector3(.237,.308,.105))
@@ -609,7 +622,7 @@ func actor(p):
   a.emitter=group(a.rifle,Vector3(0,.019,.582))
   a.cable=part(group(self),"+"+gold,Vector3.ZERO,Vector3.ONE)
  elif game=="apex":
-  var car=load("res://models/car.glb").instantiate()
+  var car=season.vehicle(self,p,c)
   root.add_child(car)
   car.position.z=-.23
   for obj in car.find_children("*","MeshInstance3D",true,false):
@@ -619,10 +632,12 @@ func actor(p):
     if mat and "Paint 1" in mat.resource_name:
      var paint=mat.duplicate()
      paint.albedo_color=Color(c)
+     paint.normal_enabled=false
+     paint.ao_enabled=false
      paint.clearcoat_enabled=true
      paint.clearcoat=.87
      paint.clearcoat_roughness=.12
-     paint.metallic=.55
+     paint.metallic=.39
      paint.roughness=.21
      obj.set_surface_override_material(i,paint)
   for s in [-1,1]:
@@ -665,7 +680,8 @@ func line_between(o,start,end,width):
  o.global_transform=Transform3D(Basis.looking_at(diff.normalized(),up).scaled_local(Vector3(width,width,diff.length())),(start+end)*.5)
 func beam(e,local):
  var start=Vector3(e.from[0],e.from[1],e.from[2])
- if local:
+ if e.get("bounce"):pass
+ elif local:
   recoil_age=0.
   start=muzzle.global_position
  elif actors.has(e.id):
@@ -674,7 +690,7 @@ func beam(e,local):
   shooter.runner.rifle_kick=1.
  var end=Vector3(e.to[0],e.to[1],e.to[2])
  var holder=group(self)
- var color=cyan if local else "#ff522b"
+ var color=season.colors[int(e.get("gun",0))] if local else "#ff522b"
  if e.get("shield"):color="#bd86ff"
  var pieces=[]
  for j in 3:
@@ -692,12 +708,12 @@ func beam(e,local):
   flare.look_at(cam.position,Vector3.UP if absf(end.direction_to(cam.position).y)<.99 else Vector3.RIGHT)
   flare.position+=end.direction_to(cam.position)*.055
  var debris=[]
- for j in 8:
+ for j in (1 if e.get("pellet") else 8):
   var v=Vector3(randf()-.5,randf()-.5,randf()-.5)
   var dot=part(holder,"+"+color,end,Vector3(.012,.012,.105))
   dot.look_at(end+v)
   debris.append([dot,v])
- var ray={"root":holder,"age":0.,"from":start,"to":end,"pieces":pieces,"flare":flare,"bits":debris,"local":local}
+ var ray={"root":holder,"age":0.,"from":start,"to":end,"pieces":pieces,"flare":flare,"bits":debris,"local":local and not e.get("bounce")}
  rays.append(ray)
  draw_ray(ray)
 const white_ray="#f3ffff"
@@ -748,9 +764,10 @@ func update_frame(frame,p,dt,aim):
  var me=p.id
  if wings:
   sky_duel.update(self,frame,p,dt)
+  season.update(self,frame,p)
   return
  if game=="pulse":
-  cam.position=pos+Vector3.UP*1.57
+  cam.position=pos+Vector3.UP*(.96 if p.get("crouch") else 1.57)
   cam.rotation=Vector3(p.pitch,p.yaw+PI,0)
   optic=lerpf(optic,1.0 if aim else 0.0,1-exp(-dt*17))
   cam.fov=lerpf(76,45,optic)
@@ -775,6 +792,7 @@ func update_frame(frame,p,dt,aim):
   displays.stars.position=Vector3(-cam.position.x*.105,cam.position.z*.105,-127)
   for i in hardware.size():hardware[i].visible=frame.respawns[i]<=frame.tick
  for o in sprites.values():o.visible=false
+ season.update(self,frame,p)
  for a in actors.values():
   a.root.visible=false
   if a.has("cable"):a.cable.visible=false
@@ -783,15 +801,20 @@ func update_frame(frame,p,dt,aim):
   if q.id==me and game=="pulse":
    if q.get("hook"):tether(own_cable,muzzle.global_position,q,.0037)
    continue
+  if q.get("prop"):
+   season.disguise(self,q)
+   continue
   var a=actors.get(q.id)
   if a==null:a=actor(q)
   var r=a.root
   r.position=Vector3(q.x,q.y,q.z)
   r.rotation.y=q.yaw
   r.visible=true
-  a.tag.visible=q.id!=me
+  a.tag.visible=q.id!=me and not (mode=="hide" and not q.get("faction"))
+  if q.has("faction"):a.tag.modulate=Color(tint(q))
   if game=="pulse":
    r.visible=q.id!=me
+   r.scale.y=lerpf(r.scale.y,.62 if q.get("crouch") else 1.,minf(1.,dt*18.))
    if r.visible:pose(a,q,dt)
    if q.get("hook"):
     tether(a.cable,a.emitter.global_position,q,.017)
@@ -799,8 +822,13 @@ func update_frame(frame,p,dt,aim):
    var a0=Vector3(q.x,q.yaw,q.z) if roam else point(q.s,q.lane)
    r.position=Vector3(a0.x,q.y+.04,a0.z)
    r.rotation=Vector3(.038 if q.get("brake") else -.023 if q.turbo else 0,a0.y-q.side*.011,q.side*.003)
+   if variant:r.rotation+=Vector3(q.tilt if q.has("tilt") else 0,0,q.get("roll",0))
    var dist=r.position.distance_to(cam.position)
    r.visible=district.camera<2 if q.id==me else (dist>2.42 and dist<150 and (roam or q.s>p.s-4.1))
+   if q.id!=me and district.camera<2 and dist<10:
+    var view_to_driver=Vector2(cam.position.x,cam.position.z).direction_to(Vector2(pos.x,pos.z) if roam else Vector2(point(p.s,p.lane).x,point(p.s,p.lane).z))
+    var rel=Vector2(r.position.x-cam.position.x,r.position.z-cam.position.z)
+    if absf(view_to_driver.cross(rel))<1.9 and view_to_driver.dot(rel)<5.6:r.visible=false
    if q.id==me and district.camera==2:r.visible=true
    a.stop.visible=bool(q.get("brake",false))
    if clash and r.visible:arcade.car(self,q,r)
@@ -815,7 +843,7 @@ func update_frame(frame,p,dt,aim):
    a.shield.visible=q.shield>0 or q.guard>0
    a.charge.visible=q.charge>0
    a.charge.scale=Vector3.ONE*(.17+q.charge*.012)
- if game=="pulse" and map_id=="hq":campus.animate(self,frame,dt)
+ if game=="pulse" and map_id in ["hq","after"]:campus.animate(self,frame,dt)
  if clash:arcade.race(self,frame,p)
  if game=="orbit":
   arcade.sector(self,frame,p,dt)

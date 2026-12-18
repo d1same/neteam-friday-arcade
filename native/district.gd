@@ -27,6 +27,9 @@ func build(w,free):
  wheel.position=Vector3(0,-.465,-.42)
  wheel.scale=Vector3.ONE*.85
  for o in cockpit.find_children("*","MeshInstance3D",true,false):o.cast_shadow=0
+ if grid and (not w.night or w.mode=="derby"):
+  w.season.streets(w)
+  return
  if not w.night:return
  w.ambient.fog_density=.0042
  w.ambient.fog_light_color=Color("#273855")

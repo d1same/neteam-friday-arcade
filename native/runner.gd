@@ -110,6 +110,11 @@ func update(a,p,dt):
   var look=Vector3(0,sin(aim*.78+.27),cos(aim*.78+.27))
   if face.length()>.02:rotate_bone(bones.Head,Basis(Quaternion(face.normalized(),look)))
  var chest=pos(bones.Spine2)
+ if a.has("hat"):
+  a.hat.position=pos(bones.Head)+Vector3.UP*.05
+  a.hat.rotation.x=-aim*.72
+  a.vest.position=chest
+  a.vest.rotation=Vector3(.04-aim*.17,0,-lean)
  a.top.position=chest
  a.top.rotation=Vector3(.04-aim*.17,0,-lean)
  rifle_kick*=exp(-dt*15.)
@@ -135,7 +140,9 @@ func update(a,p,dt):
   solve(limb.leg,foot,Vector3(s*.16,0,1))
   orient(limb.leg.end,Basis(Vector3.RIGHT,.42*lift*steps+.33*airborne)*limb.foot)
   var grip=Vector3(.069,-.117,.167) if s>0 else Vector3(-.044,-.125,-.086)
-  solve(limb.arm,a.rifle.position+a.rifle.basis*grip,Vector3(s*.6,-1,-.36))
+  var grip_at=a.rifle.position+a.rifle.basis*grip
+  if p.get("emote") and s>0:grip_at=Vector3(.4+.14*sin(elapsed*12),1.86,.12)
+  solve(limb.arm,grip_at,Vector3(s*.6,-1,-.36))
   # Orient the palm from the knuckle plane rather than the forearm axis.
   var hand=limb.arm.end
   var mid=pos(limb.middle)-pos(hand)

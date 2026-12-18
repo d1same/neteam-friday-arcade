@@ -20,7 +20,12 @@ var sound=preload("res://sound.gd").new()
 var cfg=ConfigFile.new()
 var profile_path="user://profile.cfg"
 var server="http://127.0.0.1:4802"
-var version="4.0.0"
+var version="5.0.0"
+var look={"car":0,"hair":0,"style":0,"kit":0}
+var gun=0
+var selecting=""
+var vote=""
+var cup_history=false
 var browser=OS.has_feature("web")
 var requested_game=""
 var need_lock=false
@@ -91,6 +96,9 @@ func _ready():
  nickname=pref("name",OS.get_environment("USERNAME").left(16))
  if nickname.is_empty():nickname="Player"
  avatar=pref("avatar",0)
+ for k in look:look[k]=int(pref(k,0))
+ sound.music=pref("music",true)
+ sound.radio=pref("radio",true)
  volume=pref("volume",.83)
  sense=pref("sense",1.0)
  invert=pref("invert",false)
@@ -112,6 +120,9 @@ func pref(k,v):
  return cfg.get_value("user",k,v)
 func save():
  var opts={"key":key,"name":nickname,"avatar":avatar,"volume":volume,"sense":sense,"invert":invert,"quality":quality}
+ opts.merge(look)
+ opts.music=sound.music
+ opts.radio=sound.radio
  for k in opts:cfg.set_value("user",k,opts[k])
  cfg.save(profile_path)
  sound.set_level(0 if muted else volume)
@@ -156,7 +167,7 @@ func poll(now):
   if not connected:
    if not browser:socket.set_no_delay(true)
    connected=true
-   send({"type":"hello","protocol":40,"web":browser,"key":key,"name":nickname,"avatar":avatar})
+   send({"type":"hello","protocol":50,"web":browser,"key":key,"name":nickname,"avatar":avatar}.merged(look))
   while socket and socket.get_available_packet_count()>0:
    var d=JSON.parse_string(socket.get_packet().get_string_from_utf8())
    if d and d is Dictionary:receive(d)
@@ -189,6 +200,7 @@ func receive(d):
    if not world and page=="lobby":paint()
   "start":
    if world:finish()
+   selecting="";vote="";gun=0
    info=d;yaw=d.yaw;pitch=d.get("pitch",0);follow=0;last_count=4
    world=preload("res://world.gd").new()
    add_child(world)
@@ -214,6 +226,7 @@ func receive(d):
     fx.append(e)
   "end":
    finish();result=d;page="results";paint()
+   sound.callout("won" if d.rows.any(func(row):return row.id==me and row.win) else "over")
   "watchStopped":finish();paint()
   "scores":
    scores=d
@@ -284,6 +297,7 @@ func entry(value,placeholder,x,y,w):
  o.add_theme_font_override("font",body);o.add_theme_font_size_override("font_size",19)
  return element(o,x,y,w,50)
 func go(k):
+ selecting=""
  page=k
  if k=="scores":
   send({"type":"scores","week":week,"game":filter,"practice":solo})
@@ -331,6 +345,7 @@ func paint():
  box(52,741,1336,1,"#3b4c62")
  label("NETEAM SOLUTIONS    /    "+("WEB   " if browser else "WINDOWS   ")+version,54,753,392,42,14,dim)
  banner=label(notice,440,751,797,43,16,amber,1)
+ if selecting:picker(r)
  if not browser:button("EXIT",1268,751,118,get_tree().quit.bind(0),false,true,40)
 func home():
  label("SELECT A GAME",53,102,800,83,58,white,0,true)
@@ -353,11 +368,11 @@ func home():
   box(x,194,430,3,game.color)
   box(x+18,212,90,31,"#080c14e6")
   box(x+30,225,6,6,"#ff6f57" if live else "#55e5ac" if r else dim)
-  label("LIVE" if live else "OPEN" if r else "LAN",x+46,212,60,31,14,white)
+  label("CUP" if r and r.get("cup") else "LIVE" if live else "OPEN" if r else "LAN",x+46,212,60,31,14,white)
   label(game.genre.to_upper(),x+21,457,389,26,14,game.color)
   label(game.name.to_upper(),x+18,480,398,76,62,white,0,true)
   var status=link
-  if r:status=data.maps[g][r.mapId].name+"   /   "+str(r.members.size())+" of 9 players"
+  if r:status=("Friday Cup   /   %d of 8"%r.cup if r.get("cup") else data.maps[g][r.mapId].name)+"   /   "+str(r.members.size())+" of 9 players"
   label(status,x+21,551,398,39,17,white)
   var enter=button("JOIN LIVE" if live else "ENTER ROOM",x+18,612,197 if live else 394,send.bind({"type":"join","game":g}),true,r!=null and r.members.size()<9,64)
   enter.get_theme_stylebox("normal").bg_color=Color(game.color)
@@ -377,18 +392,14 @@ func room(r):
  art(r.mapId+"-map.webp",54,186,884,189)
  box(54,329,884,46,"#030d1bea")
  label(map.hint,71,329,857,46,16,white)
- var maps=data.maps[game].keys()
- var width=860.0/maps.size()
- for j in maps.size():
-  var k=maps[j]
-  button(data.maps[game][k].name,68+j*width,388,width-6,send.bind({"type":"map","mapId":k}),r.mapId==k,host or r.mapId==k)
  var modes=data.modes[game]
- if modes:
-  var mw=860.0/modes.size()
-  for j in modes.size():
-   var k=modes.keys()[j]
-   button(modes[k].name,68+j*mw,444,mw-6,send.bind({"type":"mode","mode":k}),r.mode==k,host or r.mode==k)
- label(modes[r.mode].hint if modes else data.games[game].description,72,494 if modes else 444,835,74,17,dim).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ if game=="pulse" and host and not r.get("cup"):
+  button("FRIDAY CUP    /    8 ROUNDS",899,116,282,send.bind({"type":"cup"}))
+ label("GAME MODE",76,387,395,32,15,ice)
+ label("LOCATION",506,387,395,32,15,ice)
+ button(modes[r.mode].name+"    ›",74,422,410,open_picker.bind("mode"),true,host and not r.get("cup"),59)
+ button(map.name+"    ›",504,422,410,open_picker.bind("map"),false,host and not r.get("cup"),59)
+ label(modes[r.mode].hint,75,487,833,81,18,white).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  label("BOTS   "+str(int(r.bots)),74,585,98,47,24,white,0,true)
  button("-",175,585,58,send.bind({"type":"bots","count":r.bots-1}),false,host and r.bots>0)
  button("+",239,585,58,send.bind({"type":"bots","count":r.bots+1}),false,host and r.bots+r.members.size()<9)
@@ -404,8 +415,109 @@ func room(r):
  if queued:
   button("WATCH MATCH",976,591,185,send.bind({"type":"watch","game":game}),true,r.playing)
   button("JOIN NOW",1174,591,185,send.bind({"type":"join","game":game}),false,r.playing and r.members.size()<9)
- else:button("START MATCH" if host else "WAITING FOR HOST",977,587,383,send.bind({"type":"start"}),true,host,55)
- label("Mouse   Aim     W S   Thrust     A D   Strafe     SHIFT   Boost     LEFT   Fire     RIGHT   Missile     SPACE   Charge     E   Reflect     C   Camera" if r.mode=="wings" else controls[game],56,675,1320,48,17,white,1)
+ else:button("CUP   /   ROUND %d"%r.cup if r.get("cup") else "START MATCH" if host else "WAITING FOR HOST",977,587,383,send.bind({"type":"start"}),true,host and not r.get("cup"),55)
+ label("Mouse   Aim     W S   Thrust     A D   Strafe     SHIFT   Boost     LEFT   Fire     RIGHT   Missile     SPACE   Charge     E   Reflect     C   Camera" if modes[r.mode].get("family")=="air" else "W S   Drive & reverse      A D   Turn      SPACE   Drift      SHIFT   Boost      E   Item      C   Camera" if modes[r.mode].get("family")=="road" else controls[game],56,675,1320,48,17,white,1)
+func open_picker(k):
+ selecting=k
+ paint()
+func choose_item(k):
+ send({"type":selecting,("mode" if selecting=="mode" else "mapId"):k})
+ open_picker("")
+func customize(k,i):
+ look[k]=i
+ save()
+ send({"type":"profile","name":nickname,"avatar":avatar}.merged(look))
+ paint()
+func picker(r):
+ if selecting!="style" and not r:
+  selecting=""
+  return
+ box(-1700,-800,4900,2400,"#020811dc").mouse_filter=Control.MOUSE_FILTER_STOP
+ box(129,111,1182,583,"#101c2c")
+ box(129,111,1182,4,amber)
+ label({"style":"CREW & GARAGE","mode":"SELECT GAME MODE","map":"SELECT LOCATION"}[selecting],173,132,750,72,43,white,0,true)
+ button("DONE",1087,148,178,open_picker.bind(""))
+ if selecting=="style":
+  showroom()
+  var options={"style":["Original","Azure","Tangerine","Jade","Violet"],"hair":["Original","Beanie","Cap","Headset"],"kit":["ID badge","Tool pack","Glasses","Comms","Courier"],"car":data.cars}
+  var j=0
+  for k in options:
+   label({"style":"Crew color","hair":"Headwear","kit":"Equipment","car":"Vehicle"}[k],174,211+j*111,623,38,18,ice)
+   var w=(1094. if k=="car" else 670.)/options[k].size()
+   for n in options[k].size():
+    button(options[k][n],174+n*w,253+j*111,w-8,customize.bind(k,n),look[k]==n,true,52)
+   j+=1
+  return
+ var modes=selecting=="mode"
+ var items=data.modes[r.game] if modes else data.maps[r.game]
+ var family=data.modes[r.game][r.mode].get("family","")
+ var j=0
+ for k in items:
+  if not modes:
+   if items[k].get("airOnly") and family!="air":continue
+   if r.game=="apex":
+    if family=="road" and k=="coast":continue
+    if family!="road" and items[k].get("roadOnly"):continue
+    if r.mode=="roam" and k!="neon":continue
+   if r.mode=="roof" and k!="bridge" or r.mode=="escort" and k!="hq":continue
+   if k=="gap" and r.mode in ["last","departments","hide","props"]:continue
+  var btn=button(items[k].name,174+(j%4)*275,224+floori(j/4.)*88,264,choose_item.bind(k),k==(r.mode if modes else r.mapId),true,74)
+  btn.tooltip_text=items[k].hint
+  j+=1
+ label("Hover for details. The host chooses for everyone in the room.",174,602,1080,53,18,dim)
+func showroom():
+ var panel=SubViewportContainer.new()
+ element(panel,864,210,401,324)
+ panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ panel.stretch=true
+ var stage=SubViewport.new()
+ stage.own_world_3d=true
+ stage.size=Vector2i(401,324)
+ panel.add_child(stage)
+ var studio=preload("res://world.gd").new()
+ stage.add_child(studio)
+ var sky=Environment.new()
+ sky.background_mode=Environment.BG_COLOR
+ sky.background_color=Color("#21364d")
+ sky.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+ sky.ambient_light_color=Color("#d5ebff")
+ sky.ambient_light_energy=.72
+ studio.night=false
+ studio.cam.environment=sky
+ studio.add_child(studio.cam)
+ studio.cam.position=Vector3(0,1.42,4.03)
+ studio.cam.look_at(Vector3(0,.9,0))
+ studio.cam.fov=35
+ studio.cam.current=true
+ for s in [-1,1]:
+  var light=DirectionalLight3D.new()
+  studio.add_child(light)
+  light.rotation_degrees=Vector3(-36,34 if s==1 else -140,0)
+  light.light_color=Color("#ffe6cb" if s==1 else "#5edcff")
+  light.light_energy=1.61
+ var p={"id":"preview","name":nickname,"avatar":avatar}.merged(look)
+ studio.game="pulse"
+ studio.laser.build()
+ var runner=studio.actor(p)
+ runner.root.position=Vector3(-.59,0,.72)
+ runner.root.rotation.y=.47
+ runner.tag.visible=false
+ runner.cable.visible=false
+ runner.rifle.visible=false
+ runner.hat.position=runner.runner.pos(runner.runner.bones.Head)+Vector3.UP*.05
+ runner.vest.position=runner.runner.pos(runner.runner.bones.Spine2)
+ runner.top.visible=false
+ studio.game="apex"
+ p.id="car"
+ var car=studio.actor(p)
+ car.tag.visible=false
+ car.root.position=Vector3(.64,.08,-.7)
+ car.root.scale=Vector3.ONE*.52
+ car.root.rotation.y=-.82
+ for jet in car.glow:jet.visible=false
+ studio.part(studio.group(studio),"#354761",Vector3(0,-.11,0),Vector3(14,.18,14))
+ studio.part(studio.group(studio),"+#45edff",Vector3(-.59,0,.72),Vector3(1.44,.09,1.44),Vector3.ZERO,"filament")
+ label(data.roles[avatar]+"     /     "+data.cars[look.car],864,535,401,34,18,ice,1)
 func settings():
  label("SETTINGS",54,102,1100,80,55,white,0,true)
  box(54,191,650,524,shade);box(724,191,661,524,shade)
@@ -414,14 +526,15 @@ func settings():
  var submit=func():
   nickname=field.text.strip_edges().left(16)
   if nickname=="":nickname="Player"
-  save();send({"type":"profile","name":nickname,"avatar":avatar});paint();alert("Profile saved")
+  save();send({"type":"profile","name":nickname,"avatar":avatar}.merged(look));paint();alert("Profile saved")
  button("SAVE",485,273,189,submit,true,true,50)
  for i in 9:
   var choose=func():
    avatar=i
    submit.call()
-  button(titles[i],78+(i%3)*201,348+floori(i/3.)*56,192,choose,avatar==i)
- button("GET CODE FOR ANOTHER PC",79,538,595,send.bind({"type":"pairCode"}),false,not offline and not current())
+  button(data.roles[i],78+(i%3)*201,348+floori(i/3.)*56,192,choose,avatar==i)
+ button("CREW & GARAGE",79,538,264,open_picker.bind("style"),true)
+ button("GET LINK CODE",355,538,319,send.bind({"type":"pairCode"}),false,not offline and not current())
  var code=entry("","12-character code",79,621,394)
  button("LINK",485,621,189,func():send({"type":"pair","code":code.text.strip_edges().to_upper()}),true,not offline and not current(),50)
  label("VIDEO & INPUT",750,203,600,60,30,ice,0,true)
@@ -441,6 +554,8 @@ func settings():
    if i==0:sense=v
    else:volume=v;muted=false
    value.text=title+"   "+str(roundi(v*100))+"%";save())
+ button("MUSIC   /   "+("ON" if sound.music else "OFF"),750,523,292,func():sound.music=not sound.music;save();paint(),sound.music,true,39)
+ button("ANNOUNCER   /   "+("ON" if sound.radio else "OFF"),1056,523,292,func():sound.radio=not sound.radio;save();paint(),sound.radio,true,39)
  label("VERSION   "+version+"     /     "+server,750,560,591,45,17,dim)
  if browser:label("Reload the tab to get the latest version.",750,620,600,52,17,white)
  else:button("CHECK FOR UPDATES",750,620,597,update_check,true,true,52)
@@ -469,13 +584,41 @@ func board():
   for i in 6:label(values[i],[76,170,430,545,670,796][i],326+40*j,245 if i==1 else 102,38,19,amber if u.id==me else white)
  if not rows:label("Finish a match to post a score.",80,362,773,72,21,dim)
  box(935,266,449,441,shade)
- label("RECENT WINNERS",963,275,399,53,27,ice,0,true)
+ button("CUP CHAMPIONS   /   Switch" if cup_history else "RECENT WINNERS   /   Switch",953,280,411,func():cup_history=not cup_history;paint())
+ if cup_history:
+  var wins=scores.get("cups",[]).filter(func(c):return not week or Time.get_unix_time_from_system()-c.ended/1000.<604800)
+  for j in mini(8,wins.size()):
+   var champion=wins[j].board[0]
+   label(champion.name+"    /    %d pts"%champion.points,964,330+j*42,399,38,18,amber)
+  if not wins:label("Complete a Friday Cup to qualify.",960,339,410,52,18,dim)
+  return
  for j in mini(8,scores.get("history",[]).size()):
   var m=scores.history[j]
   var who=m.results[0].name if m.results.size() else "-"
   var title=data.maps[m.game].get(m.mapId,{}).get("name",data.archived.get(m.mapId,"Legacy map"))
   label(title+"    /    "+who,963,330+j*42,406,38,17,white)
+func cast_vote(k):
+ vote=k
+ send({"type":"vote","mapId":k})
+ paint()
 func results():
+ if result.get("cup"):
+  var c=result.cup
+  label("FRIDAY CUP     /     "+("FINAL" if c.final else "ROUND %d OF 8"%c.round),54,104,1260,76,52,white,0,true)
+  box(54,189,1330,512,shade)
+  for j in mini(9,c.board.size()):
+   var u=c.board[j]
+   label("%02d      %s"%[j+1,u.name],91,209+j*50,430,46,30,amber if not j else white,0,true)
+   label("%d pts     /     %d wins"%[u.points,u.wins],537,209+j*50,270,46,21,dim)
+  label("AWARDS" if c.final else "NEXT    /    "+c.next,830,222,526,54,34,ice,0,true)
+  if not c.final and not result.get("spectating"):
+   label("Vote now. Next round starts automatically in 12s.",832,282,525,50,18,dim)
+   for j in 2:
+    var k=c.vote[j]
+    button(data.maps[c.game][k].name,831,340+63*j,460,cast_vote.bind(k),vote==k)
+  label("\n".join(c.awards),831,467,520,114,20,white)
+  button("CONTINUE",1040,610,265,go.bind("lobby"),true)
+  return
  label("MATCH RESULTS",54,104,1250,76,52,white,0,true)
  box(54,189,1330,505,shade)
  for j in result.rows.size():
@@ -496,7 +639,7 @@ func draw_hud():
  box(58,727,299,6,"#4d5868")
  hud.bar=box(58,727,299,6,ice)
  hud.ability=label("",57,737,322,35,16,white)
- if info.game=="orbit" or info.mode=="clash":
+ if info.game=="orbit" or info.mode=="clash" or world.variant:
   box(1045,632,356,89,"#06101bed")
   hud.accent=box(1045,632,5,89,ice)
   hud.item=label("",1067,635,325,46,29,white,0,true)
@@ -518,6 +661,9 @@ func draw_hud():
   box(718,403,4,4,ice)
  hud.hit=label("",690,372,60,62,34,amber,1,true)
  hud.red=box(-1024,-720,3500,2200,"#ff120000")
+ if info.mode in ["hide","props"]:
+  hud.blind=box(-1024,-720,3500,2200,"#071121")
+  hud.count=label("",100,288,1240,212,59,ice,1,true)
  if menu:
   box(-1024,-720,3500,2200,"#040b19bf")
   box(481,143,478,519,shade)
@@ -526,8 +672,8 @@ func draw_hud():
   button("INVERT MOUSE Y",517,300,406,func():invert=not invert;save();paint(),invert)
   button("MUTE AUDIO",517,358,406,func():muted=not muted;save();paint(),muted)
   if info.spectating:
-   button("JOIN LIVE",517,416,197,send.bind({"type":"join","game":info.game}))
-   button("QUEUE NEXT",725,416,198,func():send({"type":"queue","game":info.game});toggle_menu())
+   button("JOIN LIVE",517,416,197,send.bind({"type":"join","game":info.get("room",info.game)}))
+   button("QUEUE NEXT",725,416,198,func():send({"type":"queue","game":info.get("room",info.game)});toggle_menu())
   button("STOP WATCHING" if info.spectating else "LEAVE MATCH",517,490,406,depart)
   banner=label(notice,507,550,427,86,16,amber,1)
   banner.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -551,6 +697,7 @@ func _input(e):
   if get_viewport().gui_get_focus_owner() is LineEdit:
    if e.keycode==KEY_ESCAPE:get_viewport().gui_release_focus()
    return
+  if world and e.keycode>=KEY_1 and e.keycode<=KEY_6:gun=e.keycode-KEY_1
   if e.keycode==KEY_F:fullscreen()
   if world and not menu and e.keycode==KEY_C:
    if world.wings:world.sky_duel.inside=not world.sky_duel.inside
@@ -576,7 +723,7 @@ func controls_now():
   if diff.length()>6:yaw=atan2(diff.x,diff.y)
   var v=Vector2(z*sin(yaw)-x*cos(yaw),z*cos(yaw)+x*sin(yaw)).limit_length()
   x=v.x;z=v.y
- send({"type":"input","x":x,"z":z,"yaw":yaw,"pitch":pitch,"jump":pressed(KEY_SPACE),"charge":info.game=="orbit" and pressed(KEY_SPACE),"dash":pressed(KEY_SHIFT),"use":pressed(KEY_E),"hook":Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),"fire":Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),"view":view})
+ send({"type":"input","x":x,"z":z,"yaw":yaw,"pitch":pitch,"weapon":gun,"emote":pressed(KEY_G),"slide":pressed(KEY_CTRL),"flare":pressed(KEY_Q),"jump":pressed(KEY_SPACE),"charge":info.game=="orbit" and pressed(KEY_SPACE),"dash":pressed(KEY_SHIFT),"use":pressed(KEY_E),"hook":Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),"fire":Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),"view":view})
 func _process(dt):
  var now=Time.get_ticks_msec()
  poll(now)
@@ -605,8 +752,9 @@ func _process(dt):
     if not menu:
      view.x=int(pressed(KEY_D) or pressed(KEY_RIGHT))-int(pressed(KEY_A) or pressed(KEY_LEFT))
      view.z=int(pressed(KEY_W) or pressed(KEY_UP))-int(pressed(KEY_S) or pressed(KEY_DOWN))
-     view.jump=pressed(KEY_SPACE);view.dash=pressed(KEY_SHIFT)
+     view.slide=pressed(KEY_CTRL);view.jump=pressed(KEY_SPACE);view.dash=pressed(KEY_SHIFT)
     view.steps=clampf(render_tick-latest.tick+.5+minf(ping*.03,1.0),0.,5.)
+    if info.mode in ["hide","props"] and (not q.get("faction") or latest.tick<900):view.steps=0
     b=motion.project(world.level,info.mapId,q,view)
    b.yaw=yaw;b.pitch=pitch
   else:
@@ -635,10 +783,11 @@ func _process(dt):
    until=now+550
   if e.get("target")==id:hurt=.35
   if mine and e.type in ["tag","hit","pickup","core","flag","lap"]:
-   marker=.22;message={"tag":"KNOCKOUT   +3" if info.game=="orbit" else "TAG   +1","hit":"HIT","pickup":"POWER UP","core":"CORE   +1","flag":"FLAG","lap":"LAP COMPLETE"}[e.type]
+   marker=.22;message={"tag":"KNOCKOUT   +3" if info.game=="orbit" else "TAG   +1","hit":"HIT","pickup":"POWER UP","core":"CORE   +1","flag":"FLAG","lap":"CHECKPOINT" if world.variant else "LAP COMPLETE"}[e.type]
    until=now+820
  fx.clear()
  sound.nearby(world,frame.players,player)
+ sound.rhythm(latest,player,info.game)
  sound.move(player,info.game,dt,info.mapId=="reactor")
  action_clock+=dt
  if not menu and not need_lock and not info.spectating and action_clock>=.016:
@@ -654,6 +803,13 @@ func _process(dt):
 # Compare one server snapshot. The camera follows a slightly older,
 # interpolated position and must never count the driver's own car twice.
 func ahead(a,b):
+ if world.variant:
+  if bool(a.get("out",false))!=bool(b.get("out",false)):return not a.get("out")
+  var ta=a.get("raceTime",0) if world.wings else a.get("finish",0)
+  var tb=b.get("raceTime",0) if world.wings else b.get("finish",0)
+  if ta!=tb:return bool(ta) and (not tb or ta<tb)
+  if a.get("rank",0)!=b.get("rank",0):return a.rank>b.rank
+  return a.score>b.score
  if info.game=="apex":
   if a.finish!=b.finish:return bool(a.finish) and (not b.finish or a.finish<b.finish)
   return a.s>b.s
@@ -680,6 +836,7 @@ func refresh(now):
   if q.id!=target.id and ahead(q,target):place+=1
   if show_scores:
    var score="%.2f s"%q.finish if g=="apex" and q.finish else "LAP %d/3"%mini(3,q.score+1) if g=="apex" else str(int(q.score))
+   if world.variant:score=str(int(q.score))
    board_text+=q.name+"    /    "+score+"\n"
  hud.board.text=board_text
  hud.time.text=("%d     /     %s     /     %d"%[team.points[0],clock,team.points[1]]) if team else clock
@@ -782,4 +939,68 @@ func refresh(now):
    var angle=wrapf(atan2(delta.x,delta.y)-(p.yaw if g=="pulse" else PI),-PI,PI)
    hint+=("RETURN HOME" if f.carrier==p.id else "ENEMY FLAG")+"   %d m   /   "%delta.length()+("AHEAD" if abs(angle)<.25 else "BEHIND" if abs(angle)>2.85 else "LEFT" if angle>0 else "RIGHT")
   else:hint+="FIRST TO 35"
+ if info.get("cup"):hud.mode.text="CUP %d/8    /    "%info.cup+hud.mode.text
+ if world.wings:hint+="     Q   Flares"+("  %.1f"%p.flare if p.flare else "")
+ if g=="pulse" and not team:hint="CTRL   Slide     G   Wave     SPACE   Jump ×2     RIGHT   Grapple     SHIFT   Dash     TAB   Scores"
+ if latest.get("event"):hint=season_status(p,hint)
+ if hud.has("blind") and hud.blind.visible:hud.count.text+="    /    CLICK TO AIM" if need_lock else ""
  hud.hint.text="LEFT / RIGHT    Switch view      ESC    Join or exit" if info.spectating else hint
+
+func season_status(p,hint):
+ var f=latest.event
+ var mode=info.mode
+ var side=int(p.get("faction",-1))
+ if side>=0:hud.left.text+="    /    "+["CYAN","AMBER","VIOLET"][side]
+ hud.alert.text=f.label
+ if p.get("out"):hud.status.text="OUT THIS ROUND"
+ if p.get("raceTime") or p.get("finish"):hud.status.text="FINISHED"
+ if world.roam:
+  hint="C   Camera     W S   Drive & reverse     A D   Turn     SPACE   Drift     SHIFT   Boost     E   Use item"
+  hud.item.text="E   /   "+p.device if p.device else "%d POINTS"%p.score
+  hud.sub.text="DAMAGE   %d%%"%p.damage
+  if mode=="drift":hud.sub.text="CHAIN   ×%.1f"%minf(4.,1.+p.skid/90.)
+  if mode=="case":hud.item.text="DELIVER" if p.get("caseHeld") else "STEAL"
+  if mode=="chase":hud.item.text="POLICE" if side else "GETAWAY"
+  if mode=="derby":hud.item.text="HULL   %d%%"%p.hp
+ elif world.wings:
+  hud.stat.text="%d HULL   /   %d PTS"%[p.hp,p.score]
+  if mode=="rings":
+   hud.item.text="TIME TRIAL"
+   hud.ability.text="BOOST   /   SHIFT"
+   hud.bar.size.x=299*(1.-p.dash/2.75)
+   hint="W S   Thrust      A D   Strafe      SHIFT   Boost      C   Camera"
+ elif info.game=="pulse":
+  hud.item.text=data.weapons[int(p.weapon)]
+  hud.sub.text="1–6   Switch    /    %d HP"%p.hp if mode=="arsenal" else data.modes.pulse[mode].name
+  hud.stat.text="%d PTS   /   %d STREAK"%[p.score,p.streak]
+  if p.weapon==3:hud.bar.size.x=299*p.get("energy",0)/60.
+  if mode in ["props","hide"]:
+   hud.blind.visible=side==1 and latest.tick<900
+   hud.count.visible=hud.blind.visible
+   hud.count.text="SEEK IN    /    %d"%ceili((900-latest.tick)/60.)
+   if side==0:
+    hud.item.text=["HIDE","Chair","Printer","Screen","Coffee","Tower"][int(p.get("prop",0))]
+    hud.sub.text="E   Change disguise" if mode=="props" else "Stay out of sight"
+  if mode=="escort" and p.get("vip"):hud.item.text="CEO    /    %d HP"%p.hp
+  if mode=="infected":hud.item.text="INFECTED" if side else "SURVIVOR"
+ var goal=null
+ var markers=f.markers
+ if markers.size():
+  var gate=int(p.get("gate",0))
+  goal=markers[gate%markers.size()]
+  if mode in ["sprint","rally","rings","knockout"]:
+   hud.sub.text="GATE   %d / %d     LAP   %d"%[gate%markers.size()+1,markers.size(),1+floori(float(gate)/markers.size())]
+  if mode=="case" and f.get("carrier"):
+   if f.carrier==p.id:goal=markers[1]
+   else:
+    for q in latest.players:
+     if q.id==f.carrier:goal=q
+ for v in f.get("vessels",[]):
+  if v.side!=side or not goal:goal=v
+ if goal:
+  var offset=Vector3(goal.x-p.x,goal.y-p.y,goal.z-p.z)
+  var angle=wrapf(atan2(offset.x,offset.z)-p.yaw,-PI,PI)
+  var arrow="AHEAD" if abs(angle)<.26 else "BEHIND" if abs(angle)>2.86 else "LEFT" if angle>0 else "RIGHT"
+  if world.wings:arrow+="   "+("CLIMB" if offset.y>9 else "DIVE" if offset.y< -9 else "")
+  hud.alert.text+="    "+arrow+"    %d m"%offset.length()
+ return hint
