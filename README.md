@@ -57,6 +57,8 @@ npm test
 docker compose -f docker-compose.yml -f docker-compose.build.yml up --build -d
 ```
 
-Build the Windows and web releases first to include both downloads and browser play. [Windows build and release guide](windows/README.md). Generic GHCR builds omit LAN-specific binaries. Avoid replacing the LAN image with a generic image unless you also mount your downloads. Keep the server on the trusted office network. Use HTTPS with a trusted certificate if deploying behind a reverse proxy. Back up /data before changing the deployment. Never remove the standings volume during updates.
+The published GHCR image includes the full browser game. In the existing Compose project, run `docker compose pull arcade` and `docker compose up -d --no-deps arcade` when rooms are empty. Visit `/play/`. Keep the existing /data volume. Remove stale mounts masking /app/downloads/play. Browser clients automatically connect to their own server's address and port.
+
+For a local source build, export the client before building the container. Run `npm ci` and `bash windows/web-linux.sh` on Linux x64 with curl and unzip, or follow the [Windows build and release guide](windows/README.md). Windows installers are site-specific and excluded from the published image. Sites with the Windows updater can mount their signed installer, MSI and release.json individually under /app/downloads or use the local combined build. Keep the server on the trusted office network. Use HTTPS with a trusted certificate if deploying behind a reverse proxy. Back up /data before changing the deployment. Never remove the standings volume during updates.
 
 The native scene and UI code is in native/. The old client/ renderer is retained for reference only. Only the steering test reference enters the Docker build stage. The browser build is served from downloads/play/. See [native asset credits](docs/native-credits.txt).

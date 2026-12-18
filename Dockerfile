@@ -11,6 +11,10 @@ COPY test ./test
 COPY client/steering.js ./client/steering.js
 RUN npm run build && npm test && npm prune --offline --omit=dev --no-audit --no-fund
 
+# Test the exact files admitted by .dockerignore, before publishing either platform.
+ARG REQUIRE_WEB=0
+RUN --mount=type=bind,source=downloads,target=/app/downloads if [ "$REQUIRE_WEB" = 1 ]; then node test/browser-package.mjs; fi
+
 FROM node:24-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production DATA_DIR=/data PORT=4802

@@ -51,6 +51,6 @@ The HTTP fallback in windows/web.mjs is specific to the verified Godot 4.5.1 sin
 
 ## Publish
 
-Keep NeteamArcadeSetup.exe, NeteamArcade.msi and release.json together under downloads/. Verify the target LAN origin and build the Docker image locally. Check rooms for active and queued players before replacing the service. Preserve the Compose project name, ports and /data mapping. After deployment, check /health and compare the SHA-256 of both served installers with the verified build. Check the manifest signature against the previous release key. A generic image from CI excludes these site-specific files.
+Keep NeteamArcadeSetup.exe, NeteamArcade.msi and release.json together under downloads/. Verify the target LAN origin and build the Docker image locally. Check rooms for active and queued players before replacing the service. Preserve the Compose project name, ports and /data mapping. After deployment, check /health and compare the SHA-256 of both served installers with the verified build. Check the manifest signature against the previous release key. CI exports the browser game automatically. The registry image omits the site-specific Windows files.
 
 Native settings and local practice data use %APPDATA%\Neteam Solutions\Arcade\Native. Server results live in the named SQLite volume. The prior WebView2 data directory is left intact. Browser profiles can issue a one-time code on the LAN download page. A Windows-only v2 identity is not imported automatically.

@@ -15,6 +15,7 @@ mkdirSync(dir, { recursive: true })
 const scores = new Scores(join(dir, 'arcade.db'))
 const types = {
   '.html': 'text/html',
+  '.txt': 'text/plain; charset=utf-8',
   '.wasm': 'application/wasm',
   '.pck': 'application/octet-stream',
   '.js': 'text/javascript',
@@ -30,6 +31,14 @@ const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0]
   if (url === '/favicon.ico') {res.writeHead(204);return res.end()}
   if (url === '/health') return res.end('ok')
+  if (!practice && url === '/clients.json') {
+    const available = name => !!statSync('downloads/' + name, {throwIfNoEntry:false})?.size
+    res.writeHead(200, {'Content-Type':'application/json', 'Cache-Control':'no-store'})
+    return res.end(JSON.stringify({
+      browser: ['html','js','wasm','pck'].every(ext=>available('play/index.'+ext)),
+      windows: !!(desktop && available('release.json') && available('NeteamArcade.msi')),
+    }))
+  }
   if (!practice && url === '/play') {
     res.writeHead(302,{Location:'/play/'})
     return res.end()
@@ -72,7 +81,7 @@ const server = http.createServer((req, res) => {
     return createReadStream(path).pipe(res)
   }
   const mime = types[extname(file)]
-  if (practice || !['index.html','company.png','vanguard.webp','condensed.woff2'].includes(file) || !mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
+  if (practice || !['index.html','credits.txt','company.png','vanguard.webp','condensed.woff2'].includes(file) || !mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
     res.writeHead(404)
     return res.end()
   }
