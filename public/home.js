@@ -1,0 +1,175 @@
+import { createIcons, Gamepad2, Trophy, Users, Play, Keyboard, ChevronLeft, ChevronRight,
+  Download, Maximize, Minimize, CircleHelp, X } from 'lucide'
+
+const iconSet={Gamepad2,Trophy,Users,Play,Keyboard,ChevronLeft,ChevronRight,Download,Maximize,Minimize,CircleHelp,X}
+const icons=()=>createIcons({icons:iconSet})
+icons()
+const get=id=>document.getElementById(id)
+const cards=[...document.querySelectorAll('#cards button')]
+const posters=document.querySelectorAll('.posters img')
+const games=[
+  {accent:'#ffb33d',intro:get('intro').textContent,keys:[
+    ['Accelerate / brake','W / S'],['Steer','A / D'],['Drift','Space'],['Nitro','Shift'],['Use gadget','E / Click'],['Camera','C']]},
+  {accent:'#52e7ff',intro:'Grapple between rooftops, ride jump pads and land one-shot laser tags in the Neteam arena.',keys:[
+    ['Move','W A S D'],['Aim','Mouse'],['Fire laser','Left click'],['Grapple','Right click'],['Jump','Space'],['Dash','Shift'],['Sight','Q'],['Upload','E']]},
+  {accent:'#c89dff',intro:'Weave through asteroid fields, lock missiles onto rivals and reflect incoming fire in Sky Duel.',keys:[
+    ['Thrust / reverse','W / S'],['Strafe','A / D'],['Aim','Mouse'],['Fire','Left click'],['Charge shot','Hold Space'],['Lock-on missile','Right click'],['Reflect','E'],['Boost','Shift'],['Camera','C']]}
+]
+let index=0, rooms=[], clients=null
+const modal=document.querySelector('dialog')
+const panel=get('panel'),note=get('status'),pair=get('pair')
+const gameName=i=>cards[i].querySelector('strong').textContent
+const web=get('web')
+
+function updateAction(){
+  const game=cards[index].dataset.game
+  const room=rooms.find(r=>r.game===game)
+  const full=room?.seats>=9
+  web.href='/play/#'+game
+  web.lastChild.textContent=' '+(full?(room.playing?'Watch live':'Join queue'):room?.playing?'Join live':'Play in browser')
+  get('genre').textContent=cards[index].querySelector('small').textContent
+  document.querySelector('.seats').lastChild.textContent=room?.seats ? room.seats+' / 9 players' : '1–9 players'
+}
+function select(i){
+  index=(i+cards.length)%cards.length
+  cards.forEach((button,n)=>{
+    button.setAttribute('aria-pressed',String(n===index))
+    posters[n].classList.toggle('active',n===index)
+  })
+  document.documentElement.style.setProperty('--accent',games[index].accent)
+  const [first,second]=gameName(index).split(' ')
+  const accent=document.createElement('em')
+  accent.textContent=second
+  get('title').replaceChildren(first+' ',accent)
+  get('intro').textContent=games[index].intro
+  get('page').textContent='0'+(index+1)
+  updateAction()
+}
+cards.forEach((card,i)=>card.onclick=()=>select(i))
+get('next').onclick=()=>select(index+1)
+get('prev').onclick=()=>select(index-1)
+document.addEventListener('keydown',e=>{
+  if(modal.open||e.altKey||e.ctrlKey||e.metaKey)return
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+    e.preventDefault()
+    select(index+(e.key==='ArrowRight'?1:-1))
+    if(cards.includes(document.activeElement))cards[index].focus()
+  }
+})
+select(0)
+
+function dialog(title,body){
+  get('heading').textContent=title
+  panel.innerHTML=body
+  note.textContent=''
+  modal.showModal()
+}
+get('close').onclick=()=>modal.close()
+modal.addEventListener('click',e=>{
+  const b=modal.getBoundingClientRect()
+  if(e.target===modal && (e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))modal.close()
+})
+get('controls').onclick=()=>{
+  const keys=games[index].keys.map(([name,key])=>'<div><dt>'+name+'</dt><dd>'+key+'</dd></div>').join('')
+  dialog(gameName(index)+' controls','<dl>'+keys+'</dl><p>F for fullscreen · Tab for scores · Esc for menu</p>')
+}
+get('help').onclick=()=>dialog('How to play',
+  '<p>Pick a game and enter its room. The first player chooses the map, mode and bots. Press Start Match when your crew is ready.</p>'+
+  '<p>Use a desktop keyboard and mouse. Turn on browser hardware acceleration. The first visit loads about 85 MB over the office network.</p>'+
+  '<p>Click inside the game to aim. Press Esc for options. To spectate or wait for the next round, open the lobby.</p><a href="/play/">Open lobby</a>')
+get('windows').onclick=()=>dialog('Windows app',
+  '<p>Play on this server or practice offline. Requires Windows 10 or 11 with OpenGL 3.3.</p>'+
+  '<a class="primary" href="/NeteamArcadeSetup.exe">Install for Windows</a><a href="/NeteamArcade.msi">Download offline MSI</a>')
+const full=get('fullscreen')
+full.hidden=!document.fullscreenEnabled
+full.onclick=async()=>{
+  try{if(document.fullscreenElement)await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  }catch{get('error').textContent='Use the fullscreen command in your browser menu.'}
+}
+document.onfullscreenchange=()=>{
+  const active=!!document.fullscreenElement
+  full.title=active?'Exit fullscreen':'Fullscreen'
+  full.setAttribute('aria-label',full.title)
+  full.innerHTML=active?'<i data-lucide="minimize"></i>':'<i data-lucide="maximize"></i>'
+  icons()
+}
+
+async function json(path){
+  const response=await fetch(path,{cache:'no-store'})
+  if(!response.ok)throw Error('Unavailable')
+  return response.json()
+}
+let request=0
+async function loadBoard(){
+  const n=++request
+  const host=get('table')
+  host.textContent='Loading standings…'
+  try{
+    const {board}=await json('/arcade.json?game='+get('filter').value+'&period='+get('period').value)
+    if(request!==n)return
+    if(!board.length){
+      host.textContent='No ranked matches yet. Finish a match with at least two human players to appear here.'
+      return
+    }
+    host.innerHTML='<table><thead><tr><th>#</th><th>Player</th><th>Games</th><th>Wins</th><th>XP</th></tr></thead><tbody></tbody></table>'
+    const tbody=host.querySelector('tbody')
+    board.forEach((p,i)=>{
+      const row=tbody.insertRow()
+      for(const value of [i+1,p.name,p.played,p.wins,p.xp])row.insertCell().textContent=value
+    })
+  }catch{if(request===n)host.textContent='Could not load the leaderboard. Check your network connection.'}
+}
+get('leader').onclick=()=>{
+  dialog('Leaderboard','<select aria-label="Game" id="filter"><option value="all">All games</option><option value="apex">Apex Rush</option><option value="pulse">Pulse Arena</option><option value="orbit">Void Shift</option></select><select aria-label="Period" id="period"><option value="all">All time</option><option value="week">Last 7 days</option></select><div id="table"></div>')
+  get('filter').onchange=get('period').onchange=loadBoard
+  loadBoard()
+}
+async function refresh(){
+  if(document.hidden)return
+  const network=get('network')
+  try{
+    const state=await json('/arcade.json')
+    rooms=state.rooms
+    network.textContent=state.online?state.online+' online':'Server online'
+    network.classList.add('online')
+    updateAction()
+    if(!clients){
+      clients=await json('/clients.json')
+      web.hidden=!clients.browser
+      get('download').hidden=!clients.windows
+      if(!clients.browser)get('error').textContent=clients.windows?'Use the Windows app to play on this server.':'Game files unavailable on this server.'
+    }
+  }catch{
+    network.textContent='Disconnected'
+    network.classList.remove('online')
+  }
+}
+refresh()
+setInterval(refresh,12000)
+document.addEventListener('visibilitychange',refresh)
+
+// Only an explicit link request opens a player connection.
+let ws
+let oldKey
+try{oldKey=localStorage.arcadeKey}catch{}
+if(/^[a-f0-9]{32}$/.test(oldKey)){
+ pair.hidden=false;pair.style.display='inline-block'
+ pair.onclick=()=>{
+  dialog('Link old player','')
+  note.textContent='Requesting a code…'
+  if(ws)ws.close()
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
+  ws.onopen=()=>ws.send(JSON.stringify({type:'hello',key:localStorage.arcadeKey,name:localStorage.arcadeName,avatar:Number(localStorage.arcadeAvatar||0)}))
+  ws.onmessage=e=>{
+   const d=JSON.parse(e.data)
+   if(d.type==='welcome')ws.send('{"type":"pairCode"}')
+   if(d.type==='pairCode')note.textContent='Enter '+d.code+' in Settings within two minutes. Keep this tab open.'
+   if(d.type==='error')note.textContent=d.message
+   if(d.type==='replaced')note.textContent='Profile opened in the app.'
+  }
+  ws.onerror=()=>note.textContent='Connection lost. Try again on the office LAN.'
+ }
+}
+
+modal.addEventListener('close',()=>{if(ws)ws.close()})

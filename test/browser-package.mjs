@@ -21,6 +21,15 @@ try {
   assert.equal(clients.browser,true,'Missing Godot browser export in Docker build context')
   assert.match(await (await fetch(base)).text(),/href="\/play\/"/)
   assert.match(await (await fetch(base+'/credits.txt')).text(),/Godot Engine contributors/)
+  for(const asset of ['home.js','home.css','apex.webp','orbit.webp','vanguard.webp','inter.woff2','condensed.woff2']){
+    const file=await fetch(base+'/'+asset,{method:'HEAD'})
+    assert.equal(file.status,200,asset)
+    assert(+file.headers.get('content-length')>0)
+  }
+  const snapshot=await (await fetch(base+'/arcade.json?game=all')).json()
+  assert.equal(snapshot.online,0)
+  assert.deepEqual(snapshot.board,[])
+  assert.equal(snapshot.rooms.length,3)
   const page=await (await fetch(base+'/play/')).text()
   assert.match(page,/index\.js/)
   for(const ext of ['wasm','js','pck','png','audio.worklet.js','audio.position.worklet.js']){

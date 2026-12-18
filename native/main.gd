@@ -22,6 +22,7 @@ var profile_path="user://profile.cfg"
 var server="http://127.0.0.1:4802"
 var version="4.0.0"
 var browser=OS.has_feature("web")
+var requested_game=""
 var need_lock=false
 var socket
 var connected=false
@@ -79,7 +80,12 @@ func _ready():
  for arg in OS.get_cmdline_user_args():
   if arg.begins_with("--server="):server=arg.substr(9)
   if arg.begins_with("--version="):version=arg.substr(10)
- if browser:server=JavaScriptBridge.get_interface("window").location.origin
+ if browser:
+  var location=JavaScriptBridge.get_interface("window").location
+  server=location.origin
+  requested_game=String(location.hash).trim_prefix("#")
+  if requested_game in ["apex","pulse","orbit"]:
+   JavaScriptBridge.eval("history.replaceState(null,'',location.pathname+location.search)")
  cfg.load(profile_path)
  key=pref("key",Crypto.new().generate_random_bytes(16).hex_encode())
  nickname=pref("name",OS.get_environment("USERNAME").left(16))
@@ -171,6 +177,15 @@ func receive(d):
   "pong":ping=Time.get_ticks_msec()-int(d.now)
   "lobby":
    lobby=d
+   if requested_game:
+    var game=requested_game
+    requested_game=""
+    if not world and not current():
+     for room_info in lobby.rooms:
+      if room_info.game==game:
+       var action="watch" if room_info.playing and room_info.members.size()>=9 else "queue" if room_info.members.size()>=9 else "join"
+       send({"type":action,"game":game})
+       break
    if not world and page=="lobby":paint()
   "start":
    if world:finish()
@@ -287,12 +302,21 @@ func paint():
  box(-2000,-1000,5600,3000,dark)
  art("skyline.webp",0,0,1440,810).modulate=Color("#35486588")
  box(0,0,1440,810,"#050c18a6")
- box(0,0,1440,91,"#081222ec")
- art("company.png",54,14,169,63,false)
- label("ARCADE",238,13,162,62,40,white,0,true)
+ box(-1800,0,5040,91,"#0b0d12")
+ box(0,90,1440,1,"#ffffff22")
+ var mark=art("company.png",54,16,42,58,false)
+ var symbol=AtlasTexture.new()
+ symbol.atlas=mark.texture
+ symbol.region=Rect2(0,0,164,233)
+ mark.texture=symbol
+ label("NETEAM",105,14,118,62,33,white,0,true)
+ label("ARCADE",213,14,125,62,33,amber,0,true)
  var i=0
  for k in ["lobby","scores","settings"]:
-  button(["PLAY","STANDINGS","SETTINGS"][i],464+i*164,23,152,go.bind(k),page==k)
+  var nav=button(["PLAY","STANDINGS","SETTINGS"][i],464+i*164,23,152,go.bind(k))
+  nav.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+  nav.add_theme_color_override("font_color",white if page==k else dim)
+  if page==k:box(486+i*164,88,108,3,amber)
   i+=1
  label(nickname,969,11,406,40,22,white,2,true)
  label(link+"    /    "+str(lobby.get("online",[]).size())+" ONLINE",978,47,397,27,14,ice,2)
@@ -317,15 +341,26 @@ func home():
   var game=data.games[g]
   var r=lobby.rooms[i] if lobby else null
   var live=r and r.playing
-  box(x,194,430,510,shade)
-  art(("vanguard" if g=="pulse" else g)+".webp",x,194,430,267)
-  box(x,458,430,4,game.color)
-  label(game.genre.to_upper()+"   /   0"+str(i+1),x+20,474,389,26,14,game.color)
-  label(game.name.to_upper(),x+18,497,398,62,50,white,0,true)
+  art(("vanguard" if g=="pulse" else g)+".webp",x,194,430,510)
+  var shade_map=GradientTexture2D.new()
+  shade_map.gradient=Gradient.new()
+  shade_map.gradient.offsets=PackedFloat32Array([0.,.28,.57,1.])
+  shade_map.gradient.colors=PackedColorArray([Color("#090b1024"),Color("#090b1000"),Color("#090b10ee"),Color("#090b10")])
+  shade_map.fill_to=Vector2.DOWN
+  var fade=element(TextureRect.new(),x,194,430,510)
+  fade.texture=shade_map
+  fade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  box(x,194,430,3,game.color)
+  box(x+18,212,90,31,"#080c14e6")
+  box(x+30,225,6,6,"#ff6f57" if live else "#55e5ac" if r else dim)
+  label("LIVE" if live else "OPEN" if r else "LAN",x+46,212,60,31,14,white)
+  label(game.genre.to_upper(),x+21,457,389,26,14,game.color)
+  label(game.name.to_upper(),x+18,480,398,76,62,white,0,true)
   var status=link
-  if r:status=data.maps[g][r.mapId].name+"   /   "+str(r.members.size())+" of 9   /   "+("LIVE" if live else "OPEN")
-  label(status,x+20,561,398,39,17,dim)
-  button("JOIN LIVE" if live else "ENTER ROOM",x+18,612,197 if live else 394,send.bind({"type":"join","game":g}),true,r!=null and r.members.size()<9,64)
+  if r:status=data.maps[g][r.mapId].name+"   /   "+str(r.members.size())+" of 9 players"
+  label(status,x+21,551,398,39,17,white)
+  var enter=button("JOIN LIVE" if live else "ENTER ROOM",x+18,612,197 if live else 394,send.bind({"type":"join","game":g}),true,r!=null and r.members.size()<9,64)
+  enter.get_theme_stylebox("normal").bg_color=Color(game.color)
   if live:
    button("WATCH",x+221,612,90,send.bind({"type":"watch","game":g}),false,true,64)
    button("NEXT",x+317,612,95,send.bind({"type":"queue","game":g}),false,true,64)

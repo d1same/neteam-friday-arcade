@@ -31,6 +31,20 @@ const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0]
   if (url === '/favicon.ico') {res.writeHead(204);return res.end()}
   if (url === '/health') return res.end('ok')
+  if (!practice && url === '/arcade.json') {
+    const params = new URLSearchParams(req.url.slice(url.length))
+    const game = params.get('game')
+    const online = [...users.values()].filter(u=>u.ws?.readyState===1).length
+    const state = [...rooms.values()].map(r=>({game:r.game, playing:!!r.match, seats:r.members.length}))
+    const result = { online, rooms:state }
+    if (game==='all' || rooms.has(game)) {
+      const week = params.get('period')==='week'
+      result.board = scores.read(game==='all'?'':game,week,false).board.slice(0,10)
+        .map(({name,played,wins,xp})=>({name,played,wins,xp}))
+    }
+    res.writeHead(200, {'Content-Type':'application/json','Cache-Control':'no-store'})
+    return res.end(JSON.stringify(result))
+  }
   if (!practice && url === '/clients.json') {
     const available = name => !!statSync('downloads/' + name, {throwIfNoEntry:false})?.size
     res.writeHead(200, {'Content-Type':'application/json', 'Cache-Control':'no-store'})
@@ -81,7 +95,7 @@ const server = http.createServer((req, res) => {
     return createReadStream(path).pipe(res)
   }
   const mime = types[extname(file)]
-  if (practice || !['index.html','credits.txt','company.png','vanguard.webp','condensed.woff2'].includes(file) || !mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
+  if (practice || !['index.html','credits.txt','company.png','vanguard.webp','apex.webp','orbit.webp','condensed.woff2','inter.woff2','home.css','home.js'].includes(file) || !mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
     res.writeHead(404)
     return res.end()
   }
@@ -98,7 +112,7 @@ const server = http.createServer((req, res) => {
   const etag = 'W/"' + info.size + '-' + info.mtimeMs + '"'
   res.setHeader('Vary', 'Accept-Encoding')
   res.setHeader('ETag', etag)
-  res.setHeader('Cache-Control', mime.startsWith('text/') ? 'no-cache' : 'public,max-age=86400')
+  res.setHeader('Cache-Control', (mime.startsWith('text/') || file==='home.js') ? 'no-cache' : 'public,max-age=86400')
   if (req.headers['if-none-match'] === etag) {
     res.writeHead(304)
     return res.end()
