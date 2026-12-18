@@ -72,7 +72,7 @@ test('nine independent clients join, start, move, reconnect and leave all three 
       const notLive = wait(extra, (d) => d.type === 'error')
       send(extra, { type: 'watch', game })
       await notLive
-      const mapId = { pulse: 'reactor', apex: 'pass', orbit: 'eye' }[game]
+      const mapId = { pulse: 'reactor', apex: 'neon', orbit: 'eye' }[game]
       const all = Promise.all(
         sockets
           .slice(0, 9)
@@ -89,6 +89,7 @@ test('nine independent clients join, start, move, reconnect and leave all three 
       send(sockets[1], { type: 'ping' })
       await ping
       send(host, { type: 'map', mapId: 'constructor' })
+      if (game !== 'pulse') send(host, { type: 'map', mapId: game === 'apex' ? 'pass' : 'channel' })
       const starts = Promise.all(sockets.slice(0, 9).map((ws) => wait(ws, (d) => d.type === 'start')))
       const frames = Promise.all(sockets.slice(0, 9).map((ws) => wait(ws, (d) => d.type === 'frame')))
       send(host, { type: 'start' })

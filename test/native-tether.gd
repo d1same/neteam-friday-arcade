@@ -1,0 +1,39 @@
+extends SceneTree
+# Exercise the real first-person muzzle, third-person skeleton and moving cable.
+func _initialize():call_deferred("run")
+func run():
+ var w=load("res://world.gd").new()
+ root.add_child(w)
+ w.game="pulse"
+ w.add_child(w.cam)
+ w.carbine()
+ var p={"id":"me","name":"QA","avatar":0,"x":0.,"y":0.,"z":0.,"vx":0.,"vy":0.,"vz":0.,"yaw":0.,"pitch":0.,"dead":0,"cool":0.,"hook":[1.,1.57,2.]}
+ var q=p.duplicate(true)
+ q.id="other"
+ q.avatar=3
+ q.z=5.
+ var f={"players":[p,q]}
+ for i in 2500:
+  q.vx=10.*sin(i*.12)
+  q.yaw=i*.04
+  q.pitch=sin(i*.02)
+  q.hook=[sin(i*.026)*5.,1.57,-5.]
+  p.hook=[0.,1.57,1.5+abs(sin(i*.013))*65.]
+  w.update_frame(f,p,1./60.,i%120<36)
+  var a=w.actors.other
+  if a.emitter.global_position.distance_to(a.root.position)>2.2:
+   printerr("Emitter left player at ",i);quit(1);return
+  for cable in [a.cable,w.own_cable]:
+   var basis=cable.global_transform.basis
+   if not basis.is_finite() or basis.x.length()>.0181 or basis.y.length()>.0181:
+    printerr("Oversize hook at ",i);quit(1);return
+  for dot in w.sprites.values():
+   if not dot.visible:continue
+   var projected=dot.scale.x/(2.*tan(deg_to_rad(w.cam.fov)*.5)*w.cam.global_position.distance_to(dot.global_position))
+   if not is_finite(projected) or projected>.0481:
+    printerr("Oversize hook marker at ",i);quit(1);return
+ w.tether(w.own_cable,Vector3.ZERO,{"hook":[0,0,0]},.01)
+ if w.own_cable.visible:printerr("Stale cable");quit(1);return
+ print("Verified 2500 first-person and remote hook frames")
+ w.free()
+ quit()

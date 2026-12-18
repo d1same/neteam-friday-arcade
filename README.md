@@ -6,11 +6,11 @@ A Windows x64 game client for the Neteam Solutions LAN. The native Godot applica
 
 Visit your LAN server from a Windows 10 or 11 PC with .NET Framework 4.8 and an OpenGL 3.3 driver. Run **Install for Windows** while connected to the LAN. The alternative **Offline MSI** contains all game files. Setup creates Desktop and Start menu shortcuts. You can uninstall from Windows Installed apps.
 
-Update all players and spectators to 3.2 before the next LAN session. Older clients can still access the update and profile linking screens. Accept the update offered at startup. Leave the old installation in place. For subsequent releases the app checks at launch or under **Settings → Check for updates**. The installer is tied to a specific server address and release key.
+Update all players and spectators to 3.2.1 before the next LAN session. Older clients can still access the update and profile linking screens. Accept the update offered at startup. Leave the old installation in place. For subsequent releases the app checks at launch or under **Settings → Check for updates**. The installer is tied to a specific server address and release key.
 
 The web page only serves downloads and account linking. To transfer a browser profile, use **Link my old player** in the original browser on the original LAN address, then enter the code in **Settings** in the Windows app within two minutes. To link a second native installation, use **Get code for another PC** on the first. Codes move access to the existing identity and do not merge separate histories. The old Windows WebView profile is separate. Version 3 starts a new native profile unless linked.
 
-In **Settings** choose your name and character, aim sensitivity, vertical inversion, volume and quality. Adaptive changes rendering scale with measured frame rate. Economy uses a lower internal resolution. High adds multisampling. Press F for full screen, M to mute, Tab for scores or Esc for match options.
+In **Settings** choose your name and character, aim sensitivity, vertical inversion, volume and quality. Adaptive changes rendering scale with measured frame rate. Economy uses a lower internal resolution. High adds multisampling. The game opens fullscreen by default starting in 3.2.1. Press F or use the Full Screen setting to switch modes and save that choice for the next launch. Press M to mute, Tab for scores or Esc for match options.
 
 ## Play with colleagues
 
@@ -19,8 +19,10 @@ In **Settings** choose your name and character, aim sensitivity, vertical invers
 | Game | Controls | Maps |
 | --- | --- | --- |
 | Pulse Arena | WASD, mouse aim, left click fire, right click grapple, Q sight, Space jump, Shift dash, E upload | Airgap, Skybridge, Pulse Plaza, Ice Station, Breakwater |
-| Apex Rush | W accelerate, S brake, A/D steer, Space drift, Shift nitro, E or click to use a gadget | Three circuits with gates, barriers, slicks and jump ramps |
-| Void Shift | Mouse aim, W/S forward and reverse, A/D strafe, left click fire, Space hold and release charge, Shift dash, E reflect | Outer Belt, Twin Rift, The Eye |
+| Apex Rush | W accelerate, S brake, A/D steer, Space drift, Shift nitro, E or click to use a gadget | Sunset Coast and Neon Run |
+| Void Shift | Mouse aim, W/S forward and reverse, A/D strafe, left click fire, Space hold and release charge, Shift dash, E reflect | Outer Belt and The Eye |
+
+Glacier Pass and Twin Rift have been retired. Their match records remain in the standings.
 
 Pulse supports free-for-all, team tag, capture the flag and relay siege. Pulse cover, laser shots and grapples share the same rounded boundaries.
 

@@ -18,6 +18,7 @@ var data
 var ui=Control.new()
 var sound=preload("res://sound.gd").new()
 var cfg=ConfigFile.new()
+var profile_path="user://profile.cfg"
 var server="http://127.0.0.1:4802"
 var version="dev"
 var socket
@@ -76,7 +77,7 @@ func _ready():
  for arg in OS.get_cmdline_user_args():
   if arg.begins_with("--server="):server=arg.substr(9)
   if arg.begins_with("--version="):version=arg.substr(10)
- cfg.load("user://profile.cfg")
+ cfg.load(profile_path)
  key=pref("key",Crypto.new().generate_random_bytes(16).hex_encode())
  nickname=pref("name",OS.get_environment("USERNAME").left(16))
  if nickname.is_empty():nickname="Player"
@@ -85,7 +86,10 @@ func _ready():
  sense=pref("sense",1.0)
  invert=pref("invert",false)
  quality=pref("quality",1)
- if pref("full",false):DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+ # Older builds auto-saved "full" even when nobody chose a window mode.
+ # Only a deliberate F / Settings action overrides the new launch default.
+ if pref("launch_fullscreen",true) and not "--windowed" in OS.get_cmdline_args():
+  DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
  var layer=CanvasLayer.new()
  add_child(layer)
  layer.add_child(ui)
@@ -98,9 +102,9 @@ func _ready():
 func pref(k,v):
  return cfg.get_value("user",k,v)
 func save():
- var opts={"key":key,"name":nickname,"avatar":avatar,"volume":volume,"sense":sense,"invert":invert,"quality":quality,"full":DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN}
+ var opts={"key":key,"name":nickname,"avatar":avatar,"volume":volume,"sense":sense,"invert":invert,"quality":quality}
  for k in opts:cfg.set_value("user",k,opts[k])
- cfg.save("user://profile.cfg")
+ cfg.save(profile_path)
  sound.set_level(0 if muted else volume)
 func dial():
  if socket:socket.close()
@@ -380,7 +384,7 @@ func settings():
  label("VIDEO & INPUT",750,203,600,60,30,ice,0,true)
  for i in 3:
   button(["ECONOMY","ADAPTIVE","HIGH"][i],750+i*204,268,195,func():quality=i;save();paint(),quality==i)
- button("FULL SCREEN   /   F",750,334,293,fullscreen,pref("full",false))
+ button("FULL SCREEN   /   F",750,334,293,fullscreen,DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN)
  button("INVERT MOUSE Y",1055,334,293,func():invert=not invert;save();paint(),invert)
  for i in 2:
   var s=HSlider.new()
@@ -400,7 +404,9 @@ func update_check():
  var app=OS.get_executable_path().get_base_dir().get_base_dir()+"/NeteamArcade.exe"
  if not FileAccess.file_exists(app) or OS.create_process(app,["--check",str(OS.get_process_id())])<=0:alert("Update checks require the installed Windows app.")
 func fullscreen():
- DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
+ var enable=DisplayServer.window_get_mode()!=DisplayServer.WINDOW_MODE_FULLSCREEN
+ DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if enable else DisplayServer.WINDOW_MODE_WINDOWED)
+ cfg.set_value("user","launch_fullscreen",enable)
  save()
  if not world:paint()
 func board():
@@ -423,7 +429,8 @@ func board():
  for j in mini(8,scores.get("history",[]).size()):
   var m=scores.history[j]
   var who=m.results[0].name if m.results.size() else "-"
-  label(data.maps[m.game][m.mapId].name+"    /    "+who,963,330+j*42,406,38,17,white)
+  var title=data.maps[m.game].get(m.mapId,{}).get("name",data.archived.get(m.mapId,"Legacy map"))
+  label(title+"    /    "+who,963,330+j*42,406,38,17,white)
 func results():
  label("MATCH RESULTS",54,104,1250,76,52,white,0,true)
  box(54,189,1330,505,shade)

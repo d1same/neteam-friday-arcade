@@ -92,7 +92,7 @@ test('crossing a gate boosts the correct lane only once, a miss slows the driver
   for (const who of [p, q]) drive(who, { ...empty(), x: 1 })
   assert.ok(p.ice && !q.ice && Math.abs(p.side) < Math.abs(q.side))
 })
-test('every map supports a nine-player simulation and all three racing circuits can finish', () => {
+test('every map supports a nine-player simulation and all active racing circuits can finish', () => {
   for (const [game, selection] of Object.entries(maps))
     for (const mapId of Object.keys(selection)) {
       const m = createMatch(game, roster, mapId)

@@ -370,8 +370,7 @@ func band(a,b,y,h,tint,freq):
  add_child(node)
 func circuit():
  var L=level.length
- var ice=map_id=="pass"
- var tone=cyan if ice else "#ff449a" if night else gold
+ var tone="#ff449a" if night else gold
  band(-9,9,0,0,"asphalt:3:1",round(L/6.))
  for s in [-1,1]:
   band(9*s,15*s,-.02,0,"cement",107)
@@ -389,19 +388,8 @@ func circuit():
   for i in int(L/20):
    var d=i*20.
    var angle=point(d).y+s*PI*.5
-   if not ice and (s==1 or night):
+   if s==1 or night:
     skyline(road(d,s*22),angle,19.92,rng.randf_range(14,68) if night else rng.randf_range(9,24),"brick" if i%3==0 else "facade")
-   elif ice:
-    var u=road(d,s*32,-3)
-    part(self,"basalt",u,Vector3(27,rng.randf_range(22,58),26),Vector3(.15,rng.randf(),-.14),"orb")
-    part(self,"#e2ecf9",road(d,s*18,-2.26),Vector3(14,7,29),Vector3(0,angle+PI*.5,0),"orb")
-    for n in 5:
-     var pos=road(d+n*3,s*rng.randf_range(12.3,16.3))
-     part(self,black,pos+Vector3.UP*1.54,Vector3(.29,3.1,.29))
-     for h in 5:
-      var rad=3.2-h*.53
-      part(self,"#285353",pos+Vector3.UP*(2.62+h*1.2),Vector3(rad,2.42,rad),Vector3.ZERO,"orb")
-      part(self,"#f4fdff",pos+Vector3.UP*(3.11+h*1.2),Vector3(rad*.95,1.74,rad*.95),Vector3.ZERO,"orb")
    else:
     var p=road(d,s*12.3)
     part(self,"#5a463a",p+Vector3.UP*4,Vector3(.39,8.8,.39),Vector3(0,0,.075),"tube")
@@ -410,7 +398,10 @@ func circuit():
      var b=Vector3(sin(yaw),0,cos(yaw))
      for k in 4:part(self,"#365938",p+Vector3(-.32,8.16+sin(k*.92)*.53-.2*k,0)+b*k*.82,Vector3(.72-.09*k,.12,1.23),Vector3(.43*k-.52,yaw,.18),"orb")
  if map_id=="coast":
-  part(self,"#236384",Vector3(0,-4,0),Vector3(1270,.05,1270))
+  var sea=part(group(self),"#236384",Vector3(0,-4,0),Vector3(1270,1270,1),Vector3(-PI/2,0,0),"panel")
+  sea.cast_shadow=0
+  sea.material_override=ShaderMaterial.new()
+  sea.material_override.shader=preload("res://water.gdshader")
  for i in 4:
   var d=L*i/4
   var r=Vector3(0,point(d).y,0)
@@ -450,15 +441,10 @@ func sector():
  var back=part(cam,level.sky,Vector3(0,0,-127),Vector3(145,81,1),Vector3(0,0,PI if map_id=="eye" else 0.0),"panel")
  displays.stars=back
  if map_id=="eye":
-  for i in 6:
-   part(self,"+#ef6429" if i%2 else "#3c4c69",Vector3(0,-15-i*.3,0),Vector3.ONE*(24+i*3.3),Vector3(.74,0,-.19),"ring")
- elif map_id=="channel":
-  for s in [-1,1]:
-   for i in 29:
-    var pos=Vector3((i-14)*5,-9,s*level.halfZ*.51)
-    part(self,"cladding",pos,Vector3(4.84,1.21,1.55))
-    part(self,"+#5dbbeb",pos+Vector3(0,.67,.59*s),Vector3(4.25,.071,.125))
-    for k in 4:part(self,"#214477",pos+Vector3((k-1.5)*1.14,.09,s*3.86),Vector3(1.051,.12,5.76),Vector3(.17,0,.23))
+  var disc=part(group(self),"#170c1c",Vector3(0,-14,0),Vector3(53,37,1),Vector3(-PI/2,0,-.27),"panel")
+  disc.cast_shadow=0
+  disc.material_override=ShaderMaterial.new()
+  disc.material_override.shader=preload("res://eye.gdshader")
  back.material_override.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
  for i in 650:
   var f=rng.randf_range(.022,.095)
@@ -484,8 +470,16 @@ func sector():
   for i in range(-10,11):
    if abs(i)>1:
     part(self,"#2f507b",center+Vector3(0,0,i*1.68),Vector3(4.73,.45,1.59))
-    part(self,"#acbed9",center+Vector3(0,.25,i*1.68),Vector3(.18,.23,1.59))
-  var notice=text3(self,"NETEAM SOLUTIONS",center+Vector3.UP*.42,.61,"#ecfcff")
+    var panel=center+Vector3(0,.25,i*1.68)
+    for j in [-1,0,1]:
+     part(self,"#8da3b1",panel+Vector3(j*1.33,0,0),Vector3(.041,.03,1.58))
+    part(self,"#576588",panel,Vector3(4.71,.03,.05))
+  for j in [-1,1]:
+   part(self,"cladding",center+Vector3(j*2.47,.1,0),Vector3(.2,.22,35.25))
+   part(self,"+"+tone,center+Vector3(j*2.47,.25,0),Vector3(.074,.13,3.14))
+  part(self,"cladding",center,Vector3(6,1,6),Vector3.ZERO,"tube")
+  part(self,"#142130",center+Vector3.UP*.51,Vector3(5.6,.06,5.6),Vector3.ZERO,"tube")
+  var notice=text3(self,"NETEAM SOLUTIONS",center+Vector3.UP*.63,.61,"#ecfcff")
   notice.rotation.x=-PI/2
  for i in level.pickups.size():
   var p=level.pickups[i]
@@ -645,7 +639,8 @@ func pose(a,p,dt):
  a.laser.material_override.set_shader_parameter("flash",a.runner.rifle_kick*2.)
 func line_between(o,start,end,width):
  var diff=end-start
- if diff.length()<.01:return
+ o.visible=diff.is_finite() and diff.length_squared()>=.0001
+ if not o.visible:return
  var up=Vector3.RIGHT if abs(diff.normalized().y)>.99 else Vector3.UP
  o.global_transform=Transform3D(Basis.looking_at(diff.normalized(),up).scaled_local(Vector3(width,width,diff.length())),(start+end)*.5)
 func beam(e,local):
@@ -703,10 +698,20 @@ func draw_ray(ray):
 func tether(cable,start,q,width):
  var v=q.hook
  var end=Vector3(v[0],v[1],v[2])
- cable.visible=true
- line_between(cable,start,end,width)
- prop("hook"+q.id,"+"+gold,end,Vector3.ONE*.39)
- prop("pulse"+q.id,"+#ffffff",start.lerp(end,fmod(elapsed*1.86,1)),Vector3.ONE*.064)
+ # Limit the projected sizes when a grapple sweeps through the camera.
+ # The actual tether still runs from the emitter to the server's anchor.
+ cable.visible=false
+ if not start.is_finite() or not end.is_finite() or start.distance_squared_to(end)<.0001:return
+ var eye=cam.global_position
+ var nearest=Geometry3D.get_closest_point_to_segment(eye,start,end)
+ var span=2.*tan(deg_to_rad(cam.fov)*.5)
+ var thickness=minf(width,eye.distance_to(nearest)*span*.012)
+ if thickness>.00001:line_between(cable,start,end,thickness)
+ var spark=start.lerp(end,fmod(elapsed*1.86,1))
+ var anchor_diameter=minf(.39,eye.distance_to(end)*span*.048)
+ var spark_diameter=minf(.064,eye.distance_to(spark)*span*.02)
+ if anchor_diameter>.0001:prop("hook"+q.id,"+"+gold,end,Vector3.ONE*anchor_diameter)
+ if spark_diameter>.0001:prop("pulse"+q.id,"+#ffffff",spark,Vector3.ONE*spark_diameter)
 func prop(key,color,pos,size,kind="orb"):
  var o=sprites.get(key)
  if not o:

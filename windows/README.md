@@ -14,7 +14,7 @@ Use Windows x64, PowerShell 7, Node 24 x64, .NET Framework 4.8 and a recent .NET
 ```powershell
 npm ci
 npm test
-pwsh -File windows/build.ps1 -Server http://arcade.lan:4802 -Version 3.2.0
+pwsh -File windows/build.ps1 -Server http://arcade.lan:4802 -Version 3.2.1
 pwsh -File windows/verify.ps1 -BuildDir 'windows/out/<version-guid>'
 ```
 

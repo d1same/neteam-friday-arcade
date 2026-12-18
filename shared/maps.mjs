@@ -286,7 +286,10 @@ export const circuits = {
     ],
   ),
 }
-export const maps = { pulse: arenas, apex: circuits, orbit: fields }
+// Retain names for existing standings and layouts for historical replays.
+export const archived = { pass: circuits.pass.name, channel: fields.channel.name }
+const active = (levels) => Object.fromEntries(Object.entries(levels).filter(([id]) => !Object.hasOwn(archived, id)))
+export const maps = { pulse: arenas, apex: active(circuits), orbit: active(fields) }
 export const legacyMap = { pulse: 'plaza', apex: 'coast', orbit: 'belt' }
 export function nextGate(track, s) {
   let next

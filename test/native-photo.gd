@@ -6,6 +6,7 @@ func run():
  var frames=JSON.parse_string(FileAccess.get_file_as_string("res://frames.json"))
  for key in frames:
   var f=frames[key]
+  if not data.maps[f.game].has(key):continue
   var arena=load("res://world.gd").new()
   root.add_child(arena)
   arena.build(data,f,1)

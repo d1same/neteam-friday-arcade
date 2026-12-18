@@ -43,10 +43,16 @@ func pos(id):return sk.get_bone_global_pose(id).origin
 func chain(a,b,c):
  var i=bones[a];var j=bones[b];var k=bones[c]
  return {"base":i,"mid":j,"end":k,"upper":pos(i).distance_to(pos(j)),"lower":pos(j).distance_to(pos(k))}
+# IK supplies a world-space orientation. Write only a unit rotation on
+# the local bone so a tiny error can never rescale descendants.
+func orient(id,desired):
+ var parent=sk.get_bone_parent(id)
+ if parent>=0:
+  var axes=sk.get_bone_global_pose(parent).basis.orthonormalized()
+  desired=axes.transposed()*desired
+ sk.set_bone_pose_rotation(id,desired.orthonormalized().get_rotation_quaternion().normalized())
 func rotate_bone(id,rot):
- var t=sk.get_bone_global_pose(id)
- t.basis=rot*t.basis
- sk.set_bone_global_pose(id,t)
+ orient(id,rot*sk.get_bone_global_pose(id).basis)
 func point_at(id,child,goal):
  var a=pos(id)
  var old=(pos(child)-a).normalized()
@@ -85,13 +91,15 @@ func update(a,p,dt):
  var bounce=sin(phase*TAU*2.-.9)
  var sway=sin(phase*TAU)*.022*steps
  var drop=.032+.056*weight+touchdown+.021*steps*bounce
- # Idle supplies natural breathing and fingers. Always overwrite the clip's
- # world translation before applying the gait, including while blending.
+ # Idle has unkeyed channels. Rebuild from rest, never from last frame's IK.
+ sk.reset_bone_poses()
  anim.advance(dt)
- var root=sk.get_bone_global_pose(bones.Hips)
- root.origin=Vector3(sway,pelvis_y-drop,0.)
- root.basis=Basis(Vector3.UP,sin(phase*TAU)*steps*.14)*root.basis
- sk.set_bone_global_pose(bones.Hips,root)
+ var pelvis=bones.Hips
+ var offset=Vector3(sway,pelvis_y-drop,0.)
+ var parent=sk.get_bone_parent(pelvis)
+ if parent>=0:offset=sk.get_bone_global_pose(parent).affine_inverse()*offset
+ sk.set_bone_pose_position(pelvis,offset)
+ rotate_bone(pelvis,Basis(Vector3.UP,sin(phase*TAU)*steps*.14))
  var lean=clampf(vel.x*.009-turn*.017,-.16,.16)
  aim=lerpf(aim,clampf(p.pitch,-1.18,1.18),chase)
  rotate_bone(bones.Spine,Basis.from_euler(Vector3(.057+weight*.088-aim*.17,-.12*steps*sin(phase*TAU),-lean)))
@@ -125,9 +133,7 @@ func update(a,p,dt):
   var fly=Vector3(.134*s,ankle+(.31 if raised else .17),(.193 if raised else -.31)-.194*cable)
   foot=foot.lerp(fly,airborne)
   solve(limb.leg,foot,Vector3(s*.16,0,1))
-  var ankle_pose=sk.get_bone_global_pose(limb.leg.end)
-  ankle_pose.basis=Basis(Vector3.RIGHT,.42*lift*steps+.33*airborne)*limb.foot
-  sk.set_bone_global_pose(limb.leg.end,ankle_pose)
+  orient(limb.leg.end,Basis(Vector3.RIGHT,.42*lift*steps+.33*airborne)*limb.foot)
   var grip=Vector3(.069,-.117,.167) if s>0 else Vector3(-.044,-.125,-.086)
   solve(limb.arm,a.rifle.position+a.rifle.basis*grip,Vector3(s*.6,-1,-.36))
   # Orient the palm from the knuckle plane rather than the forearm axis.
