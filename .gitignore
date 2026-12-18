@@ -8,3 +8,14 @@ sdk/
 downloads/*
 !downloads/.keep
 windows/out/
+native/art/
+native/.godot/
+native/content.json
+native/**/*.import
+native/*.uid
+native/audio/*.wav
+!native/audio/rpm.wav
+native/models/*.webp
+native/models/*.png
+native/models/*.jpg
+native/normal/

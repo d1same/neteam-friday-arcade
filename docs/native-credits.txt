@@ -1,0 +1,23 @@
+Neteam Solutions / Neteam Arcade
+
+CarConcept, model and textures by Eric Chadwick, copyright 2024 Darmstadt Graphics Group GmbH.
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Simplified exterior, changed paint and glass, removed interior and license plate. Trademarks excluded.
+
+Microsoft Rocketbox characters, adapted from Rohit Biradar's avatar-studio.
+https://github.com/memoriesrohit/avatar-studio
+Original outfits, body and hair with a subset of animations. See rocketbox.md and avatar-studio.txt.
+
+Sound samples from Kenney (CC0 1.0), layered, pitched and mixed in the engine.
+https://kenney.nl/assets/impact-sounds
+https://kenney.nl/assets/sci-fi-sounds
+https://kenney.nl/assets/interface-sounds
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Engine loop by domasx2, sourced from a public domain car recording. CC0.
+https://opengameart.org/content/racing-car-engine-sound-loops
+
+Godot Engine 4.5.1. See license.txt and copyright.txt.
+Node.js and ws. See node-license.txt and ws-license.txt.
+Barlow Condensed, Inter and earlier components listed in ThirdParty.txt.

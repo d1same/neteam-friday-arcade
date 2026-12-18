@@ -1,29 +1,51 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0b0d11" />
-    <title>Neteam Solutions · Arcade</title>
-    <link rel="icon" href="/mark.svg" />
-    <link rel="preload" as="font" type="font/woff2" href="/condensed.woff2" crossorigin />
-    <link rel="stylesheet" href="/main.css" />
-    <script type="module" src="/main.js"></script>
-  </head>
-  <body>
-    <header>
-      <div class="wrap top">
-        <button class="brand" data-page="Lobby">
-          <img class="wordmark" src="/company.png" alt="Neteam Solutions" /><span>ARCADE</span>
-        </button>
-        <nav aria-label="Main"></nav>
-        <div class="options"></div>
-      </div>
-    </header>
-    <main class="wrap"></main>
-    <footer class="wrap"><span>Neteam Solutions</span><span class="server"></span></footer>
-    <dialog></dialog>
-    <section id="stage" hidden></section>
-    <div id="toast" role="status"></div>
-  </body>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neteam Solutions | Arcade for Windows</title>
+<style>
+@font-face{font-family:race;src:url(/condensed.woff2)}
+*{box-sizing:border-box}body{margin:0;background:#050c18;color:#f5f9ff;font:17px/1.6 system-ui,sans-serif}
+main{min-height:100svh;padding:6vh 8vw;display:flex;align-items:center;position:relative;isolation:isolate}
+main:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#050c18 7%,#050c18eb 32%,#050c1822 85%),linear-gradient(0deg,#050c18,transparent 35%),url(/vanguard.webp) 70% center/cover}
+section{max-width:580px}img{width:200px;background:white;border-radius:7px;padding:12px;margin-bottom:5vh}
+small{display:block;font-weight:700;letter-spacing:2px;color:#74e6f6}
+h1{font:clamp(74px,9vw,150px)/.88 race,sans-serif;margin:.13em 0 .22em}
+p{color:#cfdeec;text-wrap:pretty}a,button{color:#eef6fc;font:22px race,sans-serif;display:inline-block;text-decoration:none;padding:15px 21px;border-radius:6px;background:#213951;border:0;cursor:pointer;margin:5px 8px 5px 0}a:first-child{color:#071323;background:#ffba4a}a:hover,button:hover{background:white;color:#071323}footer{font-size:14px;color:#b5c8dc}output{display:block;color:#ffba4a}
+@media(max-width:720px){main:before{opacity:.45}main{padding:30px}}
+</style>
+<main><section>
+<img src="/company.png" alt="Neteam Solutions">
+<small>OFFICE LAN &nbsp; / &nbsp; WINDOWS x64</small>
+<h1>NETEAM<br>ARCADE</h1>
+<p>Choose your crew in Pulse Arena, chase a podium in Apex Rush or fight for the flag in Void Shift. Join up to nine players on the office network or train offline.</p>
+<div id="download">Checking the local release…</div>
+<p id="details"></p>
+<footer>Open Neteam Arcade from the Start menu. The app checks for updates on launch and in Settings. Keep the LAN connection open during setup.</footer>
+<button hidden id="pair" style="display:none">LINK MY OLD PLAYER</button><output id="status" aria-live="polite"></output>
+</section></main>
+<script>
+const area=document.querySelector('#download'), details=document.querySelector('#details'), pair=document.querySelector('#pair'), note=document.querySelector('#status')
+fetch('/release.json',{cache:'no-store'}).then(r=>r.json()).then(r=>{
+ area.innerHTML='<a href="/NeteamArcadeSetup.exe">INSTALL FOR WINDOWS</a><a href="/NeteamArcade.msi">OFFLINE MSI</a>'
+ details.textContent='Version '+r.version+'   /   Windows 10 or 11   /   OpenGL 3.3'
+}).catch(()=>area.textContent='The Windows package has not been published to this server.')
+let ws
+if(/^[a-f0-9]{32}$/.test(localStorage.arcadeKey)){
+ pair.hidden=false;pair.style.display='inline-block'
+ pair.onclick=()=>{
+  if(ws)ws.close()
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
+  ws.onopen=()=>ws.send(JSON.stringify({type:'hello',key:localStorage.arcadeKey,name:localStorage.arcadeName,avatar:Number(localStorage.arcadeAvatar||0)}))
+  ws.onmessage=e=>{
+   const d=JSON.parse(e.data)
+   if(d.type==='welcome')ws.send('{"type":"pairCode"}')
+   if(d.type==='pairCode')note.textContent='Enter '+d.code+' in Settings within two minutes. Keep this tab open.'
+   if(d.type==='error')note.textContent=d.message
+   if(d.type==='replaced')note.textContent='Profile opened in the app.'
+  }
+  ws.onerror=()=>note.textContent='Connection lost. Try again on the office LAN.'
+ }
+}
+</script>
 </html>

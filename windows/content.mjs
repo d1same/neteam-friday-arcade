@@ -1,0 +1,18 @@
+import {maps,gameModes,flightField,sites} from '../shared/maps.mjs'
+import {games} from '../shared/world.mjs'
+import {copyFileSync,writeFileSync,mkdirSync} from 'node:fs'
+import {build} from 'esbuild'
+const dir='native/art'
+mkdirSync(dir,{recursive:true})
+for(const name of ['company.png',...'facade skyline orbital galaxy harbor ridge midnight coast vanguard apex orbit cladding asphalt deck cement basalt freight visor crew'.split(' ').map(n=>n+'.webp')])copyFileSync('public/'+name,dir+'/'+name)
+for(const [k,track] of Object.entries(maps.apex)){
+ track.path=Array.from({length:1400},(_,i)=>{
+   const {x,z,angle}=track.road(i*track.length/1400)
+   return [x,z,angle].map(x=>+x.toFixed(5))
+ })
+}
+for(const group of Object.values(maps))for(const id in group)copyFileSync('public/map-'+id+'.webp',dir+'/'+id+'-map.webp')
+for(const id of Object.keys(maps.orbit))maps.orbit[id].sizes=Array.from({length:9},(_,i)=>{const {halfX,halfZ,rocks,pickups}=flightField(id,i+1);return {halfX,halfZ,rocks,pickups}})
+for(const [folder,file] of [['@fontsource-variable/inter/files','inter-latin-wght-normal'],['@fontsource/barlow-condensed/files','barlow-condensed-latin-800-italic']])copyFileSync('node_modules/'+folder+'/'+file+'.woff2',dir+'/'+file.split('-')[0]+'.woff2')
+writeFileSync('native/content.json',JSON.stringify({games,maps,modes:gameModes,sites}))
+await build({entryPoints:['server/index.mjs'],platform:'node',format:'cjs',bundle:true,outfile:'windows/out/practice.cjs',minify:true})

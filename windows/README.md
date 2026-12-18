@@ -1,21 +1,33 @@
 # Windows release operations
 
-Use a Windows build account with Node 24, PowerShell 7, .NET Framework 4.8, a recent .NET SDK and a working NuGet source. Build from a local copy of the repository. Use the same stable LAN origin that players use to open the game. For a first release only, initialize the Windows signing key.
+Use Windows x64, PowerShell 7, Node 24 x64, .NET Framework 4.8 and a recent .NET SDK. Build from a clean local checkout. The release is specific to the supplied HTTP or HTTPS origin.
+
+## Toolchain
+
+1. Use [Godot 4.5.1 stable](https://godotengine.org/download/archive/4.5.1-stable/) for Windows x64, standard edition. Extract both the editor and console wrapper directly under sdk/godot.
+2. In the corresponding export_templates.tpz ZIP archive, extract templates/windows_release_x86_64.exe as sdk/godot/native.exe. Include Godot's license.txt and copyright.txt in sdk/godot. Check the editor ZIP and template archive against the official SHA512-SUMS.txt.
+3. Copy the license for the exact installed [Node distribution](https://github.com/nodejs/node/blob/v24.17.0/LICENSE) to sdk/node-license.txt. The packager uses that node.exe for offline practice. WiX 4.0.6 is installed locally under sdk/wix when absent.
+4. Use npm ci. The optimized GLBs and samples are tracked. To regenerate the GLBs only, place the upstream files listed in the credits in sdk/ using the names in windows/optimize.mjs. Run that tool in an isolated Node environment with @gltf-transform/core, extensions and functions 4.2.1 and meshoptimizer 0.24.0.
+
+## Build and verify
 
 ```powershell
 npm ci
-pwsh -File windows/build.ps1 -Server http://arcade.lan:4802 -Version 2.0.0 -InitializeSigningKey
+npm test
+pwsh -File windows/build.ps1 -Server http://arcade.lan:4802 -Version 3.0.0
+pwsh -File windows/verify.ps1 -BuildDir 'windows/out/<version-guid>'
 ```
 
-For future releases, increase the three-part version and **omit** `-InitializeSigningKey`. The script uses the current Windows user's RSA key container `NeteamArcadeReleaseV2`. Protect this account and back up the signing key using your organization's secure key backup process before retiring the build machine. Changing the key requires a trusted manual reinstall. Never put private keys in the repository, Docker image or downloads.
+For a completely new signing identity only, pass -InitializeSigningKey once. The Windows user RSA key container is NeteamArcadeReleaseV2. Keep that account and a secure backup of the key. Never publish the private key. Increasing the three-part release version and reusing the key is required for automatic upgrades.
 
-The release script pins the WebView2 SDK archive by SHA-256, uses WiX to build a single per-user MSI with an embedded cabinet, then embeds it in a Windows EXE. Package upgrades use one UpgradeCode and remove the old product after InstallInitialize. Windows Installer can roll back failed installation transactions. The setup EXE checks Windows architecture, waits for the previous process during an update and launches the game after success. Local preferences and device identity live in the WebView2 profile under `%LOCALAPPDATA%\Neteam Solutions\Arcade`. Ranked and online practice scores stay in the server's SQLite database.
+The build exports the Godot pack and release template, generated map data, baked normal maps, audio and an isolated practice bundle. The WiX per-user MSI keeps the existing upgrade family and uses an upgrade transaction with rollback. The small setup EXE pins the full package SHA-256, downloads it with a progress bar and launches Windows Installer after verification. The signed release manifest pins the setup EXE. This keeps updates within the earlier client's download limit. The signature is for the app's updater. It does not provide Windows Authenticode publisher verification. Distribute the first installer from a trusted location.
 
-## Verify and publish
+The verification script checks the signature, rejects tampering, tests installation and upgrade with isolated product and component IDs, confirms the installed pack hash, checks downgrade rejection and removes the temporary product.
 
-1. Run `npm test`. Optionally pass `-TestClient` to the build to compile the separate hidden QA client in the output directory. It has a temporary profile and never ships in the MSI.
-2. Run `pwsh -File windows/verify.ps1 -BuildDir <build-output-directory>` on a test account. This checks the embedded MSI, signed manifest and rejection of altered bytes. It installs two isolated test products in order, checks downgrade rejection and removes them. Their product family, registry, program directory and shortcuts are unique.
-3. Publish **both** `downloads/NeteamArcadeSetup.exe` and `downloads/release.json` by rebuilding the local Docker image with `docker compose -f docker-compose.yml -f docker-compose.build.yml build`. These files are intentionally excluded from Git. Preserve the Compose project name and data volume. Wait for rooms to empty, then run `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --no-build --pull never --wait`. A generic registry image does not include the LAN artifacts.
-4. Verify `/health`, the installer SHA-256 against the manifest, and an in-app check. Keep the previous image for rollback. If a shipped client needs a fix, publish a higher version with the same key. Clients reject downgrades.
+For a rendering smoke test, copy test/native-smoke.gd to a disposable local directory outside the exported pack. In a temporary copy of the script replace res://../reports/ with an absolute, forward-slash output directory ending in /. Run the staged app/game/Arcade.exe with --resolution 1280x720 --script <absolute-script-path> --log-file <absolute-log-path>. This starts local practice and writes real frame captures and stereo float mix samples. Use a test Windows account. The editor-only native-photo.gd fixture expects exported match snapshots in res://frames.json. Test scripts are excluded from the shipped game.
 
-The updater checks an RSA/SHA-256 signature over the product, version and EXE digest using a public key embedded in the app. Downloads use the configured server only. A mismatch or unavailable server leaves the existing app in place. This is separate from Authenticode. Until your organization signs the installer with a trusted Windows publisher certificate, Windows can warn about the initial EXE. Use a trusted LAN distribution channel and verify the initial hash out of band. If adding Authenticode, sign before generating the signed manifest. Use a trusted private network for game traffic and pairing codes.
+## Publish
+
+Keep NeteamArcadeSetup.exe, NeteamArcade.msi and release.json together under downloads/. Verify the target LAN origin and build the Docker image locally. Check rooms for active and queued players before replacing the service. Preserve the Compose project name, ports and /data mapping. After deployment, check /health and compare the SHA-256 of both served installers with the verified build. Check the manifest signature against the previous release key. A generic image from CI excludes these site-specific files.
+
+Native settings and local practice data use %APPDATA%\Neteam Solutions\Arcade\Native. Server results live in the named SQLite volume. The prior WebView2 data directory is left intact. Browser profiles can issue a one-time code on the LAN download page. A Windows-only v2 identity is not imported automatically.

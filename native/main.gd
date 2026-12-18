@@ -1,0 +1,618 @@
+extends Node
+
+const face=preload("res://art/barlow.woff2")
+const body=preload("res://art/inter.woff2")
+const amber="#ffba4a"
+const ice="#6ae8fc"
+const white="#f1f6ff"
+const dim="#a1b6cd"
+const shade="#101e30ed"
+const dark="#070f1d"
+const titles=["Marcus","Sophia","Arjun","Mia","Priya","James","Aisha","Kenji","Olivia"]
+const controls={
+ "pulse":"WASD  Move    /    Mouse  Aim    /    Left  Fire    /    Right  Grapple    /    Q  Sight    /    Space  Jump    /    Shift  Dash    /    E  Upload",
+ "apex":"W  Accelerate    /    S  Brake    /    A D  Steer    /    Space  Drift    /    Shift  Nitro",
+ "orbit":"Mouse  Aim    /    W S  Forward & reverse    /    A D  Strafe    /    Left  Fire    /    Hold Space  Charge    /    Shift  Dash"
+}
+var data
+var ui=Control.new()
+var sound=preload("res://sound.gd").new()
+var cfg=ConfigFile.new()
+var server="http://127.0.0.1:4802"
+var version="dev"
+var socket
+var connected=false
+var link=""
+var offline=false
+var portfile=""
+var port=0
+var timer=0
+var retry=0
+var ping=0
+var me=""
+var nickname=""
+var avatar=0
+var key=""
+var quality=1
+var sense=1.0
+var invert=false
+var volume=.83
+var muted=false
+var page="lobby"
+var lobby={}
+var scores={}
+var week=false
+var solo=false
+var filter=""
+var result={}
+var notice=""
+var expire=0
+var banner
+var world
+var info={}
+var latest={}
+var previous={}
+var recv=0
+var follow=0
+var player={}
+var yaw=0.0
+var pitch=0.0
+var view={}
+var action_clock=0.0
+var perf_clock=0.0
+var menu=false
+var fx=[]
+var hud={}
+var hurt=0.0
+var marker=0.0
+var message=""
+var until=0
+var last_count=4
+
+func _ready():
+ data=JSON.parse_string(FileAccess.get_file_as_string("res://content.json"))
+ for arg in OS.get_cmdline_user_args():
+  if arg.begins_with("--server="):server=arg.substr(9)
+  if arg.begins_with("--version="):version=arg.substr(10)
+ cfg.load("user://profile.cfg")
+ key=pref("key",Crypto.new().generate_random_bytes(16).hex_encode())
+ nickname=pref("name",OS.get_environment("USERNAME").left(16))
+ if nickname.is_empty():nickname="Player"
+ avatar=pref("avatar",0)
+ volume=pref("volume",.83)
+ sense=pref("sense",1.0)
+ invert=pref("invert",false)
+ quality=pref("quality",1)
+ if pref("full",false):DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+ var layer=CanvasLayer.new()
+ add_child(layer)
+ layer.add_child(ui)
+ ui.set_anchors_preset(Control.PRESET_CENTER)
+ ui.offset_left=-720;ui.offset_right=720;ui.offset_top=-405;ui.offset_bottom=405
+ ui.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ add_child(sound)
+ save()
+ dial()
+func pref(k,v):
+ return cfg.get_value("user",k,v)
+func save():
+ var opts={"key":key,"name":nickname,"avatar":avatar,"volume":volume,"sense":sense,"invert":invert,"quality":quality,"full":DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN}
+ for k in opts:cfg.set_value("user",k,opts[k])
+ cfg.save("user://profile.cfg")
+ sound.set_level(0 if muted else volume)
+func dial():
+ if socket:socket.close()
+ socket=WebSocketPeer.new()
+ socket.inbound_buffer_size=1048576
+ socket.max_queued_packets=200
+ connected=false;me="";lobby={};retry=Time.get_ticks_msec()+5000
+ link="CONNECTING"
+ var url="ws://127.0.0.1:"+str(port) if offline else server.replace("http","ws")
+ socket.connect_to_url(url+"/ws")
+ paint()
+func switch_server():
+ offline=not offline
+ solo=offline;page="lobby";scores={}
+ if not offline or port>0:dial();return
+ if socket:socket.close()
+ socket=null;connected=false;me="";lobby={}
+ var path=OS.get_executable_path().get_base_dir()
+ if OS.has_feature("editor"):path=ProjectSettings.globalize_path("res://../windows/out")
+ portfile="user://port-"+str(OS.get_process_id())+".txt"
+ if FileAccess.file_exists(portfile):DirAccess.remove_absolute(ProjectSettings.globalize_path(portfile))
+ var pid=OS.create_process(path+"/node.exe",[path+"/practice.cjs","--practice",str(OS.get_process_id()),ProjectSettings.globalize_path(portfile),ProjectSettings.globalize_path("user://training")])
+ link="STARTING PRACTICE" if pid>0 else "PRACTICE UNAVAILABLE"
+ retry=Time.get_ticks_msec()+9000
+ paint()
+func send(msg):
+ if socket and socket.get_ready_state()==WebSocketPeer.STATE_OPEN:socket.send_text(JSON.stringify(msg))
+func poll(now):
+ if not socket:
+  if offline and portfile and FileAccess.file_exists(portfile):
+   port=int(FileAccess.get_file_as_string(portfile))
+   if port>0:
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(portfile));dial()
+  elif offline and portfile and now>retry:
+   link="PRACTICE UNAVAILABLE";portfile="";paint()
+  return
+ socket.poll()
+ var state=socket.get_ready_state()
+ if state==WebSocketPeer.STATE_OPEN:
+  if not connected:
+   socket.set_no_delay(true)
+   connected=true
+   send({"type":"hello","key":key,"name":nickname,"avatar":avatar})
+  while socket and socket.get_available_packet_count()>0:
+   var d=JSON.parse_string(socket.get_packet().get_string_from_utf8())
+   if d and d is Dictionary:receive(d)
+  if now>timer:
+   send({"type":"ping","now":now})
+   timer=now+1800
+ elif state==WebSocketPeer.STATE_CLOSED and (connected or link=="CONNECTING"):
+  if world:finish()
+  link="RECONNECTING";me="";connected=false;lobby={}
+  retry=now+2500
+  paint()
+ elif now>retry:dial()
+func receive(d):
+ match d.type:
+  "welcome":
+   me=d.id;link="PRACTICE" if offline else "LAN"
+   if page=="scores":go("scores")
+  "pong":ping=Time.get_ticks_msec()-int(d.now)
+  "lobby":
+   lobby=d
+   if not world and page=="lobby":paint()
+  "start":
+   if world:finish()
+   info=d;yaw=d.yaw;pitch=0;follow=0;last_count=4
+   world=preload("res://world.gd").new()
+   add_child(world)
+   world.build(data,d,quality)
+   if d.mode=="relay":
+    for site in world.level.get("sites",data.sites):
+     var at=Vector3(site.x,0,site.z)
+     world.text3(world,site.name,at+Vector3.UP*3,1.5,amber).billboard=BaseMaterial3D.BILLBOARD_ENABLED
+     world.part(world.group(world),"+"+amber,at+Vector3.UP*.08,Vector3(6,.4,6),Vector3.ZERO,"ring")
+   get_viewport().scaling_3d_scale=[.62,.86,1.][quality]
+   get_viewport().msaa_3d=Viewport.MSAA_2X if quality==2 else Viewport.MSAA_DISABLED
+   page="lobby";menu=false;perf_clock=-2.0
+   capture();paint()
+  "frame":
+   if not world:return
+   previous=latest;latest=d;recv=Time.get_ticks_msec()
+   for e in d.events:
+    if e.type=="spawn" and e.id==me:yaw=e.yaw;pitch=0
+    fx.append(e)
+  "end":
+   finish();result=d;page="results";paint()
+  "watchStopped":finish();paint()
+  "scores":
+   scores=d
+   if page=="scores" and not world:paint()
+  "linked":
+   key=d.key;nickname=d.name;avatar=int(d.avatar);save();page="lobby";dial()
+  "pairCode":alert("Enter "+d.code+" in Settings on the new PC within two minutes.")
+  "replaced":
+   socket.close();socket=null;me="";lobby={};link="PROFILE IN USE";finish();paint()
+  "error":alert(d.message)
+func capture():
+ Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if world and info.game=="pulse" and not menu and not info.spectating else Input.MOUSE_MODE_VISIBLE
+func finish():
+ if world:world.queue_free()
+ world=null;latest={};previous={};player={};view={};fx.clear();menu=false
+ get_viewport().scaling_3d_scale=1
+ get_viewport().msaa_3d=Viewport.MSAA_DISABLED
+ sound.stop();capture();hurt=0;marker=0;until=0
+func alert(s):
+ notice=s;expire=Time.get_ticks_msec()+4700
+ if is_instance_valid(banner):banner.text=s
+func element(o,x,y,w,h):
+ ui.add_child(o)
+ o.position=Vector2(x,y);o.size=Vector2(w,h)
+ return o
+func box(x,y,w,h,color):
+ var o=ColorRect.new()
+ o.color=Color(color)
+ o.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ return element(o,x,y,w,h)
+func label(s,x,y,w,h,size=18,c=white,align=0,strong=false):
+ var l=Label.new()
+ l.text=str(s)
+ l.add_theme_font_override("font",face if strong else body)
+ l.add_theme_font_size_override("font_size",size)
+ l.add_theme_color_override("font_color",Color(c))
+ if world:
+  l.add_theme_color_override("font_shadow_color",Color("#020714cf"))
+  l.add_theme_constant_override("shadow_offset_y",2)
+  l.add_theme_constant_override("shadow_offset_x",1)
+ l.horizontal_alignment=align;l.vertical_alignment=1;l.clip_text=true
+ return element(l,x,y,w,h)
+func art(file,x,y,w,h,crop=true):
+ var o=TextureRect.new()
+ o.texture=load("res://art/"+file)
+ o.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+ o.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED if crop else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+ o.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ return element(o,x,y,w,h)
+func button(s,x,y,w,cb,hot=false,enabled=true,h=46):
+ var b=Button.new()
+ b.text=s;b.disabled=not enabled;b.focus_mode=Control.FOCUS_NONE
+ b.add_theme_font_override("font",face)
+ b.add_theme_font_size_override("font_size",21)
+ for k in ["normal","hover","pressed","disabled"]:
+  var style=StyleBoxFlat.new()
+  style.bg_color=Color((amber if hot else "#22354c") if k=="normal" else "#111e2c" if k=="disabled" else "#fff1cd" if hot else "#34516c")
+  style.set_corner_radius_all(5)
+  b.add_theme_stylebox_override(k,style)
+  b.add_theme_color_override("font_"+("" if k=="normal" else k+"_")+"color",Color("#6d8197" if k=="disabled" else dark if hot else white))
+ b.pressed.connect(func():sound.play("switch_003",-17,1.23);cb.call())
+ return element(b,x,y,w,h)
+func entry(value,placeholder,x,y,w):
+ var o=LineEdit.new()
+ o.text=value;o.placeholder_text=placeholder;o.max_length=16
+ o.add_theme_font_override("font",body);o.add_theme_font_size_override("font_size",19)
+ return element(o,x,y,w,50)
+func go(k):
+ page=k
+ if k=="scores":
+  send({"type":"scores","week":week,"game":filter,"practice":solo})
+ paint()
+func current():
+ for r in lobby.get("rooms",[]):
+  for u in r.members+r.waiting:
+   if u.id==me:return r
+ return null
+func paint():
+ for o in ui.get_children():ui.remove_child(o);o.queue_free()
+ hud={}
+ if world:
+  draw_hud()
+  return
+ box(-2000,-1000,5600,3000,dark)
+ art("skyline.webp",0,0,1440,810).modulate=Color("#35486588")
+ box(0,0,1440,810,"#050c18a6")
+ box(0,0,1440,91,"#081222ec")
+ art("company.png",54,14,169,63,false)
+ label("ARCADE",238,13,162,62,40,white,0,true)
+ var i=0
+ for k in ["lobby","scores","settings"]:
+  button(["PLAY","STANDINGS","SETTINGS"][i],464+i*164,23,152,go.bind(k),page==k)
+  i+=1
+ label(nickname,969,11,406,40,22,white,2,true)
+ label(link+"    /    "+str(lobby.get("online",[]).size())+" ONLINE",978,47,397,27,14,ice,2)
+ var r=current()
+ match page:
+  "settings":settings()
+  "scores":board()
+  "results":results()
+  _:
+   if r:room(r)
+   else:home()
+ box(52,741,1336,1,"#3b4c62")
+ label("NETEAM SOLUTIONS    /    WINDOWS   "+version,54,753,392,42,14,dim)
+ banner=label(notice,440,751,797,43,16,amber,1)
+ button("EXIT",1268,751,118,get_tree().quit.bind(0),false,true,40)
+func home():
+ label("SELECT A GAME",53,102,800,83,58,white,0,true)
+ button("RETURN TO LAN" if offline else "OFFLINE PRACTICE",1160,123,224,switch_server)
+ var i=0
+ for g in ["pulse","apex","orbit"]:
+  var x=54+i*450
+  var game=data.games[g]
+  var r=lobby.rooms[i] if lobby else null
+  var live=r and r.playing
+  box(x,194,430,510,shade)
+  art(("vanguard" if g=="pulse" else g)+".webp",x,194,430,267)
+  box(x,458,430,4,game.color)
+  label(game.genre.to_upper()+"   /   0"+str(i+1),x+20,474,389,26,14,game.color)
+  label(game.name.to_upper(),x+18,497,398,62,50,white,0,true)
+  var status=link
+  if r:status=data.maps[g][r.mapId].name+"   /   "+str(r.members.size())+" of 9   /   "+("LIVE" if live else "OPEN")
+  label(status,x+20,561,398,39,17,dim)
+  button("JOIN LIVE" if live else "ENTER ROOM",x+18,612,197 if live else 394,send.bind({"type":"join","game":g}),true,r!=null and r.members.size()<9,64)
+  if live:
+   button("WATCH",x+221,612,90,send.bind({"type":"watch","game":g}),false,true,64)
+   button("NEXT",x+317,612,95,send.bind({"type":"queue","game":g}),false,true,64)
+  i+=1
+ if not me and not offline:button("RETRY",949,123,190,dial)
+func room(r):
+ var game=r.game
+ var map=data.maps[game][r.mapId]
+ var host=r.members.size()>0 and r.members[0].id==me and not r.playing
+ var queued=r.waiting.any(func(u):return u.id==me)
+ label(("NEXT MATCH" if queued else data.games[game].name.to_upper())+"    /    "+map.name.to_upper(),54,99,1130,81,45,white,0,true)
+ button("LEAVE ROOM",1198,116,186,send.bind({"type":"leave"}))
+ box(54,186,884,477,shade)
+ art(r.mapId+"-map.webp",54,186,884,189)
+ box(54,329,884,46,"#030d1bea")
+ label(map.hint,71,329,857,46,16,white)
+ var maps=data.maps[game].keys()
+ var width=860.0/maps.size()
+ for j in maps.size():
+  var k=maps[j]
+  button(data.maps[game][k].name,68+j*width,388,width-6,send.bind({"type":"map","mapId":k}),r.mapId==k,host or r.mapId==k)
+ var modes=data.modes[game]
+ if modes:
+  var mw=860.0/modes.size()
+  for j in modes.size():
+   var k=modes.keys()[j]
+   button(modes[k].name,68+j*mw,444,mw-6,send.bind({"type":"mode","mode":k}),r.mode==k,host or r.mode==k)
+ label(modes[r.mode].hint if modes else data.games[game].description,72,494 if modes else 444,835,74,17,dim).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ label("BOTS   "+str(int(r.bots)),74,585,98,47,24,white,0,true)
+ button("-",175,585,58,send.bind({"type":"bots","count":r.bots-1}),false,host and r.bots>0)
+ button("+",239,585,58,send.bind({"type":"bots","count":r.bots+1}),false,host and r.bots+r.members.size()<9)
+ for j in 3:
+  var k=["casual","mixed","sharp"][j]
+  button(k.to_upper(),403+j*174,585,164,send.bind({"type":"difficulty","difficulty":k}),r.difficulty==k,host or r.difficulty==k)
+ box(955,186,429,477,shade)
+ label("CREW   /   "+str(r.members.size())+" OF 9",981,201,370,50,31,ice,0,true)
+ for j in r.members.size():
+  var u=r.members[j]
+  label(("%02d    "%(j+1))+u.name+("    /    HOST" if j==0 else ""),981,252+j*32,390,31,18,amber if u.id==me else white)
+ label(str(r.waiting.size())+" waiting    /    "+str(int(r.audience))+" watching",981,546,392,37,16,dim)
+ if queued:
+  button("WATCH MATCH",976,591,185,send.bind({"type":"watch","game":game}),true,r.playing)
+  button("JOIN NOW",1174,591,185,send.bind({"type":"join","game":game}),false,r.playing and r.members.size()<9)
+ else:button("START MATCH" if host else "WAITING FOR HOST",977,587,383,send.bind({"type":"start"}),true,host,55)
+ label(controls[game],56,675,1320,48,17,white,1)
+func settings():
+ label("SETTINGS",54,102,1100,80,55,white,0,true)
+ box(54,191,650,524,shade);box(724,191,661,524,shade)
+ label("PLAYER PROFILE",78,203,600,60,30,ice,0,true)
+ var field=entry(nickname,"Player name",79,273,394)
+ var submit=func():
+  nickname=field.text.strip_edges().left(16)
+  if nickname=="":nickname="Player"
+  save();send({"type":"profile","name":nickname,"avatar":avatar});paint();alert("Profile saved")
+ button("SAVE",485,273,189,submit,true,true,50)
+ for i in 9:
+  var choose=func():
+   avatar=i
+   submit.call()
+  button(titles[i],78+(i%3)*201,348+floori(i/3.)*56,192,choose,avatar==i)
+ button("GET CODE FOR ANOTHER PC",79,538,595,send.bind({"type":"pairCode"}),false,not offline and not current())
+ var code=entry("","12-character code",79,621,394)
+ button("LINK",485,621,189,func():send({"type":"pair","code":code.text.strip_edges().to_upper()}),true,not offline and not current(),50)
+ label("VIDEO & INPUT",750,203,600,60,30,ice,0,true)
+ for i in 3:
+  button(["ECONOMY","ADAPTIVE","HIGH"][i],750+i*204,268,195,func():quality=i;save();paint(),quality==i)
+ button("FULL SCREEN   /   F",750,334,293,fullscreen,pref("full",false))
+ button("INVERT MOUSE Y",1055,334,293,func():invert=not invert;save();paint(),invert)
+ for i in 2:
+  var s=HSlider.new()
+  s.min_value=.2 if i==0 else 0
+  s.max_value=2.6 if i==0 else 1
+  s.step=.01;s.value=sense if i==0 else volume
+  var title="Aim speed" if i==0 else "Volume"
+  var value=label(title+"   "+str(roundi(s.value*100))+"%",751,410+i*68,217,44)
+  element(s,966,410+i*68,375,44)
+  s.value_changed.connect(func(v):
+   if i==0:sense=v
+   else:volume=v;muted=false
+   value.text=title+"   "+str(roundi(v*100))+"%";save())
+ label("VERSION   "+version+"     /     "+server,750,560,591,45,17,dim)
+ button("CHECK FOR UPDATES",750,620,597,update_check,true,true,52)
+func update_check():
+ var app=OS.get_executable_path().get_base_dir().get_base_dir()+"/NeteamArcade.exe"
+ if not FileAccess.file_exists(app) or OS.create_process(app,["--check",str(OS.get_process_id())])<=0:alert("Update checks require the installed Windows app.")
+func fullscreen():
+ DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
+ save()
+ if not world:paint()
+func board():
+ label("STANDINGS",54,104,400,80,57,white,0,true)
+ button("LAST 7 DAYS" if week else "ALL TIME",927,123,222,func():week=not week;go("scores"),week)
+ button("PRACTICE" if solo else "RANKED",1161,123,222,func():solo=not solo;go("scores"),true,not offline)
+ for i in 4:
+  var k=["","pulse","apex","orbit"][i]
+  button(data.games[k].name if k else "ALL GAMES",55+i*335,195,324,func():filter=k;go("scores"),filter==k)
+ box(54,266,864,441,shade)
+ for i in 6:label(["RANK","PLAYER","PLAYED","WINS","AIM","XP"][i],[76,170,430,545,670,796][i],283,110,36,17,ice)
+ var rows=scores.get("board",[])
+ for j in mini(rows.size(),9):
+  var u=rows[j]
+  var values=[j+1,u.name,int(u.played),int(u.wins),str(roundi(u.hits*100/u.shots))+"%" if u.shots>0 else "-",int(u.xp)]
+  for i in 6:label(values[i],[76,170,430,545,670,796][i],326+40*j,245 if i==1 else 102,38,19,amber if u.id==me else white)
+ if not rows:label("Finish a match to post a score.",80,362,773,72,21,dim)
+ box(935,266,449,441,shade)
+ label("RECENT WINNERS",963,275,399,53,27,ice,0,true)
+ for j in mini(8,scores.get("history",[]).size()):
+  var m=scores.history[j]
+  var who=m.results[0].name if m.results.size() else "-"
+  label(data.maps[m.game][m.mapId].name+"    /    "+who,963,330+j*42,406,38,17,white)
+func results():
+ label("MATCH RESULTS",54,104,1250,76,52,white,0,true)
+ box(54,189,1330,505,shade)
+ for j in result.rows.size():
+  var u=result.rows[j]
+  label("%02d      %s"%[j+1,u.name],93,213+j*49,510,46,30,amber if u.win else white,0,true)
+  label("%d points    /    %d XP"%[u.score,u.xp],610,213+j*49,510,46,21,dim)
+ button("CONTINUE",1072,605,271,go.bind("lobby"),true)
+func draw_hud():
+ box(484,18,472,74,"#07101cde")
+ hud.time=label("",490,16,460,46,33,white,1,true)
+ hud.mode=label("",493,59,454,27,15,ice,1)
+ hud.left=label("",31,22,435,54,26,white,0,true)
+ hud.net=label("",1006,20,404,41,16,white,2)
+ hud.status=label("",356,136,728,78,52,white,1,true)
+ hud.toast=label("",340,495,760,69,33,amber,1,true)
+ box(37,668,347,109,"#06101bdc")
+ hud.stat=label("",57,671,312,51,35,white,0,true)
+ box(58,727,299,6,"#4d5868")
+ hud.bar=box(58,727,299,6,ice)
+ hud.ability=label("",57,737,322,35,16,white)
+ hud.hint=label("",411,719,990,58,16,white,2)
+ hud.board=label("",33,99,348,425,23,white,0,true)
+ hud.board.vertical_alignment=0
+ if info.game=="pulse":
+  for s in [-1,1]:
+   box(719+s*10,404,3,3,white);box(719,404+s*10,3,3,white)
+  box(718,403,4,4,amber)
+ hud.hit=label("",690,372,60,62,34,amber,1,true)
+ hud.red=box(-1024,-720,3500,2200,"#ff120000")
+ if menu:
+  box(-1024,-720,3500,2200,"#040b19bf")
+  box(481,143,478,519,shade)
+  label("MATCH LIVE",506,165,426,58,42,white,1,true)
+  button("RESUME",517,242,406,toggle_menu,true)
+  button("INVERT MOUSE Y",517,300,406,func():invert=not invert;save();paint(),invert)
+  button("MUTE AUDIO",517,358,406,func():muted=not muted;save();paint(),muted)
+  if info.spectating:
+   button("JOIN LIVE",517,416,197,send.bind({"type":"join","game":info.game}))
+   button("QUEUE NEXT",725,416,198,func():send({"type":"queue","game":info.game});toggle_menu())
+  button("STOP WATCHING" if info.spectating else "LEAVE MATCH",517,490,406,depart)
+  banner=label(notice,507,550,427,86,16,amber,1)
+  banner.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+func depart():
+ send({"type":"unwatch" if info.spectating else "leave"})
+ finish();lobby={};paint()
+func toggle_menu():
+ menu=not menu
+ if menu:send({"type":"input","yaw":yaw,"pitch":pitch,"cancelCharge":true})
+ capture();paint()
+func pressed(k):
+ return Input.is_key_pressed(k)
+func _notification(what):
+ if what==NOTIFICATION_APPLICATION_FOCUS_OUT and world and not menu:toggle_menu()
+func _input(e):
+ if e is InputEventKey and e.pressed and not e.echo:
+  if get_viewport().gui_get_focus_owner() is LineEdit:
+   if e.keycode==KEY_ESCAPE:get_viewport().gui_release_focus()
+   return
+  if e.keycode==KEY_F:fullscreen()
+  if e.keycode==KEY_M:muted=not muted;save()
+  if e.keycode==KEY_ESCAPE:
+   if world:toggle_menu()
+   else:go("lobby")
+  if world and info.spectating and e.keycode in [KEY_LEFT,KEY_RIGHT]:
+   follow+=1 if e.keycode==KEY_RIGHT else -1
+ if not world or menu or info.spectating:return
+ if e is InputEventMouseMotion and info.game=="pulse":
+  var factor=.0022*sense*(1-.47*world.optic)
+  yaw-=e.relative.x*factor
+  pitch=clampf(pitch+e.relative.y*factor*(1 if invert else -1),-1.51,1.51)
+ if e is InputEventMouseButton and player:controls_now()
+func controls_now():
+ var x=int(pressed(KEY_D) or pressed(KEY_RIGHT))-int(pressed(KEY_A) or pressed(KEY_LEFT))
+ var z=int(pressed(KEY_W) or pressed(KEY_UP))-int(pressed(KEY_S) or pressed(KEY_DOWN))
+ if info.game=="orbit":
+  var diff=get_viewport().get_mouse_position()-world.cam.unproject_position(Vector3(player.x,0,player.z))
+  if diff.length()>6:yaw=atan2(diff.x,diff.y)
+  var v=Vector2(z*sin(yaw)-x*cos(yaw),z*cos(yaw)+x*sin(yaw)).limit_length()
+  x=v.x;z=v.y
+ send({"type":"input","x":x,"z":z,"yaw":yaw,"pitch":pitch,"jump":pressed(KEY_SPACE),"charge":info.game=="orbit" and pressed(KEY_SPACE),"dash":pressed(KEY_SHIFT),"use":pressed(KEY_E),"hook":Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),"fire":Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),"view":view})
+func _process(dt):
+ var now=Time.get_ticks_msec()
+ poll(now)
+ if notice and now>expire:alert("")
+ if not world or not latest:return
+ var a=latest.players.filter(func(q):return not q.get("left",false))
+ if not a:return
+ if info.spectating and a.any(func(q):return not q.get("bot")):
+  a.sort_custom(func(x,y):return not x.get("bot") and y.get("bot",false))
+ var id=a[posmod(follow,a.size())].id if info.spectating else me
+ var t=clampf((now-recv)*.06/maxf(1,latest.tick-previous.get("tick",latest.tick)),0,1)
+ var frame=latest.duplicate()
+ frame.players=[]
+ player={}
+ for q in a:
+  var b=q.duplicate()
+  if id==q.id and not info.spectating and info.game=="pulse":
+   b.yaw=yaw;b.pitch=pitch
+  else:
+   for old in previous.get("players",[]):
+    if old.id!=q.id or old.dead or q.dead or old.deaths!=q.deaths:continue
+    for k in ["x","y","z","s","lane","pitch"]:
+     if q.has(k):b[k]=lerpf(old[k],q[k],t)
+    b.yaw=lerp_angle(old.yaw,q.yaw,t)
+    break
+  if id==q.id:player=b
+  frame.players.append(b)
+ if not player:return
+ view={"start":previous.get("tick",latest.tick),"end":latest.tick,"t":t,"steps":0,"x":0,"z":0,"yaw":yaw}
+ world.update_frame(frame,player,dt,not menu and pressed(KEY_Q))
+ for e in fx:
+  var mine=e.get("id")==id
+  if e.type=="ray":world.beam(e,mine)
+  sound.cue(e,mine)
+  if e.get("target")==id:hurt=.35
+  if mine and e.type in ["tag","hit","pickup","core","flag","lap"]:
+   marker=.22;message={"tag":"TAG   +1","hit":"HIT","pickup":"POWER UP","core":"CORE   +1","flag":"FLAG","lap":"LAP COMPLETE"}[e.type]
+   until=now+820
+ fx.clear()
+ sound.nearby(world,frame.players,player)
+ sound.move(player,info.game,dt,info.mapId=="reactor")
+ action_clock+=dt
+ if not menu and not info.spectating and action_clock>=.016:
+  action_clock=fmod(action_clock,.016);controls_now()
+ perf_clock+=dt
+ if perf_clock>1.6 and quality==1:
+  var v=get_viewport()
+  var fps=Engine.get_frames_per_second()
+  v.scaling_3d_scale=clampf(v.scaling_3d_scale+(-.08 if fps<45 else .05 if fps>=59 else 0.),.55,1.)
+  perf_clock=0
+ hurt=maxf(0,hurt-dt);marker=maxf(0,marker-dt)
+ refresh(now)
+func refresh(now):
+ var p=player
+ var g=info.game
+ var seconds=ceili((latest.end-maxf(0,latest.tick))/60)
+ var clock="%02d:%02d"%[floori(seconds/60.),seconds%60]
+ var team=latest.get("team")
+ var place=1
+ var board_text=""
+ for q in latest.players:
+  if q.get("left"):continue
+  if (q.s>p.s if g=="apex" else q.score>p.score):place+=1
+  if pressed(KEY_TAB):board_text+=q.name+"    /    "+str(int(q.score))+"\n"
+ hud.board.text=board_text
+ hud.time.text=("%d     /     %s     /     %d"%[team.points[0],clock,team.points[1]]) if team else clock
+ hud.mode.text=world.level.name+"    /    "+(data.modes[g][info.mode].name if g!="apex" else "Circuit")
+ hud.net.text="%d FPS    /    %d ms    /    ESC MENU"%[Engine.get_frames_per_second(),ping]
+ hud.left.text=("WATCHING   /   "+p.name if info.spectating else ("#%d    /    "%place)+p.name)
+ hud.status.text="RESPAWNING" if p.dead else ""
+ if latest.tick<0:
+  var n=ceili(-latest.tick/60.)
+  hud.status.text=str(n)
+  if last_count!=n:sound.play("select_002",-9);last_count=n
+ elif last_count>0:
+  sound.play("confirmation_003",-7);last_count=0
+ hud.toast.text=message if now<until else ""
+ hud.red.color.a=hurt*.72
+ hud.hit.text="×" if marker>0 and g=="pulse" else ""
+ var hint=controls[g] if latest.tick<245 or menu else "TAB   Standings    /    M   Audio    /    F   Full screen"
+ if g=="apex":
+  hud.stat.text="%d KM/H     /     LAP %d OF 3"%[p.speed*3.6,mini(3,p.score+1)]
+  hud.bar.size.x=299*p.fuel
+  hud.ability.text="ICE" if p.ice else "GATE MISSED" if p.miss else "NITRO    /    SHIFT"
+  if p.finish:hud.status.text="FINISHED"
+  else:
+   var near=120.
+   var warn=""
+   for item in world.level.hazards:
+    var dist=fposmod(item[0]*world.level.length-p.s,world.level.length)
+    if dist<near:
+     near=dist
+     warn={"jump":"RAMP","sweep":"MOVING BARRIER"}.get(item[2],"BARRIER")+"    %d m"%dist
+   if warn:hint=warn+"    /    "+hint
+ elif g=="pulse":
+  hud.stat.text="%d TAGS     /     %d STREAK"%[p.score,p.streak]
+  hud.bar.size.x=299*clampf(1-p.cool/.57,0,1)
+  hud.ability.text="GRAPPLE ACTIVE" if p.hook else ("HOOK    %.1fs"%p.hookCool if p.hookCool else "HOOK READY")+"    /    "+("SHIELD" if p.shield else "LIVE")
+ else:
+  hud.stat.text="%d HULL    /    %d POINTS"%[p.hp,p.score]
+  hud.bar.size.x=299*p.charge/72.
+  hud.ability.text="CHARGED" if p.charge>=72 else "SHIELD" if p.guard or p.shield else "OVERDRIVE" if p.overdrive else "SPACE    /    CHARGE"
+ if team:
+  hint=("CYAN" if p.team==0 else "AMBER")+"    /    "
+  if info.mode=="relay":hint+=("HOLD E TO UPLOAD" if team.attack==p.team else "DEFEND")+"     A  %d%%   /   B  %d%%"%[team.charge[0]/1.8,team.charge[1]/1.8]
+  elif info.mode=="ctf":
+   var f=team.flags[1-int(p.team)]
+   var home=team.flags[int(p.team)]
+   var goal=Vector2(home.homeX,home.homeZ) if f.carrier==p.id else Vector2(f.x,f.z)
+   var delta=goal-Vector2(p.x,p.z)
+   var angle=wrapf(atan2(delta.x,delta.y)-(p.yaw if g=="pulse" else PI),-PI,PI)
+   hint+=("RETURN HOME" if f.carrier==p.id else "ENEMY FLAG")+"   %d m   /   "%delta.length()+("AHEAD" if abs(angle)<.25 else "BEHIND" if abs(angle)>2.85 else "LEFT" if angle>0 else "RIGHT")
+  else:hint+="FIRST TO 35"
+ hud.hint.text="LEFT / RIGHT    Switch view      ESC    Join or exit" if info.spectating else hint

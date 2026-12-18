@@ -12,9 +12,7 @@ $release=Get-Content "$dir\release.json" -Raw|ConvertFrom-Json
 $hash=(Get-FileHash $setup).Hash
 if($release.sha256 -ne $hash){throw 'Incorrect hash'}
 $assembly=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes($setup))
-$stream=$assembly.GetManifestResourceStream('game.msi')
-if([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream)).Replace('-','') -ne (Get-FileHash "$dir\Game.msi").Hash){throw 'Embedded package differs'}
-$stream.Dispose()
+if($assembly.GetType('Payload').GetField('Hash').GetRawConstantValue() -ne (Get-FileHash "$dir\Game.msi").Hash){throw 'Pinned package differs'}
 $key=$assembly.GetType('Build').GetField('Key').GetRawConstantValue()
 $rsa=[Security.Cryptography.RSACryptoServiceProvider]::new()
 $rsa.PersistKeyInCsp=$false
@@ -24,7 +22,7 @@ $data=[Text.Encoding]::UTF8.GetBytes("NeteamArcade`n$($release.version)`n$hash")
 if(!$rsa.VerifyData($data,'SHA256',$sig)){throw 'Invalid signature'}
 $data[0]=0
 if($rsa.VerifyData($data,'SHA256',$sig)){throw 'Accepted changed payload'}
-Write-Output 'Embedded MSI, publisher key, checksum and tamper rejection verified'
+Write-Output 'Pinned MSI, publisher key, checksum and tamper rejection verified'
 # Same file and upgrade layout, different product family and component identities.
 $source=Get-Content "$dir\Game.wxs" -Raw
 $source=$source.Replace('F2ADC164-4A44-4F10-8553-D1755B6F196F',(New-Guid).ToString())
@@ -46,7 +44,7 @@ try{
     if($status){throw "Test installation failed with $status"}
     $installed=$file
     if(!(Test-Path "$location\NeteamArcade.exe")){throw 'Executable missing'}
-    if((Get-FileHash "$location\game\main.js").Hash -ne (Get-FileHash "$dir\app\game\main.js").Hash){throw 'Installed game content mismatch'}
+    if((Get-FileHash "$location\game\Arcade.pck").Hash -ne (Get-FileHash "$dir\app\game\Arcade.pck").Hash){throw 'Installed game content mismatch'}
     Write-Output "Installed test version $n"
   }
   $status=Invoke-TestMsi '/i' 'test1' 'downgrade'

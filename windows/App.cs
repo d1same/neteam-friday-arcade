@@ -1,157 +1,67 @@
 using System;
-using System.IO;
-using System.Drawing;
 using System.Diagnostics;
+using System.IO;
 using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
-using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.WinForms;
-
 [assembly: AssemblyVersion(Build.Version)]
-[assembly: AssemblyProduct("Neteam Arcade")]
 [assembly: AssemblyCompany("Neteam Solutions")]
+[assembly: AssemblyProduct("Neteam Arcade")]
 
-sealed partial class Arcade : Form {
-    readonly WebView2 view = new WebView2();
-    readonly string folder = AppDomain.CurrentDomain.BaseDirectory;
-    const string Origin = "http://arcade.example";
-    bool checking;
-    FormWindowState previous;
-    readonly HttpClient http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) {
-        Timeout = TimeSpan.FromSeconds(60), MaxResponseContentBufferSize = 67108864
-    };
-    [STAThread] static void Main() {
-        Application.EnableVisualStyles();
-        Application.Run(new Arcade());
-    }
-    Arcade() {
-        Text = "Neteam Solutions   /   Arcade   " + Build.Version;
-        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        view.Dock = DockStyle.Fill;
-        view.DefaultBackgroundColor = BackColor = Color.FromArgb(10,15,24);
-        Controls.Add(view);
-        WindowState = FormWindowState.Maximized;
-        KeyPreview = true;
-        Shown += Boot;
-#if QA
-        TestSetup();
-#endif
-    }
-    void Fullscreen(bool enter) {
-        if (enter == (FormBorderStyle == FormBorderStyle.None)) return;
-        if(enter) previous = WindowState;
-        WindowState = FormWindowState.Normal;
-        FormBorderStyle = enter ? FormBorderStyle.None : FormBorderStyle.Sizable;
-        WindowState = enter ? FormWindowState.Maximized : previous;
-    }
-    async void Boot(object sender, EventArgs args) {
+class App {
+    const string title = "Neteam Solutions   /   Arcade";
+    static string game = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"game","Arcade.exe");
+    public class Release { public string version {get;set;} public string sha256 {get;set;} public string signature {get;set;} }
+    [STAThread] static void Main(string[] args) {
+        bool manual=args.Length==2 && args[0]=="--check";
+        bool offer=false;
         try {
-            var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Neteam Solutions","Arcade","Profile");
-#if QA
-            profile = Path.Combine(folder,"qa-profile");
-#endif
-            #if !QA
-            var cache=Path.Combine(Path.GetDirectoryName(profile),"Updates");
-            if(Directory.Exists(cache)) {
-                foreach(string file in Directory.GetFiles(cache,"NeteamUpdate-*.exe")){
-                    try {
-                        if(File.GetLastWriteTimeUtc(file)<DateTime.UtcNow.AddHours(-1))File.Delete(file);
-                    } catch(IOException) {} catch(UnauthorizedAccessException) {}
+            using(var http=new HttpClient(new HttpClientHandler {UseProxy=false, AllowAutoRedirect=false})) {
+                http.Timeout=TimeSpan.FromSeconds(manual?12:3);
+                http.MaxResponseContentBufferSize=1048576;
+                var json=http.GetStringAsync(Build.Server+"/release.json").GetAwaiter().GetResult();
+                var release=new JavaScriptSerializer().Deserialize<Release>(json);
+                var payload=Encoding.UTF8.GetBytes("NeteamArcade\n"+release.version+"\n"+release.sha256);
+                using(var rsa=new RSACryptoServiceProvider()) {
+                    rsa.PersistKeyInCsp=false;
+                    rsa.FromXmlString(Build.Key);
+                    if(!rsa.VerifyData(payload,"SHA256",Convert.FromBase64String(release.signature)))
+                        throw new InvalidDataException("The update signature is invalid.");
                 }
+                var available=new Version(release.version);
+                if(available>new Version(Build.Version)) {
+                    offer=true;
+                    if(MessageBox.Show("Install version "+available+" now? The game will close and reopen. Standings and preferences are preserved.",title,MessageBoxButtons.YesNo)==DialogResult.Yes) {
+                        var bytes=http.GetByteArrayAsync(Build.Server+"/NeteamArcadeSetup.exe").GetAwaiter().GetResult();
+                        using(var sha=SHA256.Create())
+                            if(BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","")!=release.sha256)
+                                throw new InvalidDataException("The installer does not match the release.");
+                        string path=Path.Combine(Path.GetTempPath(),"NeteamUpdate-"+Guid.NewGuid()+".exe");
+                        using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,0,bytes.Length);
+                        if(manual) {
+                            using(var client=Process.GetProcessById(int.Parse(args[1]))) {
+                                if(!String.Equals(client.MainModule.FileName,game,StringComparison.OrdinalIgnoreCase) ||
+                                    !client.CloseMainWindow() || !client.WaitForExit(15000))
+                                    throw new Exception("Please close the game and start the update again.");
+                            }
+                        }
+                        Process.Start(path,"--upgrade "+Process.GetCurrentProcess().Id);
+                        return;
+                    }
+                } else if(manual) MessageBox.Show("You are up to date. Installed version "+Build.Version,title);
             }
-#endif
-            var env = await CoreWebView2Environment.CreateAsync(null,profile);
-            await view.EnsureCoreWebView2Async(env);
-            var core = view.CoreWebView2;
-            core.Settings.AreDevToolsEnabled = false;
-            core.Settings.AreDefaultContextMenusEnabled = false;
-            core.Settings.IsZoomControlEnabled = false;
-            core.Settings.AreHostObjectsAllowed = false;
-            core.Settings.IsStatusBarEnabled = false;
-            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
-            core.SetVirtualHostNameToFolderMapping("arcade.example",Path.Combine(folder,"game"),CoreWebView2HostResourceAccessKind.DenyCors);
-            core.NewWindowRequested += (s,e) => e.Handled = true;
-            core.NavigationStarting += (s,e) => e.Cancel = !e.Uri.StartsWith(Origin+"/index.html?",StringComparison.Ordinal);
-            core.DownloadStarting += (s,e) => e.Cancel = true;
-            core.ContainsFullScreenElementChanged += (s,e) => Fullscreen(core.ContainsFullScreenElement);
-            core.WebMessageReceived += (s,e) => {
-                if(!e.Source.StartsWith(Origin+"/index.html?",StringComparison.Ordinal))return;
-                if(e.WebMessageAsJson=="\"updates\"") Check(true);
-                if(e.WebMessageAsJson=="\"startup\"") Check(false);
-                if(e.WebMessageAsJson=="\"fullscreen\"") Fullscreen(FormBorderStyle!=FormBorderStyle.None);
-            };
-            core.Navigate(Origin+"/index.html?desktop="+Build.Version+"&server="+Uri.EscapeDataString(Build.Server));
-#if QA
-            await RunTest(env);
-#endif
         } catch(Exception e) {
-            Alert("Unable to start. Check the Microsoft Edge WebView2 Runtime and graphics driver.\n"+e.Message);
-            Close();
+            if(manual || offer || e is InvalidDataException) MessageBox.Show("Could not update. "+e.Message,title);
         }
-    }
-    void Alert(string message) {
-#if QA
-        File.AppendAllText(Path.Combine(folder,"test.log"),message+Environment.NewLine);
-#else
-        MessageBox.Show(this,message,Text);
-#endif
-    }
-    sealed class Release {
-        public string version {get;set;}
-        public string sha256 {get;set;}
-        public string signature {get;set;}
-    }
-    async void Check(bool manual) {
-        if(checking) { if(manual) Alert("An update check is already running."); return; }
-        checking=true;
-        try {
-            var json=await http.GetStringAsync(Build.Server+"/release.json?current="+Build.Version);
-            var r=new JavaScriptSerializer {MaxJsonLength=4096}.Deserialize<Release>(json);
-            using(var rsa=new RSACryptoServiceProvider()) {
-                rsa.PersistKeyInCsp=false;
-                rsa.FromXmlString(Build.Key);
-                if(!rsa.VerifyData(Encoding.UTF8.GetBytes("NeteamArcade\n"+r.version+"\n"+r.sha256),"SHA256",Convert.FromBase64String(r.signature)))
-                    throw new InvalidDataException("Invalid publisher signature.");
-            }
-            var available=new Version(r.version);
-#if QA
-            Alert("Verified release "+available);
-            if(!manual)return;
-#endif
-            if(available<=new Version(Build.Version)) {
-                if(manual) Alert("You have the latest version on this server ("+Build.Version+").");
-                return;
-            }
-            // Never force a running player out of a match or accept a URL from the page.
-            if(!manual && await view.CoreWebView2.ExecuteScriptAsync("document.body.classList.contains('playing')")=="true") return;
-            if(MessageBox.Show(this,"Version "+available+" is available. Update and restart now?\nYour profile and server results are kept.",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes) return;
-            manual=true;
-            Enabled=false;
-            Text="Neteam Arcade   /   Downloading and verifying "+available;
-            var bytes=await http.GetByteArrayAsync(Build.Server+"/NeteamArcadeSetup.exe");
-            using(var sha=SHA256.Create()) {
-                if(BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","")!=r.sha256)
-                    throw new InvalidDataException("The installer did not match the signed release.");
-            }
-            var cache=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Neteam Solutions","Arcade","Updates");
-            Directory.CreateDirectory(cache);
-            var path=Path.Combine(cache,"NeteamUpdate-"+Guid.NewGuid()+".exe");
-            using(var stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)) stream.Write(bytes,0,bytes.Length);
-            Process.Start(path,"--upgrade "+Process.GetCurrentProcess().Id);
-            Close();
-        } catch(Exception e) {
-            #if QA
-            Alert("Update check: "+e.Message);
-#endif
-            if(manual && !IsDisposed) { Enabled=true; Alert("Update unavailable. Your installed game is unchanged.\n"+e.Message); }
-        } finally {
-            checking=false;
-            if(!IsDisposed){ Enabled=true; Text="Neteam Solutions   /   Arcade   "+Build.Version; }
+        if(!manual) {
+            try {
+                Process.Start(new ProcessStartInfo(game,"-- --server="+Build.Server+" --version="+Build.Version) {
+                    WorkingDirectory=Path.GetDirectoryName(game)
+                });
+            } catch(Exception e) { MessageBox.Show(e.Message,title); }
         }
     }
 }

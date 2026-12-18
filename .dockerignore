@@ -15,3 +15,7 @@ downloads/*
 !downloads/NeteamArcadeSetup.exe
 !downloads/release.json
 !downloads/.keep
+!downloads/NeteamArcade.msi
+native
+client/*
+!client/steering.js

@@ -3,11 +3,12 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --no-fund --no-audit
 COPY build.mjs ./
-COPY client ./client
 COPY public ./public
 COPY shared ./shared
 COPY server ./server
 COPY test ./test
+# Browser-independent steering reference used in the simulation tests only.
+COPY client/steering.js ./client/steering.js
 RUN npm run build && npm test && npm prune --offline --omit=dev --no-audit --no-fund
 
 FROM node:24-bookworm-slim

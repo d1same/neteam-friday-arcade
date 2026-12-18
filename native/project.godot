@@ -1,0 +1,30 @@
+config_version=5
+[application]
+config/name="Neteam Arcade"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="Neteam Solutions/Arcade/Native"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.5","GL Compatibility")
+boot_splash/bg_color=Color(0.025,0.046,0.08,1)
+boot_splash/show_image=false
+run/max_fps=120
+[display]
+window/size/viewport_width=1440
+window/size/viewport_height=810
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+[rendering]
+renderer/rendering_method="gl_compatibility"
+rendering_device/fallback_to_opengl3=true
+textures/default_filters/anisotropic_filtering_level=3
+anti_aliasing/quality/msaa_3d=0
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
+textures/vram_compression/import_s3tc_bptc=true
+occlusion_culling/use_occlusion_culling=false
+[debug]
+gdscript/warnings/inference_on_variant=0
+gdscript/warnings/unsafe_method_access=0
+gdscript/warnings/unsafe_property_access=0

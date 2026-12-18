@@ -1,6 +1,6 @@
 import { sampleInput } from '../shared/input.mjs'
 import http from 'node:http'
-import { mkdirSync, createReadStream, statSync } from 'node:fs'
+import { writeFileSync, mkdirSync, createReadStream, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { WebSocketServer } from 'ws'
@@ -9,7 +9,8 @@ import { createMatch, step, standings, joinLive } from './match.mjs'
 import { maps, gameModes } from '../shared/maps.mjs'
 import { Scores } from './scores.mjs'
 
-const dir = process.env.DATA_DIR || 'data'
+const practice = process.argv[2] === '--practice'
+const dir = practice ? process.argv[5] : process.env.DATA_DIR || 'data'
 mkdirSync(dir, { recursive: true })
 const scores = new Scores(join(dir, 'arcade.db'))
 const types = {
@@ -22,12 +23,12 @@ const types = {
   '.woff2': 'font/woff2',
 }
 const installer = 'NeteamArcadeSetup.exe'
-const desktop = statSync('downloads/' + installer, { throwIfNoEntry: false })?.isFile()
+const desktop = !practice && statSync('downloads/' + installer, { throwIfNoEntry: false })?.isFile()
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0]
   if (url === '/health') return res.end('ok')
   const file = url === '/' ? 'index.html' : url.slice(1)
-  if (desktop && (file === installer || file === 'release.json')) {
+  if (desktop && (file === installer || file === "NeteamArcade.msi" || file === 'release.json')) {
     const path = 'downloads/' + file
     const size = statSync(path, { throwIfNoEntry: false })?.size
     if (!size) {
@@ -37,13 +38,13 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, {
       'Content-Length': size,
       'Cache-Control': 'no-store',
-      'Content-Type': file === installer ? 'application/octet-stream' : 'application/json',
-      ...(file === installer ? { 'Content-Disposition': 'attachment; filename="' + installer + '"' } : {}),
+      'Content-Type': file !== 'release.json' ? 'application/octet-stream' : 'application/json',
+      ...(file !== 'release.json' ? { 'Content-Disposition': 'attachment; filename="' + installer + '"' } : {}),
     })
     return createReadStream(path).pipe(res)
   }
   const mime = types[extname(file)]
-  if (!mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
+  if (practice || !['index.html','company.png','vanguard.webp','condensed.woff2'].includes(file) || !mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
     res.writeHead(404)
     return res.end()
   }
@@ -457,6 +458,13 @@ setInterval(() => {
     }
   }
 }, 5)
-server.listen(Number(process.env.PORT || 4802), '0.0.0.0', () =>
-  console.log('Neteam Arcade listening on ' + server.address().port),
-)
+server.listen(practice ? 0 : Number(process.env.PORT || 4802), practice ? '127.0.0.1' : '0.0.0.0', () => {
+  if (practice) {
+    writeFileSync(process.argv[4], String(server.address().port))
+    const parent = Number(process.argv[3])
+    setInterval(() => {
+      try { process.kill(parent, 0) } catch { process.exit(0) }
+    }, 900).unref()
+  }
+  console.log('Neteam Arcade listening on ' + server.address().port)
+})

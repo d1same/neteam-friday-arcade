@@ -1,7 +1,6 @@
 param(
   [Parameter(Mandatory=$true)][string]$Server,
-  [string]$Version='2.0.0',
-  [switch]$TestClient,
+  [string]$Version='3.0.0',
   [switch]$InitializeSigningKey
 )
 $ErrorActionPreference='Stop'
@@ -20,18 +19,36 @@ if(!(Test-Path $wix)){
   dotnet tool install --tool-path sdk/wix wix --version 4.0.6
   if($LASTEXITCODE){throw 'WiX failed'}
 }
-$ver='1.0.4402.50'
-if(!(Test-Path sdk\webview.zip)){
-  Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$ver/microsoft.web.webview2.$ver.nupkg" -OutFile sdk\webview.zip -UseBasicParsing
+$god="$base\sdk\godot\Godot_v4.5.1-stable_win64_console.exe"
+if(!(Test-Path $god)){throw 'See windows/README.md to prepare the Godot SDK'}
+node windows/content.mjs
+if($LASTEXITCODE){throw 'Native data preparation failed'}
+node windows/sound.mjs
+if($LASTEXITCODE){throw 'Sound build failed'}
+& $god --headless --path native --script relief.gd
+if($LASTEXITCODE){throw 'Surface build failed'}
+& $god --headless --path native --import *> "$out\import.log"
+if($LASTEXITCODE){throw 'Godot import failed'}
+$reimport=$false
+foreach($item in Get-ChildItem native\models\*.webp.import){
+ $s=Get-Content $item.FullName -Raw
+ if($s.Contains('process/size_limit=0')){
+  $s.Replace('process/size_limit=0','process/size_limit=512') | Set-Content $item.FullName -Encoding UTF8
+  $reimport=$true
+ }
 }
-if((Get-FileHash sdk\webview.zip).Hash -ne 'CE932A5FC2E49A050839434EEC3D31F8FF0B7CB8E2FFCC79CB541B256F4B1F2B'){throw 'Unexpected WebView SDK'}
-Expand-Archive sdk\webview.zip sdk\webview -Force
-node build.mjs
-if($LASTEXITCODE){throw 'JS build failed'}
-Get-ChildItem dist\* -File -Exclude *.gz,city.webp,pulse.webp | Copy-Item -Destination $game
-if(!(Test-Path "$game\index.html") -or !(Test-Path "$game\practice.js")){throw 'Game files missing'}
+if($reimport){
+ & $god --headless --path native --import *> "$out\resize.log"
+ if($LASTEXITCODE){throw 'Godot texture import failed'}
+}
+& $god --headless --path native --export-pack Windows "$game\Arcade.pck" *> "$out\export.log"
+if($LASTEXITCODE -or !(Test-Path "$game\Arcade.pck") -or (Select-String -Path "$out\export.log" -Pattern 'SCRIPT ERROR|ERROR:')){throw "Godot export failed. See $out\export.log"}
+Copy-Item sdk\godot\native.exe "$game\Arcade.exe"
+Copy-Item (Get-Command node.exe).Source "$game\node.exe"
+Copy-Item windows\out\practice.cjs $game
 Copy-Item docs\third-party.md "$stage\ThirdParty.txt"
-Copy-Item sdk\webview\lib\net462\Microsoft.Web.WebView2.Core.dll,sdk\webview\lib\net462\Microsoft.Web.WebView2.WinForms.dll,sdk\webview\runtimes\win-x64\native\WebView2Loader.dll,sdk\webview\LICENSE.txt,sdk\webview\NOTICE.txt $stage
+Copy-Item node_modules\ws\LICENSE "$stage\ws-license.txt"
+Copy-Item docs\native-credits.txt,docs\avatar-studio.txt,docs\rocketbox.md,docs\car-license.md,sdk\godot\license.txt,sdk\godot\copyright.txt,sdk\node-license.txt $stage
 
 # Keep the signing key in the Windows user key store, never in the checkout or distribution.
 $csp=New-Object System.Security.Cryptography.CspParameters(24)
@@ -53,7 +70,7 @@ $icon.Save($stream)
 $stream.Dispose()
 $logo.Dispose()
 $common=@('/nologo','/optimize+','/target:winexe','/platform:x64',"/win32icon:$out\game.ico")
-$app=@("/r:$stage\Microsoft.Web.WebView2.Core.dll","/r:$stage\Microsoft.Web.WebView2.WinForms.dll",'/r:System.Web.Extensions.dll','/r:System.Net.Http.dll')
+$app=@('/r:System.Web.Extensions.dll','/r:System.Net.Http.dll')
 & $csc @common @app "/out:$stage\NeteamArcade.exe" windows\App.cs "$out\Build.cs"
 if($LASTEXITCODE){throw 'Client build failed'}
 $parts=''
@@ -94,7 +111,9 @@ foreach($file in (Get-ChildItem $stage -Recurse -File | Sort-Object FullName)){
 & $wix build "$out\Game.wxs" -arch x64 -intermediateFolder "$out\obj" -o "$out\Game.msi"
 if($LASTEXITCODE){throw 'MSI build failed'}
 $exe="$out\NeteamArcadeSetup.exe"
-& $csc @common "/resource:$out\Game.msi,game.msi" "/out:$exe" windows\Setup.cs "$out\Build.cs"
+$msiHash=(Get-FileHash "$out\Game.msi").Hash
+"internal static class Payload { public const string Hash = `"$msiHash`"; }" | Set-Content "$out\Payload.cs" -Encoding ASCII
+& $csc @common "/out:$exe" windows\Setup.cs "$out\Build.cs" "$out\Payload.cs"
 if($LASTEXITCODE){throw 'Setup build failed'}
 $hash=(Get-FileHash $exe).Hash
 $payload=[Text.Encoding]::UTF8.GetBytes("NeteamArcade`n$Version`n$hash")
@@ -102,8 +121,5 @@ $signature=[Convert]::ToBase64String($rsa.SignData($payload,'SHA256'))
 @{version=$Version;sha256=$hash;signature=$signature} | ConvertTo-Json | Set-Content "$out\release.json" -Encoding ASCII
 if((Get-Content "$out\release.json" -Raw|ConvertFrom-Json).sha256 -ne $hash){throw 'Manifest did not match installer'}
 Copy-Item $exe,"$out\release.json" downloads -Force
-if($TestClient){
- & $csc @common @app /define:QA "/out:${stage}\Test.exe" windows\App.cs windows\Test.cs "$out\Build.cs"
- if($LASTEXITCODE){throw 'QA build failed'}
-}
+Copy-Item "$out\Game.msi" downloads\NeteamArcade.msi -Force
 Write-Output "Built $out"

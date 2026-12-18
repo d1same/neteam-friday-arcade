@@ -1,0 +1,142 @@
+extends Node
+var volume=0.86
+var streams={}
+var loops={}
+var foot=0.0
+var prior={}
+var playing=[]
+var mix
+func _ready():
+ AudioServer.add_bus()
+ AudioServer.set_bus_name(1,"Street")
+ var room=AudioEffectReverb.new()
+ room.room_size=.76
+ room.damping=.55
+ room.wet=.13
+ room.dry=1
+ AudioServer.add_bus_effect(1,room)
+ var limiter=AudioEffectLimiter.new()
+ limiter.ceiling_db=-1.4
+ AudioServer.add_bus_effect(0,limiter)
+func set_level(value):
+ volume=value
+ AudioServer.set_bus_volume_db(0,linear_to_db(maxf(.00001,value)))
+func cache(key,loop=false):
+ if streams.has(key):return streams[key]
+ var path="res://audio/"+key+(".wav" if loop else ".ogg")
+ if not ResourceLoader.exists(path):return null
+ var stream=load(path)
+ if loop:
+  stream.loop_mode=AudioStreamWAV.LOOP_FORWARD
+  stream.loop_end=int(stream.get_length()*stream.mix_rate)-1
+ streams[key]=stream
+ return stream
+func play(key,db=-10.0,rate=1.0,at=null):
+ if volume<=0 or playing.size()>=32:return
+ var s=cache(key)
+ if s==null:return
+ var p
+ if at==null:p=AudioStreamPlayer.new()
+ else:
+  p=AudioStreamPlayer3D.new()
+  p.position=at
+  p.unit_size=8
+  p.max_distance=94
+  p.attenuation_filter_cutoff_hz=4800
+  p.bus="Street"
+ add_child(p)
+ playing.append(p)
+ p.stream=s
+ p.pitch_scale=rate*randf_range(.96,1.04)
+ p.volume_db=db
+ p.finished.connect(func():playing.erase(p);p.queue_free())
+ p.play()
+func bed(key,db,rate=1.0):
+ if not loops.has(key):
+  var p=AudioStreamPlayer.new()
+  add_child(p)
+  p.stream=cache(key,true)
+  p.volume_db=-60
+  loops[key]=p
+  p.play()
+ var o=loops[key]
+ o.volume_db=lerpf(o.volume_db,float(db),.18)
+ o.pitch_scale=lerpf(o.pitch_scale,float(rate),.16)
+func stop():
+ for o in loops.values():o.queue_free()
+ loops.clear()
+ for player in passing.values():player.queue_free()
+ passing.clear()
+ for o in playing:o.queue_free()
+ playing.clear()
+ prior={}
+var passing={}
+func nearby(world,players,p):
+ if world.game!="apex":return
+ for q in players:
+  if q.id==p.id or q.dead or q.get("left"):continue
+  var d=p.s-q.s
+  if abs(d)>46:
+   if passing.has(q.id):
+    passing[q.id].queue_free()
+    passing.erase(q.id)
+   continue
+  if not passing.has(q.id):
+   var player=AudioStreamPlayer3D.new()
+   add_child(player)
+   player.stream=cache("rpm",true)
+   player.max_distance=46
+   player.unit_size=5
+   player.volume_db=-17
+   player.bus="Street"
+   player.play(randf()*.41)
+   passing[q.id]=player
+  var engine=passing[q.id]
+  engine.position=world.road(q.s,q.lane,.7)
+  var doppler=clampf(1+(q.speed-p.speed)*sign(d)*.003,.84,1.16)
+  engine.pitch_scale=lerpf(engine.pitch_scale,(.86+fmod(q.speed,14.)*.037)*doppler,.2)
+func cue(e,mine):
+ var t=e.type
+ if t=="ray":
+  var pos=Vector3(e.from[0],e.from[1],e.from[2]) if not mine else null
+  play("laserLarge_00"+str(randi()%3),-7,.83,pos)
+  play("impactPunch_heavy_001",-4,.68,pos)
+  play("impactMetal_light_002",-10,1.32,pos)
+  play("impactMetal_heavy_00"+str(randi()%3),-9,1.1,Vector3(e.to[0],e.to[1],e.to[2]))
+ if t in ["pulse","tag"]:
+  var v=Vector3(e.x,e.get("y",0),e.z)
+  play("explosionCrunch_00"+str(randi()%3),-5,.93,v)
+  play("lowFrequency_explosion_001",-7,.82,v)
+ if mine and t in ["core","pickup","flag","lap","hit","tag"]:
+  play("confirmation_002",-8,1.27 if t=="hit" else .97)
+func move(p,game,dt,snow):
+ var vel=Vector2(p.get("vx",0),p.get("vz",0)).length()
+ if game=="apex":
+  var speed=p.speed
+  var rpm=.52+fmod(speed,13.2)*.043+speed*.008
+  bed("motor",-16,rpm)
+  bed("rpm",-13 if not p.brake else -20,.52+rpm*.75)
+  if int(speed/13.2)>int(prior.get("speed",0)/13.2):play("impactMetal_light_001",-13,.71)
+  bed("whine",-27 if speed>7 else -46,rpm*1.25)
+  bed("road",-37+minf(18,speed*.34),.66+speed*.011)
+  bed("skid",-19 if p.get("drift",false) or (p.get("brake",false) and speed>17) else -70,.8+abs(p.side)*.016)
+  if p.bump>prior.get("bump",0):play("impactMetal_heavy_000",-3,.72)
+  if p.turbo>prior.get("turbo",0):play("thrusterFire_001",-4,.77)
+ elif game=="orbit":
+  bed("orbit",-15,.77+vel*.021)
+  bed("charge",-16 if p.charge>0 else -65,.85+p.charge*.022)
+  if p.cool>prior.get("cool",0):play("laserSmall_002",-8,1.03)
+ else:
+  bed("traffic",-22)
+  bed("road",clampf(-54+vel,-55,-19),.72)
+  foot-=dt
+  if vel>1.9 and abs(p.vy)<.03 and foot<=0 and not p.dead:
+   play(("footstep_snow_" if snow else "footstep_concrete_")+"00"+str(randi()%4),-8,.96)
+   foot=clampf(2.7/vel,.22,.49)
+  if prior.get("vy",0)<-4 and abs(p.vy)<.05:play("impactPunch_heavy_001",-6,.8)
+  if p.get("hook") and not prior.get("hook"):
+   play("switch_003",-5)
+   play("forceField_002",-8,1.42)
+  if prior.get("hook") and not p.get("hook"):play("impactMetal_light_001",-8)
+ if p.get("launch",0)>prior.get("launch",0):play("thrusterFire_003",-9)
+ prior=p.duplicate()
