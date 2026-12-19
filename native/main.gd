@@ -129,7 +129,7 @@ func _ready():
   if quick_link:requested_game=requested_game.substr(6)
   if requested_game in ["apex","pulse","orbit","breach"]:
    JavaScriptBridge.eval("history.replaceState(null,'',location.pathname+location.search)")
-  else:
+  elif requested_game!="tv":
    requested_game=""
  cfg.load(profile_path)
  key=pref("key",Crypto.new().generate_random_bytes(16).hex_encode())
