@@ -23,7 +23,7 @@ function wait(ws, fn) {
     ws.on('message', message)
   })
 }
-test('nine independent clients join, start, move, reconnect and leave all eight games', async () => {
+test('nine independent clients join, start, move, reconnect and leave all four games', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'neteam-network-'))
   const child = spawn(process.execPath, ['server/index.mjs'], {
     env: { ...process.env, DATA_DIR: dir, PORT: 0 },
@@ -40,7 +40,7 @@ test('nine independent clients join, start, move, reconnect and leave all eight 
       ws.key = key
       await once(ws, 'open')
       const answer = wait(ws, (d) => d.type === 'welcome')
-      send(ws, { type: 'hello', protocol: index === 10 ? undefined : 80, web: index === 1, key, name: 'LAN ' + index })
+      send(ws, { type: 'hello', protocol: index === 10 ? undefined : 82, web: index === 1, key, name: 'LAN ' + index })
       ws.player = (await answer).id
       return ws
     }
@@ -53,7 +53,7 @@ test('nine independent clients join, start, move, reconnect and leave all eight 
     sockets.pop()
     const host = sockets[0],
       extra = sockets[9]
-    for (const game of ['pulse', 'apex', 'orbit', 'office', 'heist', 'desk', 'hours', 'packet']) {
+    for (const game of ['pulse', 'apex', 'orbit', 'breach']) {
       const roster = wait(
         host,
         (d) => d.type === 'lobby' && d.rooms.some((r) => r.game === game && r.members.length === 9),
@@ -64,10 +64,10 @@ test('nine independent clients join, start, move, reconnect and leave all eight 
       )
       send(host, { type: 'join', game })
       await first
-      if(game==='office'){
+      if(game==='breach'){
         const invite=wait(extra,d=>d.type==='invite')
         send(host,{type:'invite',id:extra.player})
-        assert.equal((await invite).game,'office')
+        assert.equal((await invite).game,'breach')
       }
       for (const ws of sockets.slice(1, 9)) send(ws, { type: 'join', game })
       await roster
@@ -77,7 +77,7 @@ test('nine independent clients join, start, move, reconnect and leave all eight 
       const notLive = wait(extra, (d) => d.type === 'error')
       send(extra, { type: 'watch', game })
       await notLive
-      const mapId = { pulse: 'reactor', apex: 'coast', orbit: 'eye', office: 'floor', heist: 'treasury', desk: 'highrise', hours:'floor', packet:'data' }[game]
+      const mapId = { pulse: 'reactor', apex: 'coast', orbit: 'eye', breach:'warehouse' }[game]
       const all = Promise.all(
         sockets
           .slice(0, 9)
@@ -100,7 +100,7 @@ test('nine independent clients join, start, move, reconnect and leave all eight 
       send(host, { type: 'start' })
       for (const d of await starts) {
         assert.equal(d.mapId, mapId)
-        assert.equal(d.mode, { pulse: 'teams', apex: 'clash', orbit: 'wings', office: 'printer', heist: 'vault', desk: 'collapse', hours:'restoration',packet:'packets' }[game])
+        assert.equal(d.mode, { pulse: 'teams', apex: 'clash', orbit: 'wings', breach:'relay' }[game])
       }
       const preview = await wait(host, d => d.type === 'frame' && d.loading)
       assert.equal(preview.tick,-180)
@@ -227,8 +227,7 @@ test('nine independent clients join, start, move, reconnect and leave all eight 
     assert.equal(paired.player, browser.player)
   } finally {
     for (const ws of sockets) ws.terminate()
-    child.kill()
-    await once(child, 'exit')
+    if(child.kill())await once(child, 'exit')
     rmSync(dir, { recursive: true, force: true })
   }
 })

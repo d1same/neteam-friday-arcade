@@ -37,12 +37,17 @@ test('Play now starts each default game with bots and never launches another hos
    sockets.push(w)
    await once(w,'open')
    const hello=wait(w,d=>d.type==='welcome')
-   send(w,{type:'hello',key:randomBytes(16).toString('hex'),name:'Colleague',web,readySignal:web,protocol:80})
+   send(w,{type:'hello',key:randomBytes(16).toString('hex'),name:'Colleague',web,readySignal:web,protocol:82})
    w.player=(await hello).id
    return w
   }
   const host=await client(),guest=await client(true)
-  const games=['pulse','apex','orbit','office','heist','desk','hours','packet']
+  const games=['pulse','apex','orbit','breach']
+  for(const game of ['office','heist','desk','hours','packet']){
+   const retired=wait(host,d=>d.type==='error')
+   send(host,{type:'join',quick:true,game})
+   assert.match((await retired).message,/no longer/)
+  }
   const lobby=(w,game,condition)=>wait(w,d=>d.type==='lobby'&&d.rooms.some(r=>r.game===game&&condition(r)))
   for(const game of games){
    const begin=wait(host,d=>d.type==='start')

@@ -8,6 +8,7 @@ export function sampleInput(d, old) {
     pitch: number(d.pitch, -1.54, 1.54),
     jump: !!d.jump,
     use: !!d.use,
+    reload: !!d.reload,
     hook: !!d.hook,
     charge: !!d.charge,
     cancelCharge: !!d.cancelCharge,

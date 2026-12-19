@@ -41,7 +41,7 @@ try {
  await snap('library-on')
  host=new WebSocket(url.replace('http://arcade.test','ws://127.0.0.1')+'/ws')
  const send=d=>host.send(JSON.stringify(d))
- host.onopen=()=>send({type:'hello',name:'TV host',protocol:80,key:crypto.randomUUID().replaceAll('-','')})
+ host.onopen=()=>send({type:'hello',name:'TV host',protocol:82,key:crypto.randomUUID().replaceAll('-','')})
  host.onmessage=({data})=>{
   const msg=JSON.parse(data)
   if(msg.type==='welcome'){

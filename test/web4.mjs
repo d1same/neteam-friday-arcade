@@ -53,7 +53,7 @@ try {
  await snap('lobby')
  assert(online,'No browser handshake')
  const game=process.argv[2]||'apex'
- await click(({pulse:300,apex:636,orbit:970,office:1300,heist:300,desk:636,hours:970,packet:1300})[game],['desk','heist','hours','packet'].includes(game)?677:408)
+ await click(({pulse:300,apex:636,orbit:970,breach:1300})[game],621)
  await wait(()=>room,6500)
  await page.waitForTimeout(1000)
  await snap('room')
@@ -88,6 +88,27 @@ try {
  if(process.argv[3]==='arsenal'){
    await page.keyboard.press('3')
    await page.mouse.down()
+ }
+ if(game==='breach'){
+   const pilot=()=>last.players[0]
+   for(const slot of [1,2,3,0]){
+    await page.keyboard.press(String(slot+1))
+    assert(await wait(()=>pilot().weapon===slot,3500),'weapon switch')
+    await page.waitForTimeout(360)
+    const shots=pilot().shots
+    await page.mouse.click(720,405)
+    assert(await wait(()=>pilot().shots>shots,2500),'fire')
+    if(slot===3){
+     await page.mouse.down({button:'right'})
+     await page.waitForTimeout(400)
+     await snap('marksman')
+     await page.mouse.up({button:'right'})
+    }
+   }
+   await page.keyboard.down('r')
+   assert(await wait(()=>pilot().reload>0,1800),'manual reload')
+   await page.keyboard.up('r')
+   assert(await wait(()=>!pilot().reload&&pilot().mags[0]===24,4000),'magazine did not refill')
  }
  await page.keyboard.down('w')
  const cadence=await page.evaluate(()=>new Promise(resolve=>{

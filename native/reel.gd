@@ -28,7 +28,8 @@ func watch_saved(ui):
  if not file or file.get_length()>25000000:return
  var data=file.get_var(false)
  if data is Array and data.size() in [1,2,3]:
-  pending=data
+  pending=data.filter(func(c):return ui.data.games.has(c.context.get("title",c.context.game)))
+  if pending.is_empty():ui.alert("This reel is from a retired game.");return
   next_cut(ui)
 func next_cut(ui):
  var cut=pending.pop_front()
@@ -62,7 +63,6 @@ func highlight(ui):
  if ui.world or clip.is_empty():return
  ui.info=context.duplicate()
  ui.info.spectating=true
- if ui.info.get("title"):ui.data.modes.pulse[ui.info.mode]=ui.data.modes[ui.info.title][ui.info.mode]
  ui.world=preload("res://world.gd").new()
  ui.add_child(ui.world)
  ui.world.hd_pack=ui.tour.hd and ui.quality>0

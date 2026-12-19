@@ -187,6 +187,7 @@ func build(data,info,q):
  quality=q
  hd_ready=hd_pack and library.mount()
  game=info.game
+ tactical=info.get("title")=="breach"
  clash=info.get("mode")=="clash"
  mode=info.get("mode","solo")
  var family=data.modes[game][mode].get("family","")
@@ -196,6 +197,7 @@ func build(data,info,q):
  map_id=info.mapId
  rng.seed=map_id.hash()
  level=data.maps[game][map_id].duplicate(true)
+ if tactical:level.pads=[];barrels=data.firearms
  if game=="orbit":level.merge(level.sizes[clampi(int(info.seats)-1,0,8)],true)
  if info.get("air"):level.air=info.air
  night=level.sky in ["midnight","orbital"] or game=="orbit" and not level.get("airOnly")
@@ -580,6 +582,9 @@ func ship(root,c):
  part(root,c,Vector3(0,.06,.19),Vector3(.7,.47,2.67),Vector3.ZERO,"orb")
  part(root,"#102233",Vector3(0,.28,.39),Vector3(.46,.32,1.14),Vector3.ZERO,"orb")
  part(root,"+#b2fffe",Vector3(0,.42,.42),Vector3(.14,.053,.64),Vector3.ZERO,"orb")
+var tactical=false
+var barrels=[]
+var active_gun=-1
 var laser=preload("res://laser.gd").new()
 var rig
 var cell
@@ -596,20 +601,22 @@ func carbine():
  own_cable=part(group(self),"+"+gold,Vector3.ZERO,Vector3.ONE)
  own_cable.visible=false
  gun=group(cam)
- rig=laser.create(gun,cyan,true)
+ rig=laser.create(gun,"#ffb657" if tactical else cyan,true)
  muzzle=group(gun,Vector3(0,.026,-.808))
- flash=laser.flare(muzzle,Vector3.ZERO,Vector2(.69,.42),cyan)
+ flash=laser.flare(muzzle,Vector3.ZERO,Vector2(.46,.27) if tactical else Vector2(.69,.42),"#ffba58" if tactical else cyan)
  cell=laser.flare(gun,Vector3(0,.081,-.29),Vector2(.45,.29),cyan)
  lens=laser.flare(gun,Vector3(0,0,.248),Vector2(.26,.205),cyan)
  lamp=OmniLight3D.new()
  muzzle.add_child(lamp)
- lamp.light_color=Color(cyan)
+ lamp.light_color=Color("#ffc883" if tactical else cyan)
  lamp.omni_range=2.9
  lamp.visible=quality>0
  gun.scale=Vector3.ONE*.17
- var type=text3(gun,"NETEAM   /   L-09",Vector3(-.15,-.025,-.035),.021,"#142536",-PI/2)
+ var type=text3(gun,"NETEAM   /   OPS" if tactical else "NETEAM   /   L-09",Vector3(-.15,-.025,-.035),.021,"#142536",-PI/2)
  type.outline_size=0
- optics.install(self)
+ if tactical:
+  cell.visible=false;lens.visible=false
+ else:optics.install(self)
  for x in gun.find_children("*","MeshInstance3D",true,false):x.cast_shadow=0
 
 func handle_weapon(p,dt):
@@ -643,8 +650,19 @@ func handle_weapon(p,dt):
  if p.get("wallRun"):gun.rotation.z+=.15*sin(p.yaw+.2)
  if p.get("vent") and p.get("weapon") in [1,8]:gun.rotation.z-=sin(p.heat*PI)*.41
  rig.material_override.set_shader_parameter("heat",float(p.get("heat",0)) if p.get("weapon") in [1,8] else 0.)
- season.weapon(self,p,burst)
- optics.drive(self,p,burst,charge)
+ if tactical:
+  var slot=int(p.weapon)
+  if slot!=active_gun:
+   active_gun=slot
+   rig.mesh=laser.firearm(slot)
+   muzzle.position=Vector3(0,.015,laser.barrels[slot])
+  var lower=sin(PI*p.reload/barrels[slot].reload)
+  gun.rotation.z-=lower*.83
+  gun.position.y-=lower*.037
+  gun.rotation.x+=pulse*[.038,.018,.14,.105][slot]
+ else:
+  season.weapon(self,p,burst)
+  optics.drive(self,p,burst,charge)
  if expansion.office or mode=="restoration":gun.visible=false
  flash.material_override.set_shader_parameter("energy",burst*3.8)
  cell.material_override.set_shader_parameter("energy",.42*charge+burst*1.9)
@@ -683,6 +701,7 @@ func actor(p):
    a.seated=mode in ["chairs","cart"]
    if mode in ["chairs","cart"]:expansion.chair(self,root)
   a.laser=laser.create(a.rifle,c,false)
+  if tactical:a.laser.mesh=laser.firearm(int(p.weapon))
   a.laser.rotation.y=PI
   a.laser.scale=Vector3.ONE*.72
   a.emitter=group(a.rifle,Vector3(0,.019,.582))
@@ -733,6 +752,10 @@ func actor(p):
  return a
 func pose(a,p,dt):
  a.runner.update(a,p,dt)
+ if tactical:
+  var slot=int(p.weapon)
+  a.laser.mesh=laser.firearm(slot)
+  a.emitter.position.z=-laser.barrels[slot]*.72
  a.laser.material_override.set_shader_parameter("clock",elapsed)
  a.laser.material_override.set_shader_parameter("flash",a.runner.rifle_kick*2.)
 func line_between(o,start,end,width):
@@ -755,6 +778,7 @@ func beam(e,local):
  if not e.get("target"):optics.scorch(self,start,end,e)
  var holder=group(self)
  var color=season.colors[int(e.get("gun",0))] if local else "#ff522b"
+ if tactical:color="#ffb966"
  if e.get("shield"):color="#bd86ff"
  var pieces=[]
  for j in 3:
@@ -767,7 +791,7 @@ func beam(e,local):
   m.render_priority=3-j
   line.material_override=m
   pieces.append(line)
- var flare=laser.flare(holder,end,Vector2(2.91,1.36),color)
+ var flare=laser.flare(holder,end,Vector2(.68,.43) if tactical else Vector2(2.91,1.36),color)
  if end.distance_to(cam.position)>.12:
   flare.look_at(cam.position,Vector3.UP if absf(end.direction_to(cam.position).y)<.99 else Vector3.RIGHT)
   flare.position+=end.direction_to(cam.position)*.055
@@ -784,11 +808,12 @@ const white_ray="#f3ffff"
 var rays=[]
 var own_cable
 func draw_ray(ray):
- var f=clampf(1.-ray.age/.183,0.,1.)
+ var f=clampf(1.-ray.age/(.063 if tactical else .183),0.,1.)
  var src=muzzle.global_position if ray.local else ray.from
  for j in 3:
   var o=ray.pieces[j]
   var width=([.0026,.006,.016] if ray.local else [.014,.035,.074])[j]
+  if tactical:width*=.35
   line_between(o,src,ray.to,width*(.34+.66*f))
   o.material_override.albedo_color.a=f*[1.,.78,.47][j]
  ray.flare.scale=Vector3.ONE*maxf(.01,f)
@@ -835,13 +860,13 @@ func update_frame(frame,p,dt,aim):
   cam.position=pos+Vector3.UP*(1.2 if mode in ["chairs","cart"] else .96 if p.get("crouch") else 1.57)
   cam.rotation=Vector3(p.pitch,p.yaw+PI,0)
   optic=lerpf(optic,1.0 if aim else 0.0,1-exp(-dt*17))
-  cam.fov=lerpf(76,45,optic)
+  cam.fov=lerpf(76,24 if tactical and p.weapon==3 else 45,optic)
   handle_weapon(p,dt)
   own_cable.visible=false
   for j in range(rays.size()-1,-1,-1):
    var ray=rays[j]
    ray.age+=dt
-   if ray.age>.185:
+   if ray.age>(.064 if tactical else .185):
     ray.root.queue_free()
     rays.remove_at(j)
    else:draw_ray(ray)

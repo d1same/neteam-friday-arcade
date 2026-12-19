@@ -6,6 +6,7 @@ import {series,districts,skies,airMode,roadMode} from '../shared/season.mjs'
 import {maps,gameModes} from '../shared/maps.mjs'
 
 export function mapFor(game,mode,id){
+  if(game==='breach')return Object.hasOwn(maps.breach,id)?id:'port'
   if(Object.hasOwn(eightMaps,game))return eightMaps[game]
   if(game==='office'&&mode==='cart')return 'highrise'
   if(mapDefaults[game])return mapDefaults[game]

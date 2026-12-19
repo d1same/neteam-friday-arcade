@@ -2,6 +2,7 @@ import {setupEight,seatEight,stepEight} from './eight-games.mjs'
 import {eightMaps} from '../shared/eight-games.mjs'
 import {setupSeven,sevenStep,seat} from './seven.mjs'
 import {extraParty,mapDefaults} from '../shared/seven.mjs'
+import {equip,controlBreach,fireBreach} from './breach.mjs'
 import {officeMatch,officeStep,joinOffice} from './office.mjs'
 import {prepareFlight,flightSpawn,flyStep} from './wings.mjs'
 import {citySpawn,cityStep} from './city.mjs'
@@ -102,6 +103,13 @@ function botLevel(slot, difficulty) {
   return difficulty === 'casual' ? baseline * 0.48 : difficulty === 'sharp' ? baseline + 0.28 : baseline
 }
 export function createMatch(game, roster, mapId = legacyMap[game], mode = 'solo', difficulty = 'mixed') {
+  if(game==='breach'){
+    // Use the shared ground collision, team navigation and round objective.
+    const m=createMatch('pulse',roster,['port','warehouse','data'].includes(mapId)?mapId:'port','relay',difficulty)
+    m.breach=true
+    m.players.forEach((p,n)=>equip(p,n))
+    return m
+  }
   if(Object.hasOwn(eightMaps,game))return setupEight(createMatch('pulse',roster,eightMaps[game],'solo',difficulty),game,mode)
   if(game==='heist'||game==='desk'||game==='office'&&Object.hasOwn(extraParty,mode)){
     const arena=mode==='cart'?'highrise':mapDefaults[game]
@@ -277,6 +285,7 @@ export function joinLive(m, user) {
   if(roadMode(mode))driver(m,p,n,old)
   if(airMode(mode))flightSpawn(m,p,n)
   if (mode === 'roam') citySpawn(p,n)
+  if(m.breach)equip(p,n,m.tick>0?old:null)
   players[n] = p
   return p
 }
@@ -325,7 +334,8 @@ function shot(m, p, i, power = 1) {
   p.shots++
   p.shield = 0
   if (m.game === 'pulse') {
-    fireArena(m,p,i,damage,shatter)
+    if(m.breach)fireBreach(m,p,i,damage,shatter)
+    else fireArena(m,p,i,damage,shatter)
   } else {
     p.cool = p.bot
       ? 0.91 - 0.47 * m.skill.get(p.id)
@@ -509,7 +519,10 @@ export function step(m, inputs) {
   if(airMode(m.mode))return flyStep(m,inputs,damage)
   if (m.mode === 'roam') return cityStep(m,inputs)
   if (m.team?.restart) {
-    if (m.tick >= m.team.restart) resetRound(m, spawn)
+    if (m.tick >= m.team.restart) {
+      resetRound(m, spawn)
+      if(m.breach)m.players.forEach((p,n)=>equip(p,n))
+    }
     return false
   }
   const active = m.players.filter((p) => !p.left)
@@ -529,13 +542,13 @@ export function step(m, inputs) {
     if(m.game==='pulse'){
       if(m.mode==='range'&&p.bot)continue
       if(p.bot)i=arenaBot(m,p,i,n)
-      i=arenaControl(m,p,i)
+      i=m.breach?controlBreach(m,p,i):arenaControl(m,p,i)
     }
     reduce(p, 'shield')
     const prev = p.s
     if(m.event?.hide&&p.faction&&m.tick<m.event.hide)continue
     if (m.mode === 'clash') clashInput(m, p, i, active)
-    if(m.game==='pulse'&&!p.bot&&i.hookTap&&!p.hook&&!p.hookCool&&!p.prop){
+    if(!m.breach&&m.game==='pulse'&&!p.bot&&i.hookTap&&!p.hook&&!p.hookCool&&!p.prop){
       const ray=trace({...p,...i.hookTap},active,false,m.shattered)
       const q=active.find(u=>u.id===ray.hit)
       if(q&&!q.shield&&!q.dead&&(!m.team||p.team!==q.team)&&distance(p,q)<45&&(p.faction==null||q.faction!==p.faction)){
@@ -566,9 +579,10 @@ export function step(m, inputs) {
         deflect(m, p, i)
         if (!p.bot && !inputs.has(p.id)) p.charge = 0
         else flightFire(m, p, i)
-      } else if ((i.fire || i.tap) && !p.cool) shot(m, p, i.tap || i)
+      } else if ((i.fire || i.tap) && !p.cool && (!m.breach || m.tick>=p.nextShot)) shot(m, p, i.tap || i)
       i.hookTap = false
       i.tap = false
+      if(m.breach && !p.bot && inputs.has(p.id))inputs.get(p.id).tap=false
       if (m.game === 'orbit')
         for (const [k, c] of m.cores.entries())
           if (distance(p, c) < 1.65) {

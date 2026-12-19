@@ -27,7 +27,7 @@ export function checkpoint(dir,rooms,users,profile,leave,lobby){
     const {at,live}=deserialize(readFileSync(path))
     if(Date.now()-at<240000)for(const snapshot of live){
       const room=rooms.get(snapshot.game)
-      if(!room)continue
+      if(!room || snapshot.cup?.schedule?.some(([id])=>!rooms.has(id)))continue
       Object.assign(room,snapshot)
       const m=room.match
       m.deadline=performance.now()+30000

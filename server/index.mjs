@@ -6,10 +6,9 @@ import { writeFileSync, mkdirSync, createReadStream, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { checkpoint } from './continuity.mjs'
-import { eightMaps } from '../shared/eight-games.mjs'
-import { mapDefaults as defaults } from '../shared/seven.mjs'
+import { lineup } from '../shared/breach.mjs'
 import { WebSocketServer } from 'ws'
-import { games, clamp, empty } from '../shared/world.mjs'
+import { clamp, empty } from '../shared/world.mjs'
 import { createMatch, step, standings, joinLive } from './match.mjs'
 import { maps, gameModes, defaultMode } from '../shared/maps.mjs'
 import { Scores } from './scores.mjs'
@@ -19,7 +18,8 @@ import {monitorEventLoopDelay} from 'node:perf_hooks'
 const lag=monitorEventLoopDelay({resolution:10})
 lag.enable()
 let packets=0,skips=0,peak=0,honorsAt=0,honors={}
-const mapDefaults={...defaults,...eightMaps}
+
+const defaultMaps={pulse:'gap',apex:'neon',orbit:'belt',breach:'port'}
 const practice = process.argv[2] === '--practice'
 const dir = practice ? process.argv[5] : process.env.DATA_DIR || 'data'
 mkdirSync(dir, { recursive: true })
@@ -92,10 +92,10 @@ const server = http.createServer((req, res) => {
   if(!practice && url==='/operations.json'){
     res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'})
     if(Date.now()>honorsAt){honors=scores.honors();honorsAt=Date.now()+5000}
-    return res.end(JSON.stringify({version:'8.1.1',peak,honors,rss:Math.round(process.memoryUsage().rss/1048576),
+    return res.end(JSON.stringify({version:'8.2.0',peak,honors,rss:Math.round(process.memoryUsage().rss/1048576),
       online:[...users.values()].filter(u=>u.ws).length,lag99:Math.round(lag.percentile(99)/1e6),uptime:Math.floor(process.uptime()),lag:Math.round(lag.percentile(95)/1e6),packets,skips,
       rooms:[...rooms.values()].map(r=>({game:r.game,playing:!!r.match,mode:r.match?.mode||r.mode,map:r.match?.mapId||r.mapId,
-        modeName:gameModes[r.match?.game||r.game]?.[r.match?.mode||r.mode]?.name,mapName:(maps[r.match?.game||r.game]||maps.pulse)?.[r.match?.mapId||r.mapId]?.name,
+        modeName:gameModes[r.match?.breach?'breach':r.match?.game||r.game]?.[r.match?.mode||r.mode]?.name,mapName:(maps[r.match?.game||r.game]||maps.pulse)?.[r.match?.mapId||r.mapId]?.name,
         players:r.members.filter(u=>u.ws).length,watching:r.spectators.size,waiting:r.waiting.length,
         votes:r.votes.size,recovered:!!r.recovered,cup:r.cup?r.cup.round+1:0,bots:r.match?.players.filter(p=>p.bot&&!p.left).length||0,
         ping:Math.max(0,...r.members.map(u=>u.ping||0)),slow:r.members.filter(u=>u.ping>100||u.ws?.bufferedAmount>24576).length,
@@ -127,7 +127,7 @@ const server = http.createServer((req, res) => {
     return createReadStream(path).pipe(res)
   }
   const mime = types[extname(file)]
-  if (practice || (!/^map-[a-z0-9]+\.webp$/.test(file) && !['admin.html','voice.html','voice.js','index.html','credits.txt','company.png','office.webp','heist.webp','desk.webp','hours.webp','packet.webp','vanguard.webp','apex.webp','orbit.webp','condensed.woff2','inter.woff2','home.css','home.js'].includes(file)) || !mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
+  if (practice || (!/^map-[a-z0-9]+\.webp$/.test(file) && !['admin.html','voice.html','voice.js','index.html','credits.txt','company.png','breach.webp','vanguard.webp','apex.webp','orbit.webp','condensed.woff2','inter.woff2','home.css','home.js'].includes(file)) || !mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
     res.writeHead(404)
     return res.end()
   }
@@ -159,12 +159,12 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server, maxPayload: 2048 })
 const users = new Map(),
   rooms = new Map(
-    [...Object.keys(games),...Object.keys(mapDefaults)].map((game) => [
+    Object.keys(lineup).map((game) => [
       game,
       {
         game,
         mode: defaultMode[game],
-        mapId: mapDefaults[game]||(game === 'apex' ? 'neon' : Object.keys(maps[game])[0]),
+        mapId: defaultMaps[game],
         members: [],
         spectators: new Set(),
         votes:new Map(),
@@ -200,7 +200,7 @@ function lobby() {
     members: r.members.map(profile),
     waiting: r.waiting.map(profile),
   }))
-  for (const u of users.values()) send(u, { type: 'lobby', online, rooms: info })
+  for (const u of users.values()) if(u.compatible)send(u, { type: 'lobby', online, rooms: info })
 }
 // Spectators receive the existing broadcast, never a player, input slot or score.
 function sendStart(u, r) {
@@ -208,7 +208,7 @@ function sendStart(u, r) {
   if(u){u.firstFrame=true;u.preparing=u.readySignal?performance.now()+25000:0}
   send(u, {
     type: 'start',
-    saboteur:match.secret===u.id,game: match.game, room:r.game, air:match.air, cup:r.cup?r.cup.round+1:0,total:r.cup?.schedule.length,
+    saboteur:match.secret===u.id,game: match.breach?'breach':match.game, room:r.game, air:match.air, cup:r.cup?r.cup.round+1:0,total:r.cup?.schedule.length,
     seats: match.seats,
     mode: match.mode,
     mapId: match.mapId,
@@ -281,10 +281,7 @@ function leave(u) {
         r.bots = 3
         r.difficulty = 'mixed'
         r.mode = defaultMode[r.game]
-        if(mapDefaults[r.game])r.mapId=mapDefaults[r.game]
-        if (r.game === 'orbit') r.mapId='belt'
-        if (r.game === 'pulse') r.mapId = 'gap'
-        if (r.game === 'apex') r.mapId = 'neon'
+        r.mapId=defaultMaps[r.game]
       }
     }
     u.game = null
@@ -441,7 +438,7 @@ wss.on('connection', (ws) => {
       if (d.type !== 'hello' || typeof d.key !== 'string' || !/^[a-f0-9]{32}$/.test(d.key)) return ws.close()
       const id = scores.linkedPlayer(deviceId(d.key))
 
-      const compatible = d.protocol === 80
+      const compatible = d.protocol === 82
       const existing = users.get(id)
       if (!compatible && (existing?.game || existing?.watching || existing?.queued)) {
         ws.send(JSON.stringify({ type: 'error', message: 'Open Settings and check for updates to play on this LAN.' }))
@@ -470,6 +467,7 @@ wss.on('connection', (ws) => {
         }
       }
       send(u, { type: 'welcome', desktop, id, avatar: u.avatar, url: process.env.ARCADE_URL || '' })
+      if(!compatible && d.protocol!=null)return send(u,{type:'error',message:'Refresh the browser or check for updates in Settings to play Arcade 8.2.'})
       const current = rooms.get(u.game || u.watching)
       if(current?.match){
         if(current.recovered&&!u.web)current.match.loading.delete(u.id)
@@ -510,6 +508,7 @@ wss.on('connection', (ws) => {
     }
     if (!u.compatible && ['join', 'watch', 'queue'].includes(d.type))
       return send(u, { type: 'error', message: 'Open Settings and check for updates to play on this LAN.' })
+    if(['join','queue','watch'].includes(d.type)&&!rooms.has(d.game))return send(u,{type:'error',message:'This game is no longer in the arcade.'})
     if (d.type === 'watch') watch(u, d.game)
     if (d.type === 'queue') queue(u, d.game)
     if (d.type === 'unwatch') {
@@ -568,7 +567,7 @@ wss.on('connection', (ws) => {
       r.votes.clear()
       r.mode = d.mode
       r.mapId=mapFor(r.game,d.mode,r.mapId)
-      if (d.mode === 'relay') r.mapId = 'port'
+      if (r.game==='pulse' && d.mode === 'relay') r.mapId = 'port'
       lobby()
     }
     if (
@@ -636,7 +635,7 @@ setInterval(() => {
           Object.assign(i, empty(), {
             yaw: i.yaw,
             pitch: i.pitch,
-            tap: false,slide:false,flare:false,emote:false,useTap:false,
+            tap: false,slide:false,flare:false,emote:false,useTap:false,reload:false,
             hookTap: false,
             use: false,
             charge: false,
@@ -654,8 +653,8 @@ setInterval(() => {
           send(u,{type:'frame',tick,end,players,events,cores,bolts,shattered,traffic,team,flux,respawns,event})
         }
         const rows = standings(m)
-        if (m.mode !== 'roam') scores.save(m.game, rows, Date.now(), m.mapId, m.mode)
-        const result = { type: 'end', game: m.game,room:r.game, mapId: m.mapId, mode: m.mode, rows }
+        if (m.mode !== 'roam') scores.save(m.breach?'breach':m.game, rows, Date.now(), m.mapId, m.mode)
+        const result = { type: 'end', game: m.breach?'breach':m.game,room:r.game, mapId: m.mapId, mode: m.mode, rows }
         if(r.cup){
           result.cup=finishRound(r.cup,rows)
           if(result.cup.final){

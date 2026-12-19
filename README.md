@@ -1,10 +1,10 @@
-# Neteam Arcade 8.1
+# Neteam Arcade 8.2
 
 A shared browser and Windows x64 game client for the Neteam Solutions LAN. The native Godot application renders the games, handles input and mixes the audio. A Node 24 server in Docker runs the authoritative simulation and keeps the SQLite standings. Each game supports up to nine players plus spectators.
 
 ## Install and play
 
-The 8.1.1 browser and server update works with the existing Windows 8.1.0 client. On the homepage, look for **Waiting** and **Live** badges to find colleagues. The page suggests the busiest room with a free seat or remembers your last selection on this browser. Solo browser games started with **Play now** have a one-second countdown after the map appears. Group starts and custom rooms keep three seconds.
+Use browser or Windows version 8.2 with the four-game server. On the homepage, look for **Waiting** and **Live** badges to find colleagues. The page suggests the busiest room with a free seat or remembers your last selection on this browser. Solo browser games started with **Play now** have a one-second countdown after the map appears. Group starts and custom rooms keep three seconds.
 
 Pick a game and choose **Play now**. You start a casual match with bots when the room is empty. Friends can join while you play. Full games open in spectator mode. If someone is setting up a match, you join their waiting room.
 
@@ -14,7 +14,7 @@ Visit **/play/** in a WebGL 2 browser. Enable hardware acceleration. Click insid
 
 For the native app visit your LAN server from a Windows 10 or 11 PC with .NET Framework 4.8 and an OpenGL 3.3 driver. Run **Install for Windows** while connected to the LAN. The alternative **Offline MSI** contains all game files. Setup creates Desktop and Start menu shortcuts. You can uninstall from Windows Installed apps.
 
-Update all players and spectators to 8.1.0 before the next LAN session. Older clients can still access the update and profile linking screens. Accept the update offered at startup. Leave the old installation in place. For subsequent releases the app checks at launch or under **Settings → Check for updates**. The installer is tied to a specific server address and release key.
+Update all players and spectators to 8.2.0 before the next LAN session. Older clients can still access the update and profile linking screens. Accept the update offered at startup. Leave the old installation in place. For subsequent releases the app checks at launch or under **Settings → Check for updates**. The installer is tied to a specific server address and release key.
 
 To transfer a legacy browser profile, use **Link my old player** in the original browser on the original LAN address, then enter the code in **Settings → All settings** in the Windows app within two minutes. To link a second native installation, use **Get link code** on the first. Codes move access to the existing identity and do not merge separate histories. The old Windows WebView profile is separate. Version 3 starts a new native profile unless linked.
 
@@ -22,16 +22,14 @@ In **Settings** choose your name and character, aim sensitivity, vertical invers
 
 ## Friday Cup
 
-In **Pulse Arena**, the host can start **Customize → Friday Cup**. Choose Original (eight rounds), Lunch Break (four rounds), Six Game Mix (six rounds) or Custom Cup (choose 2–12 rounds in order, including repeats). Everyone in the room travels through the tournament together. The regular Apex and Void rooms stay open independently. After each round players have 12 seconds to vote between two locations. Ties use the first location. Scoring awards nine points for first, eight for second and so on, plus three for a win. Bots affect finishing position but only people appear in Cup standings. A single player gets at least one bot and counts as practice. Select **Recent winners** in Standings to switch to Cup champions.
+In **Pulse Arena**, the host can start **Customize → Friday Cup**. Choose Original (eight rounds), Lunch Break (four rounds), Squad Mix (six rounds) or Custom Cup (choose 2–12 rounds in order, including repeats). Everyone in the room travels through the tournament together. The regular Apex and Void rooms stay open independently. After each round players have 12 seconds to vote between two locations. Ties use the first location. Scoring awards nine points for first, eight for second and so on, plus three for a win. Bots affect finishing position but only people appear in Cup standings. A single player gets at least one bot and counts as practice. Select **Recent winners** in Standings to switch to Cup champions.
 
 The Original sequence is Laser Madness, Battle Racing, Prop Hunt, Team Dogfight, Infected, Demolition, Capture the Flag and Last Employee. Each round has a 90-second cap. The server saves each completed round and the final podium. Emptying the room cancels an unfinished Cup.
 
 ## What to try in version 8
 
-The eight rooms offer 70 modes in total. Select the location in a waiting room to vote. Players get one vote each and the host's choice wins ties when it is a leading option.
+The four rooms are Pulse Arena, Apex Rush, Void Shift and Breach Ops. Select the location in a waiting room to vote. Players get one vote each and the host's choice wins ties when it is a leading option.
 
-* **Neteam After Hours** is cooperative. Hold E at each relay and finish at the core. Use Q to knock out nearby drones. Your team shares its remaining fuses.
-* **Packet Panic** fills three teams of three. Hold E to steal, return to base to bank the packet and press Q to jam or repair. Gold packets count double.
 * **Pulse Arena** adds Bounty Hunt, Revenge and Department Wars. The server remembers each player's home department. A fourth member fills an open slot elsewhere for that round. In the air, use the right mouse button to grapple, S to slow the reel, A/D to steer and Space to launch. Run alongside walls, jump away or hold W and Space at a ledge. Alternate short bursts on weapons 2 and 9 with time to cool down. The last eligible tag is replayed in slow motion.
 * **Apex Rush** awards double drift points when two nearby drivers slide together. On two-lap Street GP and Battle Racing mountain circuits, the bridge closes after lap one and the outside boost opens. Hit orange posts and they break away, slowing an unshielded car. Find paint and body kits in **Settings → Crew & Garage → Cars & Aircraft → Paint & Body Kits**.
 * **Void Shift** adds cooperative Bombing Run in Cloud City. Use E to drop a payload. Fly together to recharge and slow down at a repair deck to restore damaged components. C changes the camera.
@@ -40,9 +38,6 @@ The eight rooms offer 70 modes in total. Select the location in a waiting room t
 * **Arcade TV** at **/play/#tv** follows a live game without taking a seat. Between games it rotates standings and an available local highlight. Press Esc to return to the home page.
 * **Recovery** stores a checkpoint of active matches in the standings volume every four seconds. After a restart within four minutes, reconnect using the same player profile within 30 seconds. It restores active rounds, including a Cup in progress. Spectators, waiting lists and the break between rounds are temporary.
 
-* **Neteam Heist** takes place in The Vault. Teams swap attack and defense between two legs. Attackers hold E to take the card, crack the vault and extract the drive. Defenders can stun the carrier. Both teams can click to fire and use E on a vent. Attackers can jam cameras with Q. Walls block camera detection.
-* **Last Desk Standing** starts on 81 tiles at Floor 49. Orange tiles are about to fall. Use Space to jump and Shift to bump a rival. Stay clear of the rotating arm.
-* **Office Mayhem** adds IT Support Simulator, Hide from the Boss, Office Dodgeball, Shopping Chair Derby, Network Outage and Coffee Wars. In Network Outage the entire team has 100 seconds to patch six switches.
 * **Pulse Arena** adds Snipers Only, Juggernaut, Attack & Defend and Shooting Range. The range runs for a minute without bots. Switch weapons with 1–9.
 * **Apex Rush** adds Battle Royale, Stunt Competition and Police Pursuit. Watch for the train and use the sides of the bridge when its center is closed. Complete Street GP from the start to save a personal best ghost for the same map on this device.
 * **Void Shift** adds Rescue Flight and Sky Campaign. Fly through a gold rescue ring, then slow down below 24 m/s near the green landing circle. The campaign moves from rescue to attacking a command ship. Change aircraft under **Settings → Crew & Garage → Cars & Aircraft**.
@@ -51,12 +46,17 @@ The eight rooms offer 70 modes in total. Select the location in a waiting room t
 * **Team voice**. Use Esc in a team or cooperative match to opt in. A trusted HTTPS origin with WebSocket support is required. Hold V in the browser to speak. The Windows client opens a companion page on that same HTTPS server. Keep the companion focused when talking. Release V to mute. The server relays live audio to teammates only. The feature is unavailable on plain HTTP and in offline practice.
 * **Server status**. Open `/admin` for the read-only LAN dashboard. It shows aggregate player counts, time left, event loop delay and skipped network frames. It also lists ranked records and champions by display name.
 
+## Breach Ops
+
+Take turns attacking and defending two uplinks. The first squad to three rounds wins. Eliminate the opposing squad or hold E near A or B for three uncontested seconds as an attacker. Defenders win at timeout. You have one life per round and follow a surviving teammate when out. Breakwater, Mega Data Center and Warehouse use grounded movement in this game.
+
+Select the Vektor rifle, Swift SMG, Bison shotgun or Sentinel marksman rifle with **1–4**. Each gun has a separate magazine. Press **R** to reload early or let the empty magazine reload automatically. Right click aims down sights. Changing guns interrupts the reload. Historical standings remain in the same database.
+
 ## More ways to play
 
 * **Pulse Arena** has 18 modes and 17 locations. Try Arsenal in Downtown Manhattan. Use 1–9 for Photon, Thunderbolt, Prism, Black Hole, Pulse Scatter, Gravity Hammer, Solar Cannon, Railgun and Dual Lasers. Inspect with I. Right-click a visible opponent at close range to pull them. A dash can break the tether. Press Space again in the air for a second jump. Hold Ctrl to slide or crouch. Jump at a low ledge to vault. Run into a wall while airborne to slow your fall and jump away. Steer across a grapple with A/D. Hold G to wave. In Prop Hunt, hiders can press E to change their disguise.
 * **Apex Rush** has 13 modes and 16 locations. Select Street GP, Battle Racing, Drift King or Elimination for the nine banked circuits. The green line cuts a corner. Battle Racing adds passing traffic and rotating EMP, rocket, oil, magnet, cloak, jump, tow cable, swap, barrier and tire pickups. For free steering pick Street GP, Battle Racing, Police Chase, Demolition, Drift King, Elimination or Briefcase. Follow the amber gate and the radar. W/S drive and reverse, A/D steer, Shift boosts and Space drifts. Use E on a Battle Racing pickup. Select one of seven vehicle builds in **Settings → Crew & Garage**. Weight affects turning and acceleration in the street modes.
 * **Void Shift** has 18 modes and 8 sectors. Protect your flight deck in Carrier Assault, run two laps through the gorge in Canyon Run, clear five Survival waves, push the ball into the opposite goal in Air Soccer, dodge impacts in Meteor Escape or hunt the shield nodes in Alien Invasion. Team Dogfight, Air Superiority, Cargo Escort, Air Race, Mothership and Raid use the same full-flight controls as Sky Duel. Press Q to break missile lock, E to reflect shots and C for cockpit view. Hull repairs start after ten seconds without taking damage. In Raid all players fight a single automated Sentinel.
-* **Office Mayhem** runs in its own room on Service Desk. Choose Printer Panic, Cable Chaos, The Floor Is Lava, Chair Racing, Server Meltdown, Find the Impostor, Hot Potato or Monday Morning. Use WASD, Shift and Space to move. E interacts with objectives. Click a nearby suspect to vote in Find the Impostor.
 * **Standings → My Career** shows ranked records, trophies, weekly goals, Employee of the Week by seven-day XP and head-to-head results for up to eight frequent opponents. The monthly board starts on the first day of each UTC month.
 * **Settings** offers a pixel avatar editor, a three-second showroom benchmark, four quality levels, wheel and spoiler options, lighting and a custom plate alongside nine office roles, gear, headwear and color accents. Music and announcer cues have separate switches.
 * **Hosts** choose a mode first. The location picker shows compatible maps. In one-life modes, some late entrants have to wait for the next round. Ranked scores still require at least two human players.
@@ -70,6 +70,7 @@ The eight rooms offer 70 modes in total. Select the location in a waiting room t
 | Pulse Arena | WASD, mouse aim, left click fire, right click grapple, Q sight, Space jump, Shift dash, E upload | Twin Towers, Skybridge, Pulse Plaza, Ice Station, Breakwater, Neteam HQ |
 | Apex Rush | W accelerate, S brake, A/D steer, Space drift, Shift nitro, E or click to use a gadget, C camera | Sunset Coast and Midnight District |
 | Void Shift | Mouse aim, W/S forward and reverse, A/D strafe, left click fire, Space hold and release charge, Shift dash, E reflect, right click locked missile and C camera in Sky Duel | Outer Belt and The Eye |
+| Breach Ops | WASD move, Ctrl crouch, 1–4 guns, left click fire, right click aim, R reload, E upload | Breakwater, Mega Data Center and Warehouse |
 
 Glacier Pass and Twin Rift have been retired. Their match records remain in the standings.
 

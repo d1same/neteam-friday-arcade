@@ -32,6 +32,6 @@ export const mapDefaults={office:'floor',heist:'treasury',desk:'highrise'}
 export const flightcraft=['Kestrel','Swift','Atlas']
 export const tournaments={
  classic:null,
- lunch:[['office','dodge','floor','floor'],['pulse','snipers','bridge','manhattan'],['apex','stunt','touge','mesa'],['desk','collapse','highrise','highrise']],
- all:[['office','helpdesk','floor','floor'],['apex','rally','rainway','touge'],['heist','vault','treasury','treasury'],['orbit','soccer','cloud','storm'],['pulse','juggernaut','data','terminal'],['desk','collapse','highrise','highrise']]
+ lunch:[['pulse','snipers','bridge','manhattan'],['apex','stunt','touge','mesa'],['orbit','wings','belt','eye'],['breach','relay','port','warehouse']],
+ all:[['breach','relay','port','data'],['apex','rally','rainway','touge'],['pulse','arsenal','hq','data'],['orbit','soccer','cloud','storm'],['pulse','juggernaut','data','terminal'],['breach','relay','warehouse','port']]
 }

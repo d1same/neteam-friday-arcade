@@ -52,6 +52,16 @@ bake('glass',1.25,(t,s,l,m,h)=>{
  }
  return v
 })
+// Breach Ops. Short pressure transient, action clack and damped room reflections.
+for(const [slot,base] of [108,154,72,85].entries()){
+ bake('fx_ops'+slot,.65,(t,s,l,m,h)=>{
+  const snap=(h+1.8*m)*Math.exp(-t*(slot===2?44:91))
+  const thump=(s(base,t,3.4*(1-Math.exp(-t*155)))+3*l)*Math.exp(-t*(slot===1?56:27))
+  const action=Math.max(0,1-Math.abs(t-.057)*130)*(h+m)
+  const tail=(m+.4*h)*Math.exp(-t*9)*(t>.038?.8:.16)
+  return .84*snap+thump+.24*action+tail
+ })
+}
 // Discharge transient, resonant cavity and rising capacitor recharge.
 // Integrate the sweep frequency for a clean phase at every sample.
 bake('discharge',.57,(t,s,l,m,h)=>{

@@ -21,8 +21,8 @@ try {
   assert.equal(clients.browser,true,'Missing Godot browser export in Docker build context')
   assert.match(await (await fetch(base)).text(),/href="\/play\/"/)
   assert.match(await (await fetch(base+'/credits.txt')).text(),/Godot Engine contributors/)
-  assert.equal((await (await fetch(base+'/operations.json')).json()).rooms.length,8)
-  for(const asset of ['admin','ultra-v8.zip','voice.js','voice.html','hours.webp','packet.webp','map-highrise.webp','map-treasury.webp','home.js','home.css','apex.webp','orbit.webp','office.webp','desk.webp','heist.webp','map-floor.webp','map-touge.webp','vanguard.webp','inter.woff2','condensed.woff2']){
+  assert.equal((await (await fetch(base+'/operations.json')).json()).rooms.length,4)
+  for(const asset of ['admin','ultra-v8.zip','voice.js','voice.html','breach.webp','map-highrise.webp','map-treasury.webp','home.js','home.css','apex.webp','orbit.webp','map-floor.webp','map-touge.webp','vanguard.webp','inter.woff2','condensed.woff2']){
     const file=await fetch(base+'/'+asset,{method:'HEAD'})
     assert.equal(file.status,200,asset)
     assert(+file.headers.get('content-length')>0)
@@ -30,7 +30,7 @@ try {
   const snapshot=await (await fetch(base+'/arcade.json?game=all')).json()
   assert.equal(snapshot.online,0)
   assert.deepEqual(snapshot.board,[])
-  assert.equal(snapshot.rooms.length,8)
+  assert.equal(snapshot.rooms.length,4)
   const page=await (await fetch(base+'/play/')).text()
   assert.match(page,/index\.js/)
   assert.match(page,/id="launch"/)

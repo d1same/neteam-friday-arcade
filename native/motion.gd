@@ -34,19 +34,21 @@ static func step(level,id,p,i):
  var x=(s*i.z-c*i.x)/length
  var z=(c*i.z+s*i.x)/length
  var grounded=p.y<=ground(level,p)+.002 and p.vy<=0
- var traversal=id not in ["floor","highrise","treasury"]
+ var tactical=p.get("tactical",false)
+ var traversal=not tactical and id not in ["floor","highrise","treasury"]
  var release=traversal and p.hook and i.jump and not p.get("jumpHeld")
- if grounded:p.airJump=true
- if grounded and i.get("slide") and not p.get("slide") and not p.get("crouch") and Vector2(p.vx,p.vz).length()>6:
+ if grounded:p.airJump=not tactical
+ if not tactical and grounded and i.get("slide") and not p.get("slide") and not p.get("crouch") and Vector2(p.vx,p.vz).length()>6:
   p.slide=.52;p.vx*=1.62;p.vz*=1.62
  p.slide=maxf(0.,p.get("slide",0.)-1./60.)
  p.crouch=i.get("slide",false)
  for block in level.blocks:
   if block.size()>5 and block[5]!=null and block[5]>p.y+1.12 and block[5]<p.y+1.93 and touches(p,block):p.crouch=true
  var accel=.018 if grounded and i.jump and Vector2(p.vx,p.vz).length()>10 else .009 if p.slide else .29 if grounded else .0019 if p.launch>0 else .05
- p.vx+=(x*11.-p.vx)*accel
- p.vz+=(z*11.-p.vz)*accel
- if grounded and i.jump and not release and (not p.crouch or p.slide):p.vy=12.8 if p.slide else 11.8
+ var stride=(3.3 if p.crouch else 7.8) if tactical else 11.
+ p.vx+=(x*stride-p.vx)*accel
+ p.vz+=(z*stride-p.vz)*accel
+ if grounded and i.jump and not release and (not p.crouch or p.slide):p.vy=7. if tactical else 12.8 if p.slide else 11.8
  elif not grounded and i.jump and not p.get("jumpHeld") and p.get("airJump") and not p.hook and not p.crouch:
   p.airJump=false;p.vy=11.4
   if p.get("wall"):
@@ -60,7 +62,7 @@ static func step(level,id,p,i):
    p.launch=maxf(p.launch,.2)
    trick(p,"AIR DODGE",dir)
  p.jumpHeld=i.jump;p.wall=false;p.wallRun=false
- if i.dash and not p.dash:
+ if not tactical and i.dash and not p.dash:
   p.dash=2.2;p.launch=.33
   p.vx=(x if x or z else s)*29.
   p.vz=(z if x or z else c)*29.
@@ -91,7 +93,7 @@ static func step(level,id,p,i):
    p.vx=nx*speed+tx*factor
    p.vz=nz*speed+tz*factor
    p.vy=ny*speed+ty*factor+minf(.82,d*.055)
- if grounded and not p.hook:
+ if not tactical and grounded and not p.hook:
   for pad in level.pads:
    var a=pad[0];var b=pad[1]
    if (a-p.x)**2+(b-p.z)**2>=2.15**2:continue

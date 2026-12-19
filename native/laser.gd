@@ -153,6 +153,61 @@ func arms():
  surface.index()
  grip=surface.commit()
 
+# Breach Ops uses the gloved grip and the same sight axis as the arena rig.
+# Each weapon is one cached mesh, shared by the view model and other players.
+var weapons={}
+const barrels=[-.90,-.67,-.96,-1.13]
+func firearm(id):
+ if weapons.has(id):return weapons[id]
+ surface=SurfaceTool.new()
+ surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var metal=Color("#252c35")
+ var finish=[Color("#887055"),Color("#47545e"),Color("#854638"),Color("#59614c")][id]
+ var tip=barrels[id]
+ var end=[-.63,-.47,-.54,-.70][id]
+ # Tapered upper receiver, stock, magazine and charging handle.
+ hull([[end,.052,.06,.014],[-.29,.074,.081,.008],[-.14,.079,.088,.01],[.13,.075,.085,.01],[.18,.06,.07,.013]],finish)
+ hull([[-.29,.06,.053,-.056],[.08,.066,.07,-.05],[.16,.055,.052,-.04]],metal)
+ hull([[.11,.052,.061,0],[.25,.056,.062,0],[.43,.048,.068,-.02],[.45,.039,.062,-.02]],dark)
+ hull([[-.255,.039,.045,-.105],[-.186,.049,.122,-.16],[-.13,.044,.082,-.142]],metal)
+ trim(.117,.024,.092,.012,.059,metal)
+ for side in [-1.,1.]:
+  trim(-.08,.28,.009,.029,.007,metal,.071*side)
+  for n in 7:trim(-.17+n*.037,.008,.006,.02,.009,gunmetal,.08*side)
+  for n in 3:ring(.15,.03,.012,.003,.013,edge,0.,TAU,side*(.027+.013*n))
+ # Molded pistol grip and support under the forward hand.
+ hull([[-.089,.036,.094,-.125],[-.05,.048,.12,-.147],[.038,.049,.119,-.156],[.055,.04,.097,-.154]],metal)
+ trim(-.332,.19,.049,.052,-.093,metal)
+ # Ribbed handguard with a brushed barrel, front post and muzzle brake.
+ var length=absf(end+.29)
+ for j in 10:
+  var z=end+.014+length*j/10.
+  ring(z,.015,.077,.055,.016,metal if j%3 else gunmetal)
+ trim((tip+end)*.5,end-tip,.032,.032,.015,gunmetal)
+ ring(tip+.06,.015,.046,.024,.12,metal)
+ for j in 4:ring(tip+.026*j,.015,.048,.04,.009,gunmetal)
+ if id==2:
+  trim(-.65,.48,.034,.034,-.062,metal)
+  for n in 9:ring(-.67+n*.023,-.06,.063,.022,.021,finish)
+ elif id==1:
+  ring(tip+.095,.015,.062,.042,.19,dark)
+ for j in 14:trim(-.31+j*.03,.022,.047,.012,.091,metal)
+ if id==3:
+  for z in [-.27,.019]:trim(z,.044,.034,.035,.12,metal)
+  ring(-.11,.174,.071,.055,.48,metal)
+  for z in [-.352,-.34,.113,.134]:ring(z,.174,.084,.054,.016,gunmetal)
+  for n in 12:ring(.03+n*.004,.174,.079,.067,.002,dark)
+  trim(-.09,.058,.034,.039,.26,metal)
+ else:
+  for side in [-1.,1.]:trim(-.042,.054,.012,.032,.121,metal,.05*side)
+  ring(-.042,.174,.064,.052,.045,metal)
+  ring(-.018,.174,.062,.053,.006,edge)
+  trim(end,.02,.006,.03,.116,metal)
+  trim(end,.017,.004,.006,.147,neon)
+ surface.index()
+ weapons[id]=surface.commit()
+ return weapons[id]
+
 func build():
  surface.begin(Mesh.PRIMITIVE_TRIANGLES)
  # Rear power cell with an exposed concentric charge gauge.

@@ -187,18 +187,19 @@ export function walk(p, i) {
   const x = (s * i.z - c * i.x) / l,
     z = (c * i.z + s * i.x) / l
   const grounded = p.y <= floorAt(p.x, p.z, 0.38, p.mapId, p.y) + 0.002 && p.vy <= 0
-  const traversal=!['floor','highrise','treasury'].includes(p.mapId)
+  const traversal=!p.tactical&&!['floor','highrise','treasury'].includes(p.mapId)
   const release=traversal&&p.hook&&i.jump&&!p.jumpHeld
-  if(grounded)p.airJump=true
-  if(grounded && i.slide && !p.slide && !p.crouch && Math.hypot(p.vx,p.vz)>6){
+  if(grounded)p.airJump=!p.tactical
+  if(!p.tactical && grounded && i.slide && !p.slide && !p.crouch && Math.hypot(p.vx,p.vz)>6){
     p.slide=.52;p.vx*=1.62;p.vz*=1.62
   }
   p.slide=Math.max(0,(p.slide||0)-dt)
   p.crouch=!!i.slide || blocks.some(b=>b[5]>p.y+1.12 && b[5]<p.y+1.93 && overlap(p.x,p.z,.38,b))
   const accel = grounded&&i.jump&&Math.hypot(p.vx,p.vz)>10?.018:p.slide?.009: grounded ? 0.29 : p.launch > 0 ? 0.0019 : 0.05
-  p.vx += (x * 11 - p.vx) * accel
-  p.vz += (z * 11 - p.vz) * accel
-  if (grounded && i.jump && !release && (!p.crouch||p.slide)) p.vy = p.slide?12.8:11.8
+  const speed=p.tactical?(p.crouch?3.3:7.8):11
+  p.vx += (x * speed - p.vx) * accel
+  p.vz += (z * speed - p.vz) * accel
+  if (grounded && i.jump && !release && (!p.crouch||p.slide)) p.vy = p.tactical?7:p.slide?12.8:11.8
   else if(!grounded && i.jump && !p.jumpHeld && p.airJump && !p.hook && !p.crouch){
     p.airJump=false;p.vy=11.4
     if(p.wall){
@@ -215,15 +216,15 @@ export function walk(p, i) {
   }
   p.jumpHeld=!!i.jump
   p.wall=false;p.wallRun=false
-  if (i.dash && !p.dash) {
+  if (!p.tactical && i.dash && !p.dash) {
     p.dash = 2.2
     p.launch = 0.33
     p.vx = (x || z ? x : s) * 29
     p.vz = (x || z ? z : c) * 29
     p.vy = Math.max(4, p.vy)
   }
-  grapple(p, i,release)
-  if (grounded && !p.hook)
+  if(!p.tactical)grapple(p, i,release)
+  if (!p.tactical && grounded && !p.hook)
     for (const [a, b] of pads) {
       if (Math.hypot(a - p.x, b - p.z) < 2.15) {
         const d = Math.hypot(a, b)

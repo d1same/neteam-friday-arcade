@@ -217,6 +217,9 @@ func cue(e,mine):
  if t=="ray" and not e.get("pellet"):
   var g=int(e.get("gun",0))
   var pos=Vector3(e.from[0],e.from[1],e.from[2]) if not mine else null
+  if e.get("tactical"):
+   play("fx_ops"+str(g),-6 if mine else -10,randf_range(.97,1.03),pos)
+   return
   play("discharge" if not g else "beam"+str(g),-11 if g==1 or e.get("bounce") else -7,.88 if e.get("bounce") else 1.,pos)
   play("fx_breach" if g in [4,5,6,7] else "fx_pulse",-15 if g in [1,8] else -11,1.14-.043*g,pos)
   var impact=Vector3(e.to[0],e.to[1],e.to[2])

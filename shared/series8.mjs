@@ -2,8 +2,8 @@
 export const playlist=[
  ['pulse','departments','hq','data'],['pulse','bounty','gap','bridge'],
  ['apex','rally','touge','rainway'],['orbit','squad','cloud','station'],
- ['hours','restoration','floor','floor'],['office','dodge','floor','floor'],
- ['packet','packets','data','data'],['desk','collapse','highrise','highrise'],
- ['heist','vault','treasury','treasury'],['pulse','revenge','manhattan','subway'],
+ ['breach','relay','port','data'],['pulse','arsenal','terminal','hq'],
+ ['apex','clash','neon','coast'],['orbit','wings','belt','eye'],
+ ['breach','relay','warehouse','port'],['pulse','revenge','manhattan','subway'],
  ['apex','stunt','mesa','glacier'],['orbit','bombing','cloud','cloud']
 ]

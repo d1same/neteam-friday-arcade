@@ -10,11 +10,7 @@ const shade="#101e30ed"
 const dark="#070f1d"
 const titles=["Marcus","Sophia","Arjun","Mia","Priya","James","Aisha","Kenji","Olivia"]
 const controls={
- "heist":"WASD   Move     E   Interact / Vent     Click   Stun     Q   Jam cameras",
- "hours":"WASD   Move      LEFT   Fire      E   Restore / revive      Q   Pulse",
- "packet":"WASD   Move      LEFT   Fire      E   Transfer      Q   Jam",
- "desk":"WASD   Move     SPACE   Jump     SHIFT   Bump",
- "office":"WASD   Move    /    Mouse   Aim    /    E   Interact    /    Space   Jump    /    Shift   Dash    /    G   Wave",
+ "breach":"WASD   Move     1–4   Guns     LEFT   Fire     RIGHT   Aim     R   Reload     CTRL   Crouch     E   Upload",
  "pulse":"WASD  Move    /    Mouse  Aim    /    Left  Fire    /    Right  Grapple    /    Q  Sight    /    Space  Jump    /    Shift  Dash    /    E  Upload",
  "apex":"W  Accelerate    /    S  Brake    /    A D  Steer    /    Space  Drift    /    Shift  Nitro    /    E or click  Item    /    C  Camera",
  "orbit":"Mouse  Aim    /    W S  Forward & reverse    /    A D  Strafe    /    Left  Fire    /    Space  Charge    /    Shift  Dash    /    E  Reflect"
@@ -26,7 +22,7 @@ var cfg=ConfigFile.new()
 var profile_path="user://profile.cfg"
 var server="http://127.0.0.1:4802"
 var tour=preload("res://tour.gd").new()
-var version="8.1.1" if OS.has_feature("web") else "8.1.0"
+var version="8.2.0"
 var quick_link=false
 var customizing=false
 var more_options=false
@@ -131,7 +127,7 @@ func _ready():
   requested_game=String(location.hash).trim_prefix("#")
   quick_link=requested_game.begins_with("quick-")
   if quick_link:requested_game=requested_game.substr(6)
-  if requested_game in ["apex","pulse","orbit","office","heist","desk","hours","packet"]:
+  if requested_game in ["apex","pulse","orbit","breach"]:
    JavaScriptBridge.eval("history.replaceState(null,'',location.pathname+location.search)")
   else:
    requested_game=""
@@ -219,7 +215,7 @@ func poll(now):
   if not connected:
    if not browser:socket.set_no_delay(true)
    connected=true
-   send({"type":"hello","protocol":80,"web":browser,"readySignal":true,"key":key,"name":nickname,"avatar":avatar}.merged(look))
+   send({"type":"hello","protocol":82,"web":browser,"readySignal":true,"key":key,"name":nickname,"avatar":avatar}.merged(look))
   while socket and socket.get_available_packet_count()>0:
    var d=JSON.parse_string(socket.get_packet().get_string_from_utf8())
    if d and d is Dictionary:
@@ -278,10 +274,8 @@ func receive(d):
    invite={}
    theater.reset()
    missing=0;received=0;jitter=0.;inspect=false
-   if d.game in ["office","heist","desk","hours","packet"]:
+   if d.game=="breach":
     d.title=d.game
-    d.office=d.game not in ["heist","packet"]
-    data.modes.pulse[d.mode]=data.modes[d.game][d.mode]
     d.game="pulse"
    if world:finish()
    selecting="";vote="";gun=0;customizing=false;sync_frame=browser
@@ -382,7 +376,7 @@ func label(s,x,y,w,h,size=18,c=white,align=0,strong=false):
  return element(l,x,y,w,h)
 func art(file,x,y,w,h,crop=true):
  var o=TextureRect.new()
- if browser and (file.ends_with("-map.webp") or file in ["vanguard.webp","apex.webp","orbit.webp","office.webp","heist.webp","desk.webp","hours.webp","packet.webp"]):
+ if browser and (file.ends_with("-map.webp") or file in ["vanguard.webp","apex.webp","orbit.webp","breach.webp"]):
   var id=file.trim_suffix("-map.webp")
   o.texture=previews.get(id,preload("res://art/skyline.webp"))
   if not previews.has(id):
@@ -482,40 +476,42 @@ func home():
  label("SELECT A GAME",53,102,800,83,58,white,0,true)
  if not browser:button("RETURN TO LAN" if offline else "OFFLINE PRACTICE",1160,123,224,switch_server)
  var i=0
- for g in ["pulse","apex","orbit","office","heist","desk","hours","packet"]:
+ for g in ["pulse","apex","orbit","breach"]:
   var x=54+(i%4)*336
-  var y=179+(i/4)*274
+  var y=192
   var game=data.games[g]
-  var r=lobby.rooms[i] if lobby else null
+  var r=null
+  for slot in lobby.get("rooms",[]):
+   if slot.game==g:r=slot;break
   var live=r and r.playing
-  var cover=art(("vanguard" if g=="pulse" else g)+".webp",x,y,322,262)
+  var cover=art(("vanguard" if g=="pulse" else g)+".webp",x,y,322,486)
   var shade_map=GradientTexture2D.new()
   shade_map.gradient=Gradient.new()
   shade_map.gradient.offsets=PackedFloat32Array([0.,.28,.57,1.])
   shade_map.gradient.colors=PackedColorArray([Color("#090b1024"),Color("#090b1000"),Color("#090b10ee"),Color("#090b10")])
   shade_map.fill_to=Vector2.DOWN
-  var fade=element(TextureRect.new(),x,y,322,262)
+  var fade=element(TextureRect.new(),x,y,322,486)
   fade.texture=shade_map
   fade.mouse_filter=Control.MOUSE_FILTER_IGNORE
   box(x,y,322,3,game.color)
   box(x+18,y+12,90,31,"#080c14e6")
   box(x+30,y+25,6,6,"#ff6f57" if live else "#55e5ac" if r else dim)
   label("CUP" if r and r.get("cup") else "LIVE" if live else "OPEN" if r else "LAN",x+46,y+12,60,31,14,white)
-  label(game.genre.to_upper(),x+18,y+94,288,24,13,game.color)
-  label(game.name.to_upper(),x+17,y+112,288,55,32,white,0,true)
+  label(game.genre.to_upper(),x+18,y+271,288,27,15,game.color)
+  label(game.name.to_upper(),x+17,y+297,288,65,40,white,0,true)
   var status=link
   if r:status=("Friday Cup   /   %d of %d"%[r.cup,r.total] if r.get("cup") else data.maps[g][r.mapId].name)+"   /   "+str(r.members.size())+" of 9 players"
-  label(status,x+19,y+165,288,27,14,white)
+  label(status,x+19,y+365,288,32,15,white)
   var full=r and r.members.size()>=9
   var waiting=r and not live and r.members.size()>0
   var caption=("WATCH" if live else "JOIN QUEUE") if full else "JOIN LIVE" if live else "JOIN ROOM" if waiting else "PLAY NOW"
-  var enter=button(caption,x+18,y+202,120 if live and not full else 162 if not waiting or full else 286,send.bind({"type":"join","game":g,"quick":true}),true,r!=null,46)
+  var enter=button(caption,x+18,y+415,120 if live and not full else 162 if not waiting or full else 286,send.bind({"type":"join","game":g,"quick":true}),true,r!=null,46)
   enter.get_theme_stylebox("normal").bg_color=Color(game.color)
   if live:
-   if not full:button("WATCH",x+145,y+202,78,send.bind({"type":"watch","game":g}))
-   button("NEXT",x+(188 if full else 228),y+202,116 if full else 76,send.bind({"type":"queue","game":g}))
+   if not full:button("WATCH",x+145,y+415,78,send.bind({"type":"watch","game":g}))
+   button("NEXT",x+(188 if full else 228),y+415,116 if full else 76,send.bind({"type":"queue","game":g}))
   elif not waiting:
-   button("ROOM",x+188,y+202,116,send.bind({"type":"join","game":g}),false,r!=null)
+   button("ROOM",x+188,y+415,116,send.bind({"type":"join","game":g}),false,r!=null)
   i+=1
  if not me and not offline:button("RETRY",949,123,190,dial)
 func room(r):
@@ -602,8 +598,8 @@ func picker(r):
   var presets=["classic","lunch","all"]
   for j in 3:
    var id=presets[j]
-   button(["ORIGINAL   /   8 ROUNDS","LUNCH BREAK   /   4 ROUNDS","SIX GAME MIX   /   6 ROUNDS"][j],180,235+j*119,422,func():send({"type":"cup","preset":id});open_picker(""),j==2,true,76)
-   label(["Laser, battle racing, disguise, squad and flag games","Dodgeball, snipers, stunt jumps and collapsing tiles","IT support, racing, heist, air soccer, heavy and survival"][j],632,235+j*119,638,76,20,white)
+   button(["ORIGINAL   /   8 ROUNDS","LUNCH BREAK   /   4 ROUNDS","SQUAD MIX   /   6 ROUNDS"][j],180,235+j*119,422,func():send({"type":"cup","preset":id});open_picker(""),j==2,true,76)
+   label(["Laser, battle racing, disguise, squad and flag games","Snipers, stunts, sky duel and tactical uplinks","Breach Ops, rally, arsenal, air soccer and heavy"][j],632,235+j*119,638,76,20,white)
   button("CUSTOM CUP",180,595,422,open_picker.bind("custom"))
   return
  if selecting=="invite":hub.invite(self);return
@@ -639,15 +635,11 @@ func picker(r):
   return
  var modes=selecting=="mode"
  var items=(data.modes[r.game] if modes else data.maps[r.game]).duplicate()
- if modes and r.game=="pulse":
-  for group in ["office","heist","desk","hours","packet"]:
-   for k in data.modes[group]:items.erase(k)
  var family=data.modes[r.game][r.mode].get("family","")
  var j=0
  for k in items:
   if not modes:
    if r.game=="pulse" and k in ["treasury","highrise"]:continue
-   if r.game=="office" and k!=("highrise" if r.mode=="cart" else "floor"):continue
    var fixed={"range":"terminal","attack":"manhattan","ravine":"canyon","rescue":"cloud","campaign":"cloud","bombing":"cloud","royale":"park"}
    if fixed.has(r.mode) and fixed[r.mode]!=k:continue
    if r.mode in ["pursuit","stunt"] and not items[k].get("tour"):continue
@@ -821,9 +813,9 @@ func board():
  button("THIS MONTH",682,123,216,func():month=not month;week=false;go("scores"),month)
  button("LAST 7 DAYS" if week else "ALL TIME",914,123,229,func():week=not week;month=false;go("scores"),week)
  button("PRACTICE" if solo else "RANKED",1161,123,222,func():solo=not solo;go("scores"),true,not offline)
- for i in 9:
-  var k=["","pulse","apex","orbit","office","heist","desk","hours","packet"][i]
-  button(["ALL GAMES","PULSE","APEX","VOID","OFFICE","HEIST","DESK","HOURS","PACKET"][i],55+i*148,195,141,func():filter=k;go("scores"),filter==k)
+ for i in 5:
+  var k=["","pulse","apex","orbit","breach"][i]
+  button(["ALL GAMES","PULSE ARENA","APEX RUSH","VOID SHIFT","BREACH OPS"][i],55+i*268,195,257,func():filter=k;go("scores"),filter==k)
  box(54,266,864,441,shade)
  for i in 6:label(["RANK","PLAYER","PLAYED","WINS","AIM","XP"][i],[76,170,430,545,670,796][i],283,110,36,17,ice)
  var rows=scores.get("board",[])
@@ -844,7 +836,7 @@ func board():
  for j in mini(8,scores.get("history",[]).size()):
   var m=scores.history[j]
   var who=m.results[0].name if m.results.size() else "-"
-  var title=data.maps[m.game].get(m.mapId,{}).get("name",data.archived.get(m.mapId,"Legacy map"))
+  var title=data.maps.get(m.game,{}).get(m.mapId,{}).get("name",data.archived.get(m.mapId,"Legacy map"))
   label(title+"    /    "+who,963,330+j*42,406,38,17,white)
 func cast_vote(k):
  vote=k
@@ -904,7 +896,7 @@ func draw_hud():
  box(58,727,299,6,"#4d5868")
  hud.bar=box(58,727,299,6,ice)
  hud.ability=label("",57,737,322,35,16,white)
- if info.game=="orbit" or info.mode=="clash" or world.variant:
+ if info.game=="orbit" or info.mode=="clash" or world.variant or world.tactical:
   box(1045,632,356,89,"#06101bed")
   hud.accent=box(1045,632,5,89,ice)
   hud.item=label("",1067,635,325,46,29,white,0,true)
@@ -968,7 +960,7 @@ func _input(e):
    if e.keycode==KEY_ESCAPE:get_viewport().gui_release_focus()
    return
   if world and e.keycode==KEY_I:inspect=not inspect
-  if world and e.keycode>=KEY_1 and e.keycode<=KEY_9:gun=e.keycode-KEY_1
+  if world and e.keycode>=KEY_1 and e.keycode<=(KEY_4 if world.tactical else KEY_9):gun=e.keycode-KEY_1
   if e.keycode==KEY_F:fullscreen()
   if world and not menu and e.keycode==KEY_C:
    if world.wings:world.sky_duel.inside=not world.sky_duel.inside
@@ -1001,7 +993,7 @@ func controls_now():
   if diff.length()>6:yaw=atan2(diff.x,diff.y)
   var v=Vector2(z*sin(yaw)-x*cos(yaw),z*cos(yaw)+x*sin(yaw)).limit_length()
   x=v.x;z=v.y
- send({"type":"input","x":x,"z":z,"yaw":yaw,"pitch":pitch,"weapon":gun,"emote":pressed(KEY_G),"slide":pressed(KEY_CTRL),"flare":pressed(KEY_Q),"jump":pressed(KEY_SPACE),"charge":info.game=="orbit" and pressed(KEY_SPACE),"dash":pressed(KEY_SHIFT),"use":pressed(KEY_E),"hook":Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),"fire":Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),"view":view})
+ send({"type":"input","x":x,"z":z,"yaw":yaw,"pitch":pitch,"weapon":gun,"reload":pressed(KEY_R),"emote":pressed(KEY_G),"slide":pressed(KEY_CTRL),"flare":pressed(KEY_Q),"jump":pressed(KEY_SPACE),"charge":info.game=="orbit" and pressed(KEY_SPACE),"dash":pressed(KEY_SHIFT),"use":pressed(KEY_E),"hook":not world.tactical and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),"fire":Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),"view":view})
 func _process(dt):
  var now=Time.get_ticks_msec()
  if pending_scene:
@@ -1034,6 +1026,13 @@ func _process(dt):
   if picks:follow=a.find(picks[0] if a[posmod(follow,a.size())]!=picks[0] or picks.size()==1 else picks[1])
   switch_at=latest.tick+345
  var id=a[posmod(follow,a.size())].id if info.spectating else me
+ if world.tactical and not info.spectating:
+  for own in a:
+   if own.id==me and own.dead:
+    for mate in a:
+     if mate.team==own.team and not mate.dead:
+      id=mate.id
+      break
  var t=clampf((now-recv)*.06/maxf(1,latest.tick-previous.get("tick",latest.tick)),0,1)
  if info.game=="pulse":
   # Advance by elapsed time, even when a packet is early or late. A new
@@ -1047,12 +1046,12 @@ func _process(dt):
  player={}
  for q in a:
   var b=q.duplicate()
-  if id==q.id and not info.spectating and info.game=="pulse":
+  if id==q.id and id==me and not info.spectating and info.game=="pulse":
    if not q.dead and latest.tick>0 and not (latest.get("team") and latest.team.restart):
     if not menu:
      view.x=int(pressed(KEY_D) or pressed(KEY_RIGHT))-int(pressed(KEY_A) or pressed(KEY_LEFT))
      view.z=int(pressed(KEY_W) or pressed(KEY_UP))-int(pressed(KEY_S) or pressed(KEY_DOWN))
-     view.slide=pressed(KEY_CTRL);view.jump=pressed(KEY_SPACE);view.dash=pressed(KEY_SHIFT)
+     view.slide=pressed(KEY_CTRL);view.jump=pressed(KEY_SPACE);view.dash=not world.tactical and pressed(KEY_SHIFT)
     view.steps=clampf(render_tick-latest.tick+.5+minf(ping*.03,1.0),0.,5.)
     if info.mode in ["hide","props"] and (not q.get("faction") or latest.tick<900) or info.mode in ["chairs","cart"] or q.get("stun"):view.steps=0
     if info.mode in world.seven.special or info.mode in ["restoration","packets"]:view.slide=false
@@ -1071,7 +1070,7 @@ func _process(dt):
   if id==q.id:player=b
   frame.players.append(b)
  if not player:return
- world.update_frame(frame,player,dt,not menu and pressed(KEY_Q) and info.mode not in world.seven.special and info.mode not in ["restoration","packets"])
+ world.update_frame(frame,player,dt,not menu and (Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) if world.tactical else pressed(KEY_Q)) and info.mode not in world.seven.special and info.mode not in ["restoration","packets"])
  if inspect and world.gun:
   world.gun.rotation.y+=.88
   world.gun.rotation.z+=.38
@@ -1161,7 +1160,7 @@ func refresh(now):
    board_text+=q.name+"    /    "+score+"\n"
  hud.board.text=board_text
  hud.time.text=("%d     /     %s     /     %d"%[team.points[0],clock,team.points[1]]) if team else clock
- hud.mode.text=world.level.name+"    /    "+data.modes[g][info.mode].name
+ hud.mode.text=world.level.name+"    /    "+data.modes[info.get("title",g)][info.mode].name
  hud.net.visible=diagnostics or show_scores
  hud.net.text="%d FPS   •   %d ms   •   ±%d ms   •   %d skipped   •   ESC"%[Engine.get_frames_per_second(),ping,jitter,missing]
  hud.direction.text="HIT   /   "+threat if hurt>0 else ""
@@ -1180,7 +1179,7 @@ func refresh(now):
  elif last_count>0:
   hud.status.scale=Vector2.ONE
   sound.play("confirmation_003",-7);last_count=0;tour.intro(self)
- hud.toast.text=message if now<until else world.level.name.to_upper()+"    /    "+data.modes[g][info.mode].name.to_upper() if latest.tick<0 else ""
+ hud.toast.text=message if now<until else world.level.name.to_upper()+"    /    "+data.modes[info.get("title",g)][info.mode].name.to_upper() if latest.tick<0 else ""
  hud.red.color.a=hurt*.72
  hud.hit.text="×" if marker>0 and (g=="pulse" or world.wings) else ""
  var hint=controls[g] if latest.tick<245 or menu else "TAB   Standings    /    M   Audio    /    F   Full screen"
@@ -1217,6 +1216,20 @@ func refresh(now):
      warn={"jump":"RAMP","sweep":"MOVING BARRIER"}.get(item[2],"BARRIER")+"    %d m"%dist
    if warn:hint=warn+"    /    "+hint
   hint="C   Camera    /    "+hint if latest.tick>245 else hint
+ elif world.tactical:
+  var slot=int(p.weapon)
+  var arm=data.firearms[slot]
+  hud.stat.text="%d HP     /     %d KILLS"%[p.hp,p.get("elims",0)]
+  hud.bar.size.x=299.*clampf(p.hp/100.,0.,1.)
+  hud.ability.text=("ATTACK" if p.team==team.attack else "DEFEND")+"    /    ROUND %d"%team.round
+  hud.item.text=arm.name.to_upper()+"    %d / %d"%[p.mags[slot],arm.mag]
+  hud.sub.text="RELOADING    %.1fs"%(p.reload/60.) if p.reload else "1 Rifle   2 SMG   3 Shotgun   4 DMR"
+  hud.accent.color=Color(amber if p.reload else ice)
+  hud.alert.text=(("CYAN" if team.last.won==0 else "AMBER")+"    /    "+team.last.reason.to_upper()) if team.restart else ""
+  if p.dead:hud.status.text="OUT UNTIL NEXT ROUND"
+  elif p.id!=me and not info.spectating:
+   hud.left.text="WATCHING   /   "+p.name
+   hud.status.text="OUT UNTIL NEXT ROUND"
  elif g=="pulse":
   hud.stat.text="%d TAGS     /     %d STREAK"%[p.score,p.streak]
   hud.bar.size.x=299*clampf(1-p.cool/.57,0,1)
@@ -1268,12 +1281,22 @@ func refresh(now):
  if info.get("cup"):hud.mode.text="CUP %d/%d    /    "%[info.cup,info.total]+hud.mode.text
  if world.wings:hint+="     Q   Flares"+("  %.1f"%p.flare if p.flare else "")
  if g=="pulse" and not team:hint="CTRL   Slide     G   Wave     SPACE   Jump ×2     RIGHT   Grapple     S   Brake     SPACE   Launch     TAB   Scores"
+ if world.tactical:
+  hint+="     1–4   Guns     RIGHT   Aim     R   Reload"
+  if not team.restart:
+   var distances=[]
+   for site in world.level.get("sites",data.sites):
+    var delta=Vector2(site.x-p.x,site.z-p.z)
+    var angle=wrapf(atan2(delta.x,delta.y)-p.yaw,-PI,PI)
+    var way="HERE" if delta.length()<=4.5 else "AHEAD" if absf(angle)<.35 else "BEHIND" if absf(angle)>2.8 else "LEFT" if angle>0 else "RIGHT"
+    distances.append("%s    %d m   %s"%[site.name,delta.length(),way])
+   hud.alert.text="       /       ".join(distances)
  if latest.get("event"):hint=season_status(p,hint)
  if hud.has("blind") and hud.blind.visible:hud.count.text+="    /    CLICK TO AIM" if need_lock else ""
  if voice_on:hint=voice_status+"    /    ESC   Disconnect voice"
  hud.hint.text=("B    Auto camera "+("ON" if broadcast else "OFF")+"      LEFT / RIGHT    Switch view      ESC    Join or exit") if info.spectating else hint
  tour.telemetry(self,p)
- if latest.tick>540 and not info.spectating and not show_scores and not menu and not voice_on:hud.hint.text="TAB   Scores     ESC   Menu"
+ if not world.tactical and latest.tick>540 and not info.spectating and not show_scores and not menu and not voice_on:hud.hint.text="TAB   Scores     ESC   Menu"
 
 func season_status(p,hint):
  var f=latest.event

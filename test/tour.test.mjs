@@ -61,7 +61,7 @@ test('full server restart preserves the voted map, profile seats and match, wait
   sockets[i]=ws
   await once(ws,'open')
   const joined=wait(ws,d=>rejoining?d.type==='start':d.type==='lobby'&&d.rooms[0].members.length===i+1)
-  send(ws,{type:'hello',protocol:80,web:i===0,key:keys[i],name:'Crew '+i})
+  send(ws,{type:'hello',protocol:82,web:i===0,key:keys[i],name:'Crew '+i})
   if(!rejoining)send(ws,{type:'join',game:'pulse'})
   return joined
  }

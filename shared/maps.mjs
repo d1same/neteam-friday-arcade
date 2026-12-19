@@ -366,8 +366,8 @@ const raceModes = {
   clash: { name: 'Circuit Clash', hint: 'Drive through a glowing capsule. E or click uses your item. Draft rivals and release a charged drift for a boost. Three laps to win.' },
   solo: { name: 'Classic', hint: 'Race three laps. Dodge roadblocks, jump the ramps and pass through cyan gates to refill nitro.' },
 }
-export const gameModes = {...eightModes,...specialModes, office:{...party,...extraParty},pulse: modes, orbit: orbitModes, apex: raceModes }
-export const defaultMode = {hours:'restoration',packet:'packets',heist:'vault',desk:'collapse',office:'printer',pulse: 'solo', orbit: 'wings', apex: 'clash' }
+export const gameModes = {breach:{relay:{name:'Breach Ops',hint:'First to 3 rounds. Hold E at A or B for 3 seconds or eliminate the other side. One life per round. Switch weapons with 1–4.'}},...eightModes,...specialModes, office:{...party,...extraParty},pulse: modes, orbit: orbitModes, apex: raceModes }
+export const defaultMode = {breach:'relay',hours:'restoration',packet:'packets',heist:'vault',desk:'collapse',office:'printer',pulse: 'solo', orbit: 'wings', apex: 'clash' }
 export const teamColors = ['#46edff', '#ff994f']
 export const teamNames = ['Cyan', 'Amber']
 export const sites = [
@@ -453,6 +453,7 @@ arenas.hq={
 }
 
 expand(arenas,gameModes)
+maps.breach={port:arenas.port,data:arenas.data,warehouse:arenas.warehouse}
 addLevels(arenas)
 headquarters(arenas)
 // Optional eighth entry is the corner radius in metres. The renderer, player
