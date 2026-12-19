@@ -1,0 +1,73 @@
+<style>
+@font-face{font-family:Arcade;src:url(/condensed.woff2);font-display:swap}
+#launch{position:fixed;inset:0;z-index:4;background:#080c14;color:#fafbff;font:600 15px system-ui;display:flex;flex-direction:column;justify-content:center;padding:0 8vw;overflow:hidden}
+#launch:before,#launch:after{content:"";position:absolute;inset:0;z-index:-1}
+#launch:before{background:var(--scene) 75% center/cover}
+#launch:after{background:linear-gradient(90deg,#070b12 0%,#070b12ed 24%,#070b1266 60%,transparent),linear-gradient(0deg,#070b12 0%,transparent 55%)}
+#launch small{letter-spacing:.18em;color:var(--tint);font-weight:800}
+#launch h1{font:clamp(54px,min(9vw,16vh),145px)/.92 Arcade;margin:.2em 0 .24em;text-transform:uppercase;max-width:8em;text-wrap:balance}
+#launch p{margin:0;color:#dce5f1;font-weight:500;text-shadow:0 1px 3px #070b12}
+#loadtrack{width:min(440px,80vw);margin-top:clamp(24px,8vh,88px)}
+#loadtrack progress{display:block;width:100%;height:5px;accent-color:var(--tint);margin-top:13px;border:0;background:#ffffff38}
+#loadtrack progress::-webkit-progress-bar{background:#ffffff18}
+#loadtrack progress::-webkit-progress-value{background:var(--tint)}
+#loadtrack progress:not([value]){background:linear-gradient(90deg,transparent,var(--tint),transparent) left/50% 100% no-repeat #ffffff29;animation:slide 1.2s ease-in-out infinite alternate}
+@keyframes slide{to{background-position:right}}
+@media(prefers-reduced-motion:reduce){#loadtrack progress:not([value]){animation:none}}
+</style>
+<section id="launch" aria-label="Game loading">
+  <small>NETEAM SOLUTIONS &nbsp; / &nbsp; ARCADE</small>
+  <h1></h1>
+  <p></p>
+  <div id="loadtrack">
+    <span role="status">Loading game files…</span>
+    <progress aria-label="Game files"></progress>
+  </div>
+</section>
+<script>
+(() => {
+  const games = {
+    pulse:['Pulse Arena','#52e7ff','WASD to move  ·  Click to aim  ·  Right click to grapple'],
+    apex:['Apex Rush','#ffb33d','W to accelerate  ·  A / D to steer  ·  Space to drift'],
+    orbit:['Void Shift','#c89dff','Mouse to aim  ·  W to thrust  ·  Hold Space to charge'],
+    office:['Office Mayhem','#79efbf','WASD to move  ·  Space to jump  ·  E to interact'],
+    heist:['Neteam Heist','#ff6777','WASD to move  ·  Click to stun  ·  E to interact'],
+    desk:['Last Desk Standing','#ffda6b','WASD to move  ·  Space to jump  ·  Shift to bump'],
+    hours:['After Hours','#62f6c0','WASD to move  ·  Hold E to reboot  ·  Q to disable drones'],
+    packet:['Packet Panic','#e397ff','WASD to move  ·  Hold E to take a packet']
+  }
+  const key = location.hash.slice(1).replace(/^quick-/,'')
+  const pane = document.getElementById('launch')
+  if(!Object.hasOwn(games,key)){pane.remove();return}
+  const [title,color,keys] = games[key]
+  pane.style.setProperty('--tint',color)
+  pane.style.setProperty('--scene','url(/'+(key==='pulse'?'vanguard':key)+'.webp)')
+  pane.querySelector('h1').textContent=title
+  pane.querySelector('p').textContent=keys
+  const bar=pane.querySelector('progress')
+  const status=pane.querySelector('[role=status]')
+  let timer
+  function finish(){
+    clearTimeout(timer)
+    pane.remove()
+    delete window.arcadeLaunch
+  }
+  function stage(label){
+    clearTimeout(timer)
+    status.textContent=label
+    bar.removeAttribute('value')
+    timer=setTimeout(finish,30000)
+  }
+  window.arcadeLaunch={
+    progress(now,total){
+      if(total>0){bar.max=total;bar.value=now}
+      if(total>0&&now>=total)status.textContent='Starting engine…'
+    },
+    connect(){stage('Connecting to the room…')},
+    prepare(){stage('Preparing the map…')},
+    finish
+  }
+  // Always expose the engine's own error screen if a file or startup fails.
+  window.addEventListener('error',finish,{once:true})
+})()
+</script>

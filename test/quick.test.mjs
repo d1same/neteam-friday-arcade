@@ -55,6 +55,26 @@ test('Play now starts each default game with bots and never launches another hos
    await empty
   }
   const game='pulse'
+  // A cold browser still sees a preview while loading. A solo start only
+  // shortens the countdown after that player actually renders the scene.
+  for (const together of [false,true]) {
+   const preview=wait(guest,d=>d.type==='frame'&&d.loading)
+   send(guest,{type:'join',game,quick:true})
+   assert.equal((await preview).tick,-180)
+   if(together){
+    const joined=wait(host,d=>d.type==='start')
+    send(host,{type:'join',game,quick:true})
+    await joined
+   }
+   const countdown=wait(guest,d=>d.type==='frame'&&!d.loading)
+   send(guest,{type:'loaded'})
+   const frame=await countdown
+   assert.equal(frame.tick,together?-178:-58)
+   const empty=lobby(guest,game,r=>!r.playing&&!r.members.length)
+   if(together)send(host,{type:'leave'})
+   send(guest,{type:'leave'})
+   await empty
+  }
   const ready=lobby(host,game,r=>r.members.length===1)
   send(host,{type:'join',game})
   await ready

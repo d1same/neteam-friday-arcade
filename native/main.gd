@@ -26,7 +26,7 @@ var cfg=ConfigFile.new()
 var profile_path="user://profile.cfg"
 var server="http://127.0.0.1:4802"
 var tour=preload("res://tour.gd").new()
-var version="8.1.0"
+var version="8.1.1" if OS.has_feature("web") else "8.1.0"
 var quick_link=false
 var customizing=false
 var more_options=false
@@ -133,6 +133,8 @@ func _ready():
   if quick_link:requested_game=requested_game.substr(6)
   if requested_game in ["apex","pulse","orbit","office","heist","desk","hours","packet"]:
    JavaScriptBridge.eval("history.replaceState(null,'',location.pathname+location.search)")
+  else:
+   requested_game=""
  cfg.load(profile_path)
  key=pref("key",Crypto.new().generate_random_bytes(16).hex_encode())
  nickname=pref("name",OS.get_environment("USERNAME").left(16))
@@ -183,7 +185,9 @@ func dial():
  link="CONNECTING"
  var url="ws://127.0.0.1:"+str(port) if offline else server.replace("http","ws")
  socket.connect_to_url(url+"/ws")
- paint()
+ # Direct web links already show the selected game's artwork. Avoid decoding
+ # every lobby poster and creating controls that would be discarded immediately.
+ if not requested_game:paint()
 func switch_server():
  offline=not offline
  solo=offline;page="lobby";scores={}
@@ -222,6 +226,7 @@ func poll(now):
     if d.type=="start":
      pending_scene=d
      waiting_draw=true
+     if browser:JavaScriptBridge.eval("window.arcadeLaunch?.prepare()")
      box(-1600,-800,4800,2400,"#070e1af5")
      label("GETTING READY",180,301,1080,52,20,ice,1)
      label(data.games[d.game].name.to_upper(),110,355,1220,91,62,white,1,true)
@@ -263,7 +268,7 @@ func receive(d):
        var action="watch" if room_info.playing and room_info.members.size()>=9 else "queue" if room_info.members.size()>=9 else "join"
        send({"type":action,"game":game,"quick":quick_link})
        quick_link=false
-       break
+       return
    if not current():customizing=false
    if not world and page=="lobby":paint()
   "invite":
@@ -303,7 +308,7 @@ func receive(d):
    if not latest:
     render_tick=d.tick
     if browser:
-     RenderingServer.frame_post_draw.connect(func():send({"type":"loaded"}),CONNECT_ONE_SHOT)
+     RenderingServer.frame_post_draw.connect(web_ready,CONNECT_ONE_SHOT)
    var received_at=Time.get_ticks_msec()
    if latest and sync_frame:
     render_tick=d.tick
@@ -331,7 +336,12 @@ func receive(d):
   "pairCode":alert("Enter "+d.code+" in Settings on the new PC within two minutes.")
   "replaced":
    socket.close();socket=null;me="";lobby={};link="PROFILE IN USE";finish();paint()
-  "error":alert(d.message)
+  "error":
+   if not world and not banner:paint()
+   alert(d.message)
+func web_ready():
+ JavaScriptBridge.eval("window.arcadeLaunch?.finish()")
+ send({"type":"loaded"})
 func capture():
  var wants=world and (info.game=="pulse" or world.wings) and not menu and not info.spectating
  need_lock=browser and wants
@@ -423,6 +433,7 @@ func current():
    if u.id==me:return r
  return null
 func paint():
+ if browser and not world:JavaScriptBridge.eval("window.arcadeLaunch?.finish()")
  for o in ui.get_children():ui.remove_child(o);o.queue_free()
  hud={}
  if world:

@@ -33,6 +33,8 @@ try {
   assert.equal(snapshot.rooms.length,8)
   const page=await (await fetch(base+'/play/')).text()
   assert.match(page,/index\.js/)
+  assert.match(page,/id="launch"/)
+  assert.match(page,/window\.arcadeLaunch\?\.connect\(\)/)
   for(const ext of ['wasm','js','pck','png','audio.worklet.js','audio.position.worklet.js']){
     const name='index.'+ext
     const res=await fetch(base+'/play/'+name)

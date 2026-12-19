@@ -92,7 +92,7 @@ const server = http.createServer((req, res) => {
   if(!practice && url==='/operations.json'){
     res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'})
     if(Date.now()>honorsAt){honors=scores.honors();honorsAt=Date.now()+5000}
-    return res.end(JSON.stringify({version:'8.1.0',peak,honors,rss:Math.round(process.memoryUsage().rss/1048576),
+    return res.end(JSON.stringify({version:'8.1.1',peak,honors,rss:Math.round(process.memoryUsage().rss/1048576),
       online:[...users.values()].filter(u=>u.ws).length,lag99:Math.round(lag.percentile(99)/1e6),uptime:Math.floor(process.uptime()),lag:Math.round(lag.percentile(95)/1e6),packets,skips,
       rooms:[...rooms.values()].map(r=>({game:r.game,playing:!!r.match,mode:r.match?.mode||r.mode,map:r.match?.mapId||r.mapId,
         modeName:gameModes[r.match?.game||r.game]?.[r.match?.mode||r.mode]?.name,mapName:(maps[r.match?.game||r.game]||maps.pulse)?.[r.match?.mapId||r.mapId]?.name,
@@ -316,11 +316,11 @@ function enter(u, game, quick=false) {
   if(quick&&r.members.length===1&&!r.cup){
     r.difficulty='casual'
     r.bots=3
-    return start(r)
+    return start(r, u.readySignal ? u.id : null)
   }
   lobby()
 }
-function start(r) {
+function start(r, quickOwner = null) {
   if (r.match || !r.members.length) return
   if(!r.cup&&r.votes.size){
     const tally=new Map([[r.mapId,0]])
@@ -354,6 +354,7 @@ function start(r) {
   if(mode==='departments')roster.splice(0,roster.length,...scores.draft(roster))
   r.recovered=false
   r.match = createMatch(game,roster,mapId,mode,r.difficulty)
+  r.match.quickOwner = quickOwner
   if(r.cup)r.match.end=Math.min(r.match.end,60*90)
   // A cold WebGL scene can take longer to compile than the countdown.
   // Only wait for original players, never an observer or a live join.
@@ -484,7 +485,14 @@ wss.on('connection', (ws) => {
       const ticket=radio.request(u)
       return send(u,ticket?{type:'voiceTicket',ticket}:{type:'error',message:'Team voice requires a live team or co-op match.'})
     }
-    if (d.type === 'loaded'){u.preparing=0;r?.match?.loading.delete(u.id)}
+    if (d.type === 'loaded'){
+      u.preparing=0
+      const m=r?.match
+      // Only shorten a fresh solo browser launch after its first rendered frame.
+      // Keep the usual three seconds if another player joined while loading.
+      if(m?.loading.delete(u.id) && m.quickOwner===u.id && r.members.length===1 &&
+         m.tick===-180 && performance.now()<m.deadline) m.tick=-60
+    }
     if(d.type==='ping'){
       u.ping=Math.round(number(d.ms,0,9999));u.fps=Math.round(number(d.fps,0,1000))
       send(u,{type:'pong',now:Number.isFinite(d.now)?d.now:0})

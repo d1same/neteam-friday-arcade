@@ -20,7 +20,33 @@ const games=[
   {accent:'#62f6c0',intro:'The power is out at Neteam. Restore the network with your crew while security drones hunt you in the dark.',keys:[['Move','W A S D'],['Reboot','Hold E'],['Disable drones','Q'],['Dash','Shift']]},
   {accent:'#e397ff',intro:'Infiltrate two rival networks, jam their servers and bring packets home. Gold packets score double.',keys:[['Move','W A S D'],['Take packet','Hold E'],['Jam / repair','Q'],['Stun','Click']]}
 ]
-let index=0, rooms=[], clients=null
+let index=0, rooms=[], clients=null, firstVisit=true
+const badges=cards.map(card=>{
+  const tag=document.createElement('b')
+  tag.className='activity'
+  tag.hidden=true
+  card.append(tag)
+  return tag
+})
+function showActivity(){
+  let best=-1,bestSeats=0
+  cards.forEach((card,i)=>{
+    const room=rooms.find(r=>r.game===card.dataset.game)
+    const tag=badges[i]
+    tag.hidden=!room?.seats
+    if(tag.hidden)return
+    tag.textContent=(room.playing?'Live':'Waiting')+' · '+room.seats+'/9'
+    tag.classList.toggle('live',room.playing)
+    if(room.seats<9 && room.seats>bestSeats){best=i;bestSeats=room.seats}
+  })
+  // Suggest an occupied room on first visit. Never change the player's
+  // selection under the pointer or while they're using the keyboard.
+  if(firstVisit && best>=0)select(best)
+  firstVisit=false
+}
+for(const event of ['pointerdown','keydown','focusin']){
+  document.addEventListener(event,()=>{firstVisit=false},{once:true,capture:true})
+}
 const modal=document.querySelector('dialog')
 const panel=get('panel'),note=get('status'),pair=get('pair')
 const gameName=i=>cards[i].querySelector('strong').textContent
@@ -36,7 +62,7 @@ function updateAction(){
   get('room').hidden=!!room?.seats||clients?.browser===false
   web.lastChild.textContent=' '+(full?(room.playing?'Watch live':'Join queue'):room?.playing?'Join live':waiting?'Join room':'Play now')
   get('genre').textContent=cards[index].querySelector('small').textContent
-  document.querySelector('.seats').lastChild.textContent=room?.seats ? room.seats+' / 9 players' : '1–9 players'
+  document.querySelector('.seats').lastChild.textContent=room?.seats ? (room.playing?'Live':'Waiting')+' · '+room.seats+' / 9 players' : '1–9 players'
 }
 function select(i){
   index=(i+cards.length)%cards.length
@@ -65,7 +91,14 @@ document.addEventListener('keydown',e=>{
     if(cards.includes(document.activeElement))cards[index].focus()
   }
 })
-select(0)
+let lastGame
+try{lastGame=localStorage.getItem('arcadeLastGame')}catch{}
+select(Math.max(0,cards.findIndex(c=>c.dataset.game===lastGame)))
+for(const link of [web,get('room')]){
+  link.addEventListener('click',()=>{
+    try{localStorage.setItem('arcadeLastGame',cards[index].dataset.game)}catch{}
+  })
+}
 
 function dialog(title,body){
   get('heading').textContent=title
@@ -140,22 +173,27 @@ async function refresh(){
   try{
     const state=await json('/arcade.json')
     rooms=state.rooms
+    showActivity()
     network.textContent=state.online?state.online+' online':'Server online'
     network.classList.add('online')
     updateAction()
     if(!clients){
       clients=await json('/clients.json')
       web.hidden=!clients.browser
+      updateAction()
       get('download').hidden=!clients.windows
       if(!clients.browser)get('error').textContent=clients.windows?'Use the Windows app to play on this server.':'Game files unavailable on this server.'
     }
   }catch{
+    rooms=[]
+    badges.forEach(tag=>tag.hidden=true)
+    updateAction()
     network.textContent='Disconnected'
     network.classList.remove('online')
   }
 }
 refresh()
-setInterval(refresh,12000)
+setInterval(refresh,5000)
 document.addEventListener('visibilitychange',refresh)
 
 // Only an explicit link request opens a player connection.

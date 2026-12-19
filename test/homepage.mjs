@@ -47,6 +47,18 @@ try{
   assert.equal(room?.members.length,1)
   assert.equal(match,false)
   assert.equal(page.url(),url+'/play/')
+  await page.locator('#launch').waitFor({state:'detached',timeout:5000})
+  const friend=await browser.newPage({viewport:{width:1366,height:768}})
+  await friend.goto(url)
+  await friend.locator('[data-game="orbit"] .activity').waitFor()
+  assert.equal(await friend.getAttribute('#web','href'),'/play/#orbit')
+  assert.equal(await friend.innerText('#web'),'Join room')
+  await friend.locator('[data-game="pulse"]').click()
+  await Promise.all([
+    friend.waitForResponse(r=>r.url().includes('/arcade.json')),
+    friend.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  ])
+  assert.equal(await friend.getAttribute('#web','href'),'/play/#quick-pulse')
   assert.deepEqual(errors,[])
   console.log('Homepage opened Void Shift waiting room with one seat and no auto-start.')
 } finally {

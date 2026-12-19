@@ -4,6 +4,8 @@ A shared browser and Windows x64 game client for the Neteam Solutions LAN. The n
 
 ## Install and play
 
+The 8.1.1 browser and server update works with the existing Windows 8.1.0 client. On the homepage, look for **Waiting** and **Live** badges to find colleagues. The page suggests the busiest room with a free seat or remembers your last selection on this browser. Solo browser games started with **Play now** have a one-second countdown after the map appears. Group starts and custom rooms keep three seconds.
+
 Pick a game and choose **Play now**. You start a casual match with bots when the room is empty. Friends can join while you play. Full games open in spectator mode. If someone is setting up a match, you join their waiting room.
 
 Choose **Game room** on the landing page or **Room** inside the client to wait for colleagues. Press **Start match** when ready. Use **Customize** for maps, modes, bot settings and tournaments.

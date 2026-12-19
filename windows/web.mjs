@@ -21,6 +21,20 @@ for (const [before,after] of edits){
 }
 writeFileSync(loader,js)
 
+// Keep the selected game's poster visible through engine startup and the
+// first WebGL draw. Preserve the exporter's fallback UI for ordinary lobby URLs.
+const shell='downloads/play/index.html'
+let html=readFileSync(shell,'utf8')
+function inject(marker,code,before=false){
+  if(!html.includes(marker))throw Error('Check the browser loading screen against the export template')
+  html=html.replace(marker,()=>before ? code+'\n'+marker : marker+'\n'+code)
+}
+inject('<script src="index.js"></script>',readFileSync('windows/launch.html','utf8'),true)
+inject("'onProgress': function (current, total) {",'window.arcadeLaunch?.progress(current,total);')
+inject('statusOverlay.remove();','window.arcadeLaunch?.connect();')
+inject('function displayFailureNotice(err) {','window.arcadeLaunch?.finish();')
+writeFileSync(shell,html)
+
 for (const ext of ['wasm', 'pck', 'js']) {
   const file = 'downloads/play/index.' + ext
   const bytes = gzipSync(readFileSync(file), {level: 6})
