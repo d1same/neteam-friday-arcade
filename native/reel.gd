@@ -65,7 +65,10 @@ func highlight(ui):
  if ui.info.get("title"):ui.data.modes.pulse[ui.info.mode]=ui.data.modes[ui.info.title][ui.info.mode]
  ui.world=preload("res://world.gd").new()
  ui.add_child(ui.world)
- ui.world.hd_pack=ui.tour.hd
+ ui.world.hd_pack=ui.tour.hd and ui.quality>0
+ ui.world.shadows=ui.video.shadows and ui.quality>0
+ ui.world.details=ui.video.details and ui.quality>0
+ ui.world.wet=ui.video.wet and ui.quality>0
  ui.world.build(ui.data,ui.info,ui.quality)
  replay=clip;clock=0.;cursor=0;camera=hero;showing=true
  ui.paint()

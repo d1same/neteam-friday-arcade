@@ -78,7 +78,7 @@ func material(key):
   if name=="logo":path="res://art/company.png"
   var tex=load(path)
   m.albedo_texture=tex
-  m.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+  m.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if quality==0 else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
   if parts.size()>2:m.uv1_scale=Vector3(float(parts[1]),float(parts[2]),1)
   m.roughness=.63
   if name in ["facade","brick","retail","visor","logo"]:
@@ -112,10 +112,10 @@ func shape(kind):
  match kind:
   "tube":
    s=CylinderMesh.new()
-   s.height=1;s.top_radius=.5;s.bottom_radius=.5;s.radial_segments=28
+   s.height=1;s.top_radius=.5;s.bottom_radius=.5;s.radial_segments=12 if quality==0 else 28
   "bluff":
    var sphere=SphereMesh.new()
-   sphere.radial_segments=16;sphere.rings=10
+   sphere.radial_segments=10 if quality==0 else 16;sphere.rings=6 if quality==0 else 10
    var arrays=sphere.get_mesh_arrays()
    var vertices=arrays[Mesh.ARRAY_VERTEX]
    var noise=FastNoiseLite.new()
@@ -132,9 +132,9 @@ func shape(kind):
    normals.generate_normals()
    s=normals.commit()
   "orb":
-   s=SphereMesh.new();s.radial_segments=16;s.rings=9
+   s=SphereMesh.new();s.radial_segments=10 if quality==0 else 16;s.rings=5 if quality==0 else 9
   "ring","filament":
-   s=TorusMesh.new();s.inner_radius=.487 if kind=="filament" else .448;s.outer_radius=.5;s.rings=36;s.ring_segments=8
+   s=TorusMesh.new();s.inner_radius=.487 if kind=="filament" else .448;s.outer_radius=.5;s.rings=24 if quality==0 else 36;s.ring_segments=5 if quality==0 else 8
   "panel":s=QuadMesh.new()
   _:s=BoxMesh.new()
  shapes[kind]=s
@@ -220,7 +220,7 @@ func build(data,info,q):
  e.glow_intensity=.56
  e.glow_bloom=.045
  e.glow_hdr_threshold=1.08
- e.adjustment_enabled=true
+ e.adjustment_enabled=q>0
  e.adjustment_contrast=1.08
  e.adjustment_saturation=1.1
  if game!="orbit":
@@ -267,6 +267,14 @@ func skyline(origin,angle,wide,high,style):
  var rot=Vector3(0,angle,0)
  var front=Vector3(sin(angle),0,cos(angle))
  var right=Vector3(cos(angle),0,-sin(angle))
+ if quality==0:
+  # Distant facades share a few materials and skip per-floor geometry.
+  var tower=wide>=25 and int(absf(origin.x+origin.z))%3!=0
+  var key=style+":2:"+str(2 if high<44. else 5 if high<88. else 8)
+  part(self,key,origin+Vector3.UP*(high*.5+1.8),Vector3(wide,high+3.6,wide if tower else 13.),rot,"tube" if tower else "box")
+  part(self,black,origin+Vector3.UP*(high+3.7),Vector3(wide+.15,.48,wide+.15 if tower else 13.2),rot,"tube" if tower else "box")
+  part(self,"retail",origin+Vector3.UP*1.8,Vector3(wide,3.6,13.06),rot)
+  return
  if wide>=25 and int(absf(origin.x+origin.z))%3!=0 or (wide<19 and int(absf(origin.x-origin.z))%5==1):
   curves.tower(self,origin,wide*.94,high+3.6)
   return
@@ -327,6 +335,7 @@ func arena(data):
   for k in range(-5,6):
    var start=lateral*k*18-axis*(54 if not gap else 69)
    if gap:start.y=-36
+   if quality==0 and map_id in ["floor","treasury","subway"]:continue
    if dock and side%2==0:continue
    skyline(start,yaw,17.88,rng.randf_range(12,62) if not gap else rng.randf_range(30,86),"brick" if (k+side)%3==0 else "facade")
    if not gap and abs(k)<3:street_lamp(lateral*k*19-axis*44.7,yaw)
@@ -596,6 +605,7 @@ func carbine():
  muzzle.add_child(lamp)
  lamp.light_color=Color(cyan)
  lamp.omni_range=2.9
+ lamp.visible=quality>0
  gun.scale=Vector3.ONE*.17
  var type=text3(gun,"NETEAM   /   L-09",Vector3(-.15,-.025,-.035),.021,"#142536",-PI/2)
  type.outline_size=0
@@ -889,8 +899,11 @@ func update_frame(frame,p,dt,aim):
    r.scale.y=lerpf(r.scale.y,.62 if q.get("crouch") else 1.,minf(1.,dt*18.))
    if r.visible:
     a.delay=a.get("delay",0.)+dt
-    if not a.has("posed") or r.position.distance_squared_to(cam.position)<[216.,484.,625.,900.][quality] or a.delay>=[.083,.05,.041,.033][quality]:
-     a.portrait=r.position.distance_squared_to(cam.position)<144.
+    var distance2=r.position.distance_squared_to(cam.position)
+    var on_screen=not cam.is_position_behind(r.position+Vector3.UP)
+    var period=(.05 if distance2<484. else .1) if quality==0 else .05 if quality==1 else .033
+    if not a.has("posed") or (on_screen and (distance2<(64. if quality==0 else 484.) or a.delay>=period)) or a.delay>.25:
+     a.portrait=quality>0 and distance2<144. and on_screen
      pose(a,q,a.delay);a.delay=0.;a.posed=true
    if q.get("hook"):
     tether(a.cable,a.emitter.global_position,q,.017)

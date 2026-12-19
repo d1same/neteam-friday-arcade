@@ -25,13 +25,8 @@ export GODOT_SILENCE_ROOT_WARNING=1
 npm run native:content
 "$godot" --headless --path native --script relief.gd
 "$godot" --headless --path native --import > windows/out/import.log
-# Match the texture size limit used by the Windows release.
-shopt -s nullglob
-textures=(native/models/*.webp.import)
-if (( ${#textures[@]} )); then
-  sed -i 's|process/size_limit=0$|process/size_limit=512|' "${textures[@]}"
-  "$godot" --headless --path native --import > windows/out/resize.log
-fi
+node windows/textures.mjs
+"$godot" --headless --path native --import > windows/out/resize.log
 log=windows/out/web-export.log
 if ! "$godot" --headless --path native --export-release LAN "$PWD/downloads/play/index.html" > "$log" 2>&1 || grep -Eq 'SCRIPT ERROR|ERROR:' "$log"; then
   tail -n 80 "$log"

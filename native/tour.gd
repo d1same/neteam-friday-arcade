@@ -27,6 +27,7 @@ func prepare(ui,r):
    var file="res://models/"+ui.titles[int(u.avatar)%9].to_lower()+".glb"
    if not pending.has(file):pending.append(file)
 func warm(ui):
+ if not scene and not loading:return
  # Keep only the current room's resources. The single-threaded web target
  # yields between assets. Windows queues the same requests on a worker.
  if loading:
@@ -81,7 +82,7 @@ func choose_hd(ui):
  ui.paint()
 func video(ui):
  var caption="DOWNLOADING…" if fetching else ("HD   /   ON" if hd else "HD   /   OFF") if FileAccess.file_exists(archive) else "GET HD   /   22 MB"
- ui.label("Optional high-resolution materials and characters",177,598,760,63,22,ui.ice)
+ ui.label("HD materials & characters   /   Balanced or higher",177,598,760,63,22,ui.ice)
  ui.button(caption,965,604,279,choose_hd.bind(ui),hd,not fetching)
 func custom(ui):
  ui.label("Choose 2–12 rounds in order. Repeat a mode by selecting it again.",175,205,1100,48,19,ui.dim)

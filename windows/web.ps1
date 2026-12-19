@@ -15,6 +15,10 @@ New-Item -ItemType Directory -Force downloads/play,windows/out | Out-Null
 if($LASTEXITCODE){throw 'Surface build failed'}
 & $god --headless --path native --import *> windows/out/web-import.log
 if($LASTEXITCODE){throw 'Godot import failed'}
+node windows/textures.mjs
+if($LASTEXITCODE){throw 'Texture preparation failed'}
+& $god --headless --path native --import *> windows/out/web-resize.log
+if($LASTEXITCODE){throw 'Texture import failed'}
 & $god --headless --path native --export-release LAN "$PWD\downloads\play\index.html" *> windows/out/web-export.log
 if($LASTEXITCODE -or (Select-String windows/out/web-export.log -Pattern 'SCRIPT ERROR|ERROR:')){throw 'Web export failed. See windows/out/web-export.log'}
 node windows/web.mjs

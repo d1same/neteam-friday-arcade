@@ -122,7 +122,7 @@ func cover(world,b,accent):
  var dock=world.map_id=="port"
  var ice=world.map_id=="reactor"
  var high=style=="suite" or style=="warehouse" or (world.map_id=="plaza" and h>=4.)
- begin(base,b[2],b[3],h,b[7])
+ begin(base,b[2],b[3],h,b[7],4 if world.quality==0 else 10)
  if b[5]==0:
   lid("#313741",.009,-.074)
  if high:
@@ -205,8 +205,8 @@ func tower(world,origin,w,h):
 func finish(world):
  for key in batches:
   var st=batches[key]
-  st.index()
-  if key in ["cladding","deck","brick","freight"]:st.generate_tangents()
+  if world.quality>0:st.index()
+  if world.quality>0 and key in ["cladding","deck","brick","freight"]:st.generate_tangents()
   var obj=MeshInstance3D.new()
   obj.mesh=st.commit()
   obj.material_override=world.material(key)

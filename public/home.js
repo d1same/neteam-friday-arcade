@@ -30,8 +30,11 @@ function updateAction(){
   const game=cards[index].dataset.game
   const room=rooms.find(r=>r.game===game)
   const full=room?.seats>=9
-  web.href='/play/#'+game
-  web.lastChild.textContent=' '+(full?(room.playing?'Watch live':'Join queue'):room?.playing?'Join live':'Play in browser')
+  const waiting=room?.seats>0&&!room.playing
+  web.href='/play/#'+(waiting||room?.playing?'':'quick-')+game
+  get('room').href='/play/#'+game
+  get('room').hidden=!!room?.seats||clients?.browser===false
+  web.lastChild.textContent=' '+(full?(room.playing?'Watch live':'Join queue'):room?.playing?'Join live':waiting?'Join room':'Play now')
   get('genre').textContent=cards[index].querySelector('small').textContent
   document.querySelector('.seats').lastChild.textContent=room?.seats ? room.seats+' / 9 players' : '1–9 players'
 }
@@ -80,8 +83,8 @@ get('controls').onclick=()=>{
   dialog(gameName(index)+' controls','<dl>'+keys+'</dl><p>F for fullscreen · Tab for scores · Esc for menu</p>')
 }
 get('help').onclick=()=>dialog('How to play',
-  '<p>Pick a game and enter its room. The first player chooses the map, mode and bots. Press Start Match when your crew is ready.</p>'+
-  '<p>Use a desktop keyboard and mouse. Turn on browser hardware acceleration. The first visit loads about 78 MB of core game files over the office network.</p>'+
+  '<p>Choose Play now to start with casual bots. Friends can join mid-match. Choose Game room to wait for friends or customize the match first.</p>'+
+  '<p>Use a desktop keyboard and mouse. Turn on browser hardware acceleration. The first visit downloads the game. Use Fast graphics for smoother play.</p>'+
   '<p>Click inside the game to aim. Press Esc for options. To spectate or wait for the next round, open the lobby.</p><a href="/play/">Open lobby</a>')
 get('windows').onclick=()=>dialog('Windows app',
   '<p>Play on this server or practice offline. Requires Windows 10 or 11 with OpenGL 3.3.</p>'+

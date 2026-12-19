@@ -53,11 +53,12 @@ try {
  await snap('lobby')
  assert(online,'No browser handshake')
  const game=process.argv[2]||'apex'
- await click(({pulse:145,apex:480,orbit:820,office:1150,heist:145,desk:480,hours:820,packet:1150})[game],['desk','heist','hours','packet'].includes(game)?677:408)
+ await click(({pulse:300,apex:636,orbit:970,office:1300,heist:300,desk:636,hours:970,packet:1300})[game],['desk','heist','hours','packet'].includes(game)?677:408)
  await wait(()=>room,6500)
  await page.waitForTimeout(1000)
  await snap('room')
  assert.equal(room?.game,game)
+ if(process.argv[3]){await click(760,600);await page.waitForTimeout(450)}
  if(process.argv[3]==='hq'){await click(800,446);await page.waitForTimeout(400);await click(277,347);await page.waitForTimeout(900)}
  if(process.argv[3]==='roam'){await click(180,446);await page.waitForTimeout(400);await click(295,263);await page.waitForTimeout(900)}
  const feature={arsenal:[4,6,'data'],rally:[9,3,'downtown'],sprint:[3,6,'touge'],boss:[16,6,'volcano'],bombing:[15,0,'cloud']}[process.argv[3]]

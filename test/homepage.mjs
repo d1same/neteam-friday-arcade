@@ -39,8 +39,9 @@ try{
   }
   assert.equal((await (await fetch(url+'/arcade.json')).json()).online,0)
   await page.locator('[data-game="orbit"]').click()
-  assert.equal(await page.getAttribute('#web','href'),'/play/#orbit')
-  await page.click('#web')
+  assert.equal(await page.getAttribute('#web','href'),'/play/#quick-orbit')
+  assert.equal(await page.getAttribute('#room','href'),'/play/#orbit')
+  await page.click('#room')
   for(let i=0;i<160&&!room;i++)await page.waitForTimeout(250)
   assert.equal(room?.game,'orbit')
   assert.equal(room?.members.length,1)

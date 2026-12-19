@@ -92,7 +92,7 @@ const server = http.createServer((req, res) => {
   if(!practice && url==='/operations.json'){
     res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'})
     if(Date.now()>honorsAt){honors=scores.honors();honorsAt=Date.now()+5000}
-    return res.end(JSON.stringify({version:'8.0.0',peak,honors,rss:Math.round(process.memoryUsage().rss/1048576),
+    return res.end(JSON.stringify({version:'8.1.0',peak,honors,rss:Math.round(process.memoryUsage().rss/1048576),
       online:[...users.values()].filter(u=>u.ws).length,lag99:Math.round(lag.percentile(99)/1e6),uptime:Math.floor(process.uptime()),lag:Math.round(lag.percentile(95)/1e6),packets,skips,
       rooms:[...rooms.values()].map(r=>({game:r.game,playing:!!r.match,mode:r.match?.mode||r.mode,map:r.match?.mapId||r.mapId,
         modeName:gameModes[r.match?.game||r.game]?.[r.match?.mode||r.mode]?.name,mapName:(maps[r.match?.game||r.game]||maps.pulse)?.[r.match?.mapId||r.mapId]?.name,
@@ -205,6 +205,7 @@ function lobby() {
 // Spectators receive the existing broadcast, never a player, input slot or score.
 function sendStart(u, r) {
   const match = r.match
+  if(u){u.firstFrame=true;u.preparing=u.readySignal?performance.now()+25000:0}
   send(u, {
     type: 'start',
     saboteur:match.secret===u.id,game: match.game, room:r.game, air:match.air, cup:r.cup?r.cup.round+1:0,total:r.cup?.schedule.length,
@@ -290,9 +291,10 @@ function leave(u) {
     admit(r)
   }
 }
-function enter(u, game) {
+function enter(u, game, quick=false) {
   const r = rooms.get(game)
   if (!r || u.game || (u.watching && u.watching !== game) || (u.queued && u.queued !== game)) return
+  if(quick && r.members.length>=9)return r.match?watch(u,game):queue(u,game)
   if (r.match && r.members.length < 9) {
     const p = joinLive(r.match, profile(u))
     if (!p) return send(u, { type: 'error', message: 'The last spot was taken. Try Join next.' })
@@ -310,6 +312,12 @@ function enter(u, game) {
     return send(u, { type: 'error', message: 'This room is busy. Try again after the round.' })
   r.members.push(u)
   u.game = game
+  // Only the first arrival can start an empty room. Never start someone else's lobby.
+  if(quick&&r.members.length===1&&!r.cup){
+    r.difficulty='casual'
+    r.bots=3
+    return start(r)
+  }
   lobby()
 }
 function start(r) {
@@ -441,6 +449,7 @@ wss.on('connection', (ws) => {
       u = existing || { id }
       u.compatible = compatible
       u.web = d.web === true
+      u.readySignal = u.web && d.readySignal===true
       if (u.ws) {
         radio.drop(u)
         send(u, { type: 'replaced' })
@@ -475,7 +484,7 @@ wss.on('connection', (ws) => {
       const ticket=radio.request(u)
       return send(u,ticket?{type:'voiceTicket',ticket}:{type:'error',message:'Team voice requires a live team or co-op match.'})
     }
-    if (d.type === 'loaded') r?.match?.loading.delete(u.id)
+    if (d.type === 'loaded'){u.preparing=0;r?.match?.loading.delete(u.id)}
     if(d.type==='ping'){
       u.ping=Math.round(number(d.ms,0,9999));u.fps=Math.round(number(d.fps,0,1000))
       send(u,{type:'pong',now:Number.isFinite(d.now)?d.now:0})
@@ -499,7 +508,7 @@ wss.on('connection', (ws) => {
       unwatch(u)
       lobby()
     }
-    if (d.type === 'join') enter(u, d.game)
+    if (d.type === 'join') enter(u, d.game, d.quick===true)
     if (d.type === 'leave') {
       leave(u)
       lobby()
@@ -659,8 +668,15 @@ setInterval(() => {
           { type: 'frame', seq:m.seq=(m.seq||0)+1, event:m.event, loading, shattered: m.shattered, traffic: m.traffic, team: m.team, flux: m.flux, respawns: m.respawns, tick, end, players, events, cores, bolts },
           (_, v) => (typeof v === 'number' ? Math.round(v * 10000) / 10000 : v),
         )
-        for (const { ws } of [...r.members, ...r.spectators])
-          if (ws?.readyState === 1){if(ws.bufferedAmount<24576){ws.send(msg);packets++}else skips++}
+        for (const u of [...r.members, ...r.spectators]){
+          // A cold browser needs one snapshot to build actors. Coalesce the rest
+          // until its first draw, including spectators joining mid-round.
+          if(!u.firstFrame&&u.preparing>now)continue
+          const ws=u.ws
+          if(ws?.readyState!==1)continue
+          if(ws.bufferedAmount>=24576){skips++;continue}
+          ws.send(msg);packets++;u.firstFrame=false
+        }
         m.events = []
       }
     }

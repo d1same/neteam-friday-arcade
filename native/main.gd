@@ -26,7 +26,14 @@ var cfg=ConfigFile.new()
 var profile_path="user://profile.cfg"
 var server="http://127.0.0.1:4802"
 var tour=preload("res://tour.gd").new()
-var version="8.0.0"
+var version="8.1.0"
+var quick_link=false
+var customizing=false
+var more_options=false
+var diagnostics=false
+var pending_scene={}
+var waiting_draw=false
+var sync_frame=false
 var hub=preload("res://hub.gd").new()
 var month=false
 var invite={}
@@ -122,6 +129,8 @@ func _ready():
   var location=JavaScriptBridge.get_interface("window").location
   server=location.origin
   requested_game=String(location.hash).trim_prefix("#")
+  quick_link=requested_game.begins_with("quick-")
+  if quick_link:requested_game=requested_game.substr(6)
   if requested_game in ["apex","pulse","orbit","office","heist","desk","hours","packet"]:
    JavaScriptBridge.eval("history.replaceState(null,'',location.pathname+location.search)")
  cfg.load(profile_path)
@@ -135,8 +144,8 @@ func _ready():
  volume=pref("volume",.83)
  sense=pref("sense",1.0)
  invert=pref("invert",false)
- var adapter=RenderingServer.get_video_adapter_name().to_lower()
- quality=pref("quality",0 if "swiftshader" in adapter or "llvmpipe" in adapter or "basic render" in adapter else 1)
+ # Default existing and new office profiles to Fast once. Preserve the previous choice.
+ quality=clampi(int(pref("render81",0)),0,3)
  for k in video:video[k]=pref(k,true)
  tour.start(self)
  # Older builds auto-saved "full" even when nobody chose a window mode.
@@ -156,7 +165,7 @@ func pref(k,v):
  return cfg.get_value("user",k,v)
 func save():
  if tour.tv:return
- var opts={"key":key,"name":nickname,"avatar":avatar,"volume":volume,"sense":sense,"invert":invert,"quality":quality}
+ var opts={"key":key,"name":nickname,"avatar":avatar,"volume":volume,"sense":sense,"invert":invert,"render81":quality}
  opts.merge(look)
  opts.merge(video)
  opts.hd8=tour.hd
@@ -206,10 +215,20 @@ func poll(now):
   if not connected:
    if not browser:socket.set_no_delay(true)
    connected=true
-   send({"type":"hello","protocol":80,"web":browser,"key":key,"name":nickname,"avatar":avatar}.merged(look))
+   send({"type":"hello","protocol":80,"web":browser,"readySignal":true,"key":key,"name":nickname,"avatar":avatar}.merged(look))
   while socket and socket.get_available_packet_count()>0:
    var d=JSON.parse_string(socket.get_packet().get_string_from_utf8())
-   if d and d is Dictionary:receive(d)
+   if d and d is Dictionary:
+    if d.type=="start":
+     pending_scene=d
+     waiting_draw=true
+     box(-1600,-800,4800,2400,"#070e1af5")
+     label("GETTING READY",180,301,1080,52,20,ice,1)
+     label(data.games[d.game].name.to_upper(),110,355,1220,91,62,white,1,true)
+     label(data.modes[d.game][d.mode].name+"    /    "+data.maps[d.game][d.mapId].name,150,461,1140,42,22,white,1)
+     RenderingServer.frame_post_draw.connect(func():waiting_draw=false,CONNECT_ONE_SHOT)
+     return
+    receive(d)
   if now>timer:
    send({"type":"ping","now":now,"ms":ping,"fps":Engine.get_frames_per_second()})
    timer=now+1800
@@ -242,8 +261,10 @@ func receive(d):
      for room_info in lobby.rooms:
       if room_info.game==game:
        var action="watch" if room_info.playing and room_info.members.size()>=9 else "queue" if room_info.members.size()>=9 else "join"
-       send({"type":action,"game":game})
+       send({"type":action,"game":game,"quick":quick_link})
+       quick_link=false
        break
+   if not current():customizing=false
    if not world and page=="lobby":paint()
   "invite":
    invite=d
@@ -258,21 +279,22 @@ func receive(d):
     data.modes.pulse[d.mode]=data.modes[d.game][d.mode]
     d.game="pulse"
    if world:finish()
-   selecting="";vote="";gun=0
+   selecting="";vote="";gun=0;customizing=false;sync_frame=browser
    info=d;yaw=d.yaw;pitch=d.get("pitch",0);follow=0;last_count=4
    world=preload("res://world.gd").new()
    add_child(world)
-   for k in ["details","wet","shadows"]:world.set(k,video[k])
+   for k in ["details","wet","shadows"]:world.set(k,video[k] and quality>0)
    switch_at=0
    broadcast=tour.tv
-   world.hd_pack=tour.hd
+   world.hd_pack=tour.hd and quality>0
    world.build(data,d,quality)
    if d.mode=="relay":
     for site in world.level.get("sites",data.sites):
      var at=Vector3(site.x,0,site.z)
      world.text3(world,site.name,at+Vector3.UP*3,1.5,amber).billboard=BaseMaterial3D.BILLBOARD_ENABLED
      world.part(world.group(world),"+"+amber,at+Vector3.UP*.08,Vector3(6,.4,6),Vector3.ZERO,"ring")
-   get_viewport().scaling_3d_scale=[.62,.86,1.,1.][quality]
+   if quality==0 and get_window().size.x>1440:get_window().content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+   get_viewport().scaling_3d_scale=[.78,.87,1.,1.][quality]
    get_viewport().msaa_3d=Viewport.MSAA_4X if quality==3 else Viewport.MSAA_2X if quality==2 else Viewport.MSAA_DISABLED
    page="lobby";menu=false;perf_clock=-2.0
    capture();paint()
@@ -280,9 +302,12 @@ func receive(d):
    if not world:return
    if not latest:
     render_tick=d.tick
-    if browser and d.get("loading",false) and not info.spectating:
+    if browser:
      RenderingServer.frame_post_draw.connect(func():send({"type":"loaded"}),CONNECT_ONE_SHOT)
    var received_at=Time.get_ticks_msec()
+   if latest and sync_frame:
+    render_tick=d.tick
+    previous={};latest={};sync_frame=false
    if latest and latest.tick>0 and d.has("seq"):
     jitter=lerpf(jitter,absf(received_at-recv-(d.tick-latest.tick)*1000./60.),.13)
     missing+=maxi(0,int(d.seq-latest.get("seq",d.seq))-1)
@@ -317,6 +342,7 @@ func finish():
   voice_on=false
  if world:world.queue_free()
  world=null;latest={};previous={};player={};view={};fx.clear();menu=false
+ get_window().content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
  get_viewport().scaling_3d_scale=1
  get_viewport().msaa_3d=Viewport.MSAA_DISABLED
  sound.stop();capture();hurt=0;marker=0;until=0
@@ -385,6 +411,7 @@ func entry(value,placeholder,x,y,w):
  o.add_theme_font_override("font",body);o.add_theme_font_size_override("font_size",19)
  return element(o,x,y,w,50)
 func go(k):
+ more_options=false
  selecting=""
  page=k
  if k=="scores":
@@ -451,10 +478,6 @@ func home():
   var r=lobby.rooms[i] if lobby else null
   var live=r and r.playing
   var cover=art(("vanguard" if g=="pulse" else g)+".webp",x,y,322,262)
-  cover.pivot_offset=Vector2(161,131)
-  var card=cover.create_tween().set_loops()
-  card.tween_property(cover,"modulate",Color(.79,.85,.96),3.4+i*.61).set_trans(Tween.TRANS_SINE)
-  card.tween_property(cover,"modulate",Color.WHITE,3.8+i*.61).set_trans(Tween.TRANS_SINE)
   var shade_map=GradientTexture2D.new()
   shade_map.gradient=Gradient.new()
   shade_map.gradient.offsets=PackedFloat32Array([0.,.28,.57,1.])
@@ -472,11 +495,16 @@ func home():
   var status=link
   if r:status=("Friday Cup   /   %d of %d"%[r.cup,r.total] if r.get("cup") else data.maps[g][r.mapId].name)+"   /   "+str(r.members.size())+" of 9 players"
   label(status,x+19,y+165,288,27,14,white)
-  var enter=button("JOIN LIVE" if live else "ENTER ROOM",x+18,y+202,120 if live else 286,send.bind({"type":"join","game":g}),true,r!=null and r.members.size()<9,46)
+  var full=r and r.members.size()>=9
+  var waiting=r and not live and r.members.size()>0
+  var caption=("WATCH" if live else "JOIN QUEUE") if full else "JOIN LIVE" if live else "JOIN ROOM" if waiting else "PLAY NOW"
+  var enter=button(caption,x+18,y+202,120 if live and not full else 162 if not waiting or full else 286,send.bind({"type":"join","game":g,"quick":true}),true,r!=null,46)
   enter.get_theme_stylebox("normal").bg_color=Color(game.color)
   if live:
-   button("WATCH",x+145,y+202,78,send.bind({"type":"watch","game":g}),false,true,46)
-   button("NEXT",x+228,y+202,76,send.bind({"type":"queue","game":g}),false,true,46)
+   if not full:button("WATCH",x+145,y+202,78,send.bind({"type":"watch","game":g}))
+   button("NEXT",x+(188 if full else 228),y+202,116 if full else 76,send.bind({"type":"queue","game":g}))
+  elif not waiting:
+   button("ROOM",x+188,y+202,116,send.bind({"type":"join","game":g}),false,r!=null)
   i+=1
  if not me and not offline:button("RETRY",949,123,190,dial)
 func room(r):
@@ -492,19 +520,29 @@ func room(r):
  box(54,329,884,46,"#030d1bea")
  label(map.hint,71,329,857,46,16,white)
  var modes=data.modes[game]
- if game=="pulse" and host and not r.get("cup"):
+ if customizing and game=="pulse" and host and not r.get("cup"):
   button("FRIDAY CUP    /    SET UP",899,116,282,open_picker.bind("cup"))
- label("GAME MODE",76,387,395,32,15,ice)
- label("VOTE FOR LOCATION" if not r.playing and not r.get("cup") else "LOCATION",506,387,395,32,15,ice)
- button(modes[r.mode].name+"    ›",74,422,410,open_picker.bind("mode"),true,host and not r.get("cup"),59)
- button(map.name+"    ›",504,422,410,open_picker.bind("map"),false,not queued and not r.playing and not r.get("cup"),59)
- label(modes[r.mode].hint,75,487,833,81,18,white).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
- label("BOTS   "+str(int(r.bots)),74,585,98,47,24,white,0,true)
- button("-",175,585,58,send.bind({"type":"bots","count":r.bots-1}),false,host and r.bots>0)
- button("+",239,585,58,send.bind({"type":"bots","count":r.bots+1}),false,host and r.bots+r.members.size()<9)
- for j in 3:
-  var k=["casual","mixed","sharp"][j]
-  button(k.to_upper(),403+j*174,585,164,send.bind({"type":"difficulty","difficulty":k}),r.difficulty==k,host or r.difficulty==k)
+ if not customizing:
+  label(modes[r.mode].name.to_upper(),82,392,810,59,36,white,0,true)
+  label(modes[r.mode].hint,84,453,776,80,20,dim).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+  label("%d bots   •   "%int(r.bots)+str(r.difficulty).capitalize(),84,570,392,60,21,ice)
+  if not queued and not r.get("cup"):
+   button("CUSTOMIZE" if host else "VOTE FOR MAP",610,570,300,func():
+    if host:customizing=true;paint()
+    else:open_picker("map"),false,true,55)
+ else:
+  button("DONE",655,195,257,func():customizing=false;paint(),true)
+  label("GAME MODE",76,387,395,32,15,ice)
+  label("VOTE FOR LOCATION" if not r.playing and not r.get("cup") else "LOCATION",506,387,395,32,15,ice)
+  button(modes[r.mode].name+"    ›",74,422,410,open_picker.bind("mode"),true,host and not r.get("cup"),59)
+  button(map.name+"    ›",504,422,410,open_picker.bind("map"),false,not queued and not r.playing and not r.get("cup"),59)
+  label(modes[r.mode].hint,75,487,833,81,18,white).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+  label("BOTS   "+str(int(r.bots)),74,585,98,47,24,white,0,true)
+  button("-",175,585,58,send.bind({"type":"bots","count":r.bots-1}),false,host and r.bots>0)
+  button("+",239,585,58,send.bind({"type":"bots","count":r.bots+1}),false,host and r.bots+r.members.size()<9)
+  for j in 3:
+   var k=["casual","mixed","sharp"][j]
+   button(k.to_upper(),403+j*174,585,164,send.bind({"type":"difficulty","difficulty":k}),r.difficulty==k,host or r.difficulty==k)
  box(955,186,429,477,shade)
  if not offline:button("INVITE",1246,207,108,open_picker.bind("invite"),false,not queued,39)
  label("CREW   /   "+str(r.members.size())+" OF 9",981,201,370,50,31,ice,0,true)
@@ -541,7 +579,7 @@ func picker(r):
  if selecting=="video":
   var j=0
   for k in video:
-   label({"shadows":"Sun shadows","wet":"Wet surface reflections","details":"Rain, glow, impact marks and sun movement","adaptive":"Adaptive resolution on Economy and Balanced"}[k],177,231+95*j,760,71,24,white)
+   label({"shadows":"Sun shadows","wet":"Wet surface reflections","details":"Rain, glow, impact marks and sun movement","adaptive":"Adaptive resolution on Fast and Balanced"}[k],177,231+95*j,760,71,24,white)
    button("ON" if video[k] else "OFF",965,241+95*j,279,func():video[k]=not video[k];save();paint(),video[k])
    j+=1
   tour.video(self)
@@ -670,8 +708,51 @@ func showroom():
  studio.part(studio.group(studio),"#354761",Vector3(0,-.11,0),Vector3(14,.18,14))
  studio.part(studio.group(studio),"+#45edff",Vector3(-.59,0,.72),Vector3(1.44,.09,1.44),Vector3.ZERO,"filament")
  label(data.roles[avatar]+"     /     "+data.cars[look.car],864,535,401,34,18,ice,1)
+func simple_settings():
+ label("SETTINGS",54,102,700,80,55,white,0,true)
+ button("ALL SETTINGS",1135,120,247,func():more_options=true;paint())
+ box(54,191,643,514,shade)
+ box(716,191,667,514,shade)
+ label("PLAYER",84,216,540,54,32,ice,0,true)
+ var field=entry(nickname,"Player name",85,293,393)
+ var commit=func():
+  nickname=field.text.strip_edges().left(16)
+  if nickname=="":nickname="Player"
+  save()
+  send({"type":"profile","name":nickname,"avatar":avatar}.merged(look))
+  alert("Name saved")
+ button("SAVE",494,293,172,commit,true,true,50)
+ field.text_submitted.connect(func(_value):commit.call())
+ label("SOUND",84,382,400,46,26,white,0,true)
+ for row in 2:
+  var slider=HSlider.new()
+  slider.min_value=.2 if row else 0.
+  slider.max_value=2.6 if row else 1.
+  slider.step=.01
+  slider.value=sense if row else volume
+  element(slider,86,430+133*row,574,42)
+  slider.value_changed.connect(func(v):
+   if row:sense=v
+   else:volume=v;muted=false
+   save())
+ label("MOUSE SPEED",84,516,510,46,26,white,0,true)
+ button("INVERT MOUSE Y   /   "+("ON" if invert else "OFF"),85,631,579,func():invert=not invert;save();paint(),invert)
+ label("GRAPHICS",750,216,580,54,32,ice,0,true)
+ for i in 3:
+  button(["FAST","BALANCED","HIGH"][i],750+i*206,291,192,func():quality=i;save();paint(),mini(quality,2)==i,true,54)
+ label(["Fast skips HD, shadows and extra effects.","Balanced adjusts resolution as you play.","High favors detail on faster PCs.","Ultra is selected in All settings."][quality],751,358,595,56,18,dim)
+ button("FULL SCREEN    /    F",750,447,605,fullscreen,DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN)
+ button("CREW & GARAGE",750,515,605,open_picker.bind("style"))
+ if not browser:button("CHECK FOR UPDATES",750,583,605,update_check)
+ else:button("GRAPHICS OPTIONS",750,583,605,open_picker.bind("video"))
+ label("NETEAM ARCADE    /    "+version,752,643,604,38,15,dim)
+
 func settings():
- label("SETTINGS",54,102,1100,80,55,white,0,true)
+ if not more_options:
+  simple_settings()
+  return
+ button("BACK",1190,117,185,func():more_options=false;paint())
+ label("ALL SETTINGS",54,102,1100,80,55,white,0,true)
  box(54,191,650,524,shade);box(724,191,661,524,shade)
  label("PLAYER PROFILE",78,203,600,60,30,ice,0,true)
  var field=entry(nickname,"Player name",79,273,394)
@@ -694,7 +775,7 @@ func settings():
  button("GRAPHICS",975,210,173,open_picker.bind("video"))
  button("BENCHMARK",1157,210,192,func():check_bench=3.;bench_frames=0;open_picker("style"))
  for i in 4:
-  button(["ECONOMY","BALANCED","HIGH","ULTRA"][i],750+i*153,268,142,func():quality=i;save();paint(),quality==i)
+  button(["FAST","BALANCED","HIGH","ULTRA"][i],750+i*153,268,142,func():quality=i;save();paint(),quality==i)
  button("FULL SCREEN   /   F",750,334,293,fullscreen,DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN)
  button("INVERT MOUSE Y",1055,334,293,func():invert=not invert;save();paint(),invert)
  for i in 2:
@@ -864,12 +945,14 @@ func pressed(k):
 func _notification(what):
  if what==NOTIFICATION_APPLICATION_FOCUS_OUT and world and not menu:toggle_menu()
 func _input(e):
+ if pending_scene:return
  if browser and need_lock and e is InputEventMouseButton and e.pressed:
   Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
   need_lock=false
   return
  if e is InputEventKey and e.pressed and not e.echo:
   if tour.tv and e.keycode==KEY_ESCAPE:JavaScriptBridge.eval("location.replace('/')");return
+  if e.keycode==KEY_F3:diagnostics=not diagnostics;return
   if get_viewport().gui_get_focus_owner() is LineEdit:
    if e.keycode==KEY_ESCAPE:get_viewport().gui_release_focus()
    return
@@ -883,6 +966,9 @@ func _input(e):
   if e.keycode==KEY_ESCAPE:
    if theater.showing:theater.stop(self)
    elif world:toggle_menu()
+   elif selecting:open_picker("")
+   elif more_options:more_options=false;paint()
+   elif customizing:customizing=false;paint()
    else:go("lobby")
   if world and info.spectating and e.keycode==KEY_B:
    broadcast=not broadcast;switch_at=0
@@ -907,7 +993,14 @@ func controls_now():
  send({"type":"input","x":x,"z":z,"yaw":yaw,"pitch":pitch,"weapon":gun,"emote":pressed(KEY_G),"slide":pressed(KEY_CTRL),"flare":pressed(KEY_Q),"jump":pressed(KEY_SPACE),"charge":info.game=="orbit" and pressed(KEY_SPACE),"dash":pressed(KEY_SHIFT),"use":pressed(KEY_E),"hook":Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),"fire":Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),"view":view})
 func _process(dt):
  var now=Time.get_ticks_msec()
+ if pending_scene:
+  if waiting_draw:return
+  var start=pending_scene
+  pending_scene={}
+  receive(start)
+  now=Time.get_ticks_msec()
  poll(now)
+ if pending_scene:return
  tour.tick(self,now)
  if notice and now>expire:alert("")
  if check_bench>0:
@@ -1008,10 +1101,12 @@ func _process(dt):
  if not menu and not need_lock and not info.spectating and action_clock>=.016:
   action_clock=fmod(action_clock,.016);controls_now()
  perf_clock+=dt
- if perf_clock>1.6 and quality<=1 and video.adaptive:
+ if perf_clock>1.25 and quality<=1 and video.adaptive:
   var v=get_viewport()
   var fps=Engine.get_frames_per_second()
-  v.scaling_3d_scale=clampf(v.scaling_3d_scale+(-.08 if fps<45 else .05 if fps>=59 else 0.),.48,.72 if quality==0 else 1.)
+  # Avoid repeatedly reallocating the render target around the refresh rate.
+  if fps<47 or fps>69:
+   v.scaling_3d_scale=clampf(v.scaling_3d_scale+(-.1 if fps<47 else .05),.53,.82 if quality==0 else 1.)
   perf_clock=0
  hurt=maxf(0,hurt-dt);marker=maxf(0,marker-dt)
  refresh(now)
@@ -1056,6 +1151,7 @@ func refresh(now):
  hud.board.text=board_text
  hud.time.text=("%d     /     %s     /     %d"%[team.points[0],clock,team.points[1]]) if team else clock
  hud.mode.text=world.level.name+"    /    "+data.modes[g][info.mode].name
+ hud.net.visible=diagnostics or show_scores
  hud.net.text="%d FPS   •   %d ms   •   ±%d ms   •   %d skipped   •   ESC"%[Engine.get_frames_per_second(),ping,jitter,missing]
  hud.direction.text="HIT   /   "+threat if hurt>0 else ""
  hud.left.text=("WATCHING   /   "+p.name if info.spectating else ("#%d    /    "%place)+p.name)
@@ -1166,6 +1262,7 @@ func refresh(now):
  if voice_on:hint=voice_status+"    /    ESC   Disconnect voice"
  hud.hint.text=("B    Auto camera "+("ON" if broadcast else "OFF")+"      LEFT / RIGHT    Switch view      ESC    Join or exit") if info.spectating else hint
  tour.telemetry(self,p)
+ if latest.tick>540 and not info.spectating and not show_scores and not menu and not voice_on:hud.hint.text="TAB   Scores     ESC   Menu"
 
 func season_status(p,hint):
  var f=latest.event

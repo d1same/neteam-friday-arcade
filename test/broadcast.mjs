@@ -29,7 +29,7 @@ try {
  await wait(()=>seen)
  await page.waitForTimeout(1800)
  await click(860,45)
- await click(1060,233)
+ await click(1060,604)
  await snap('library')
  const download=page.waitForResponse(r=>r.url().endsWith('/ultra-v8.zip'),{timeout:20000})
  await click(1080,627)

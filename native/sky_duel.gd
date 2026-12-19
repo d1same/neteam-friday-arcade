@@ -34,13 +34,13 @@ func build(w):
   var pos=Vector3(a[0],a[1],a[2])
   var radius=a[3]
   w.part(w,"basalt",pos,Vector3.ONE*radius*1.91,Vector3(1,a[0],.5),"orb")
-  for j in 10:
+  for j in (4 if w.quality==0 else 10):
    var dir=Vector3(w.rng.randf_range(-1,1),w.rng.randf_range(-1,1),w.rng.randf_range(-1,1)).normalized()
    w.part(w,"basalt",pos+dir*radius*.68,Vector3(.8,.72,.63)*radius,dir*TAU,"orb")
  if w.map_id=="eye":
   for j in 4:
    w.part(w,"+#ffa74b" if j==1 else "#4c2f3c",Vector3.ZERO,Vector3.ONE*(50+j*2.2),Vector3(.24,0,-.34),"filament")
- for j in (0 if w.level.get("airOnly") else 180):
+ for j in (0 if w.level.get("airOnly") else 60 if w.quality==0 else 180):
   var pos=Vector3(w.rng.randf_range(-1,1),w.rng.randf_range(-.8,.8),w.rng.randf_range(-1,1)).normalized()*w.rng.randf_range(340.,640.)
   w.part(w,"basalt",pos,Vector3.ONE*w.rng.randf_range(2.,18.),Vector3(1,pos.z,0),"orb")
  var c=["#64ffbb","#55e5ff","#ff7be9"]

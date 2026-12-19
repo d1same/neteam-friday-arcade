@@ -1,6 +1,6 @@
 param(
   [Parameter(Mandatory=$true)][string]$Server,
-  [string]$Version='8.0.0',
+  [string]$Version='8.1.0',
   [switch]$InitializeSigningKey
 )
 $ErrorActionPreference='Stop'
@@ -29,18 +29,10 @@ if($LASTEXITCODE){throw 'Sound build failed'}
 if($LASTEXITCODE){throw 'Surface build failed'}
 & $god --headless --path native --import *> "$out\import.log"
 if($LASTEXITCODE){throw 'Godot import failed'}
-$reimport=$false
-foreach($item in Get-ChildItem native\models\*.webp.import){
- $s=Get-Content $item.FullName -Raw
- if($s.Contains('process/size_limit=0')){
-  $s.Replace('process/size_limit=0','process/size_limit=512') | Set-Content $item.FullName -Encoding UTF8
-  $reimport=$true
- }
-}
-if($reimport){
- & $god --headless --path native --import *> "$out\resize.log"
- if($LASTEXITCODE){throw 'Godot texture import failed'}
-}
+node windows/textures.mjs
+if($LASTEXITCODE){throw 'Texture preparation failed'}
+& $god --headless --path native --import *> "$out\resize.log"
+if($LASTEXITCODE){throw 'Godot texture import failed'}
 & $god --headless --path native --export-pack Windows "$game\Arcade.pck" *> "$out\export.log"
 if($LASTEXITCODE -or !(Test-Path "$game\Arcade.pck") -or (Select-String -Path "$out\export.log" -Pattern 'SCRIPT ERROR|ERROR:')){throw "Godot export failed. See $out\export.log"}
 Copy-Item sdk\godot\native.exe "$game\Arcade.exe"
