@@ -45,7 +45,7 @@ func record(d,me,info):
  var rank=1
  var focus=me
  for e in d.events:
-  if e.type=="tag" and e.get("target")==me and info.game=="pulse" and not info.spectating:
+  if e.type=="tag" and e.get("target")==me and info.game=="pulse" and info.get("title")!="breach" and not info.spectating:
    replay=frames.filter(func(f):return f.tick>=d.tick-85)
    cursor=0;clock=0.;camera=e.id
   if not e.get("id"):continue

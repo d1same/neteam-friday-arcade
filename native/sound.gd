@@ -178,6 +178,12 @@ func nearby(world,players,p):
     footfall(q,at)
     cues[q.id]=world.elapsed+clampf(2.63/speed,.22,.47)
   return
+ # A replaced driver disappears from the roster. A spectator can also
+ # switch into a car whose passing sound was already playing.
+ for id in passing.keys():
+  if id==p.id or not players.any(func(q):return q.id==id and not q.dead and not q.get("left")):
+   passing[id].queue_free()
+   passing.erase(id)
  for q in players:
   if q.id==p.id or q.dead or q.get("left"):continue
   var d=Vector2(p.x-q.x,p.z-q.z).length() if world.roam else p.s-q.s

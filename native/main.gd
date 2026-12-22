@@ -22,7 +22,7 @@ var cfg=ConfigFile.new()
 var profile_path="user://profile.cfg"
 var server="http://127.0.0.1:4802"
 var tour=preload("res://tour.gd").new()
-var version="8.2.2" if OS.has_feature("web") else "8.2.0"
+var version="8.2.3" if OS.has_feature("web") else "8.2.0"
 var quick_link=false
 var customizing=false
 var more_options=false
@@ -107,6 +107,7 @@ var action_clock=0.0
 var resolution=preload("res://resolution.gd").new()
 var menu=false
 var fx=[]
+var fx_tick=-1
 var hud={}
 var hurt=0.0
 var marker=0.0
@@ -298,6 +299,7 @@ func receive(d):
   "frame":
    if not world:return
    if not latest and browser:
+    world.prepare_effects()
     RenderingServer.frame_post_draw.connect(web_ready,CONNECT_ONE_SHOT)
    var received_at=Time.get_ticks_msec()
    if latest and sync_frame:
@@ -310,6 +312,12 @@ func receive(d):
    latest=d;recv=received_at
    playback.push(d,recv)
    theater.record(d,me,info)
+   # On resume, old tracers and their sounds would all play in one frame.
+   # Preserve gameplay notifications, orientation and the original replay.
+   if fx and d.tick-fx_tick>10:
+    fx=fx.filter(func(e):return e.type!="ray")
+    fx_tick=d.tick
+   if not fx:fx_tick=d.tick
    for e in d.events:
     if e.type=="spawn" and e.id==me:yaw=e.yaw;pitch=e.get("pitch",0)
     fx.append(e)

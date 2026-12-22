@@ -102,6 +102,21 @@ test('Play now starts each default game with bots and never launches another hos
   assert.equal((await joined).spectating,false)
   const seats=await wait(third,d=>d.type==='frame')
   assert.equal(seats.players.filter(p=>!p.bot&&!p.left).length,3)
+
+  // Disconnect during the cold preview. Other players start immediately
+  // while the missing player still has the normal reconnect grace period.
+  const cold=await client(true)
+  const loading=wait(cold,d=>d.type==='frame'&&d.loading)
+  send(cold,{type:'join',game:'apex',quick:true})
+  await loading
+  const second=await client()
+  const preview2=wait(second,d=>d.type==='frame'&&d.loading)
+  send(second,{type:'join',game:'apex',quick:true})
+  await preview2
+  const running=wait(second,d=>d.type==='frame'&&!d.loading)
+  cold.terminate()
+  const started=await running
+  assert.ok(started.players.some(p=>p.id===cold.player&&!p.left))
  }finally{
   for(const w of sockets)w.terminate()
   if(child.kill())await once(child,'exit')

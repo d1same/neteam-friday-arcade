@@ -204,6 +204,36 @@ test('roadworks and sweepers slow a collision once and a clean jump clears the b
     }
   }
 })
+test('released actions expire during death and the respawn starts at rest', () => {
+  const m = createMatch('pulse', roster.slice(0, 2), 'gap', 'ctf')
+  const p = m.players[0]
+  m.tick = 5
+  p.dead = .01
+  p.axes = [1, 1]
+  const press = sampleInput({ jump:true, dash:true, fire:true, use:true, hook:true })
+  const input = sampleInput({}, press)
+  const controls = new Map([[p.id, input]])
+  step(m, controls)
+  assert.equal(p.dead, 0)
+  assert.deepEqual(p.axes, [0, 0])
+  assert.equal(p.bank, Math.sign(p.z))
+  assert.equal(p.bankX, p.x)
+  for (const k of ['jumpTap','dashTap','tap','useTap','hookTap']) assert.equal(input[k], false)
+  step(m, controls)
+  assert.equal(p.shots, 0)
+  assert.ok(!p.dash && !p.hook && !p.vy)
+})
+
+test('Breach ignores dash even when press and release arrive in one tick', () => {
+  const m = createMatch('breach', roster.slice(0, 2), 'port')
+  const p = m.players[0]
+  m.tick = 5
+  const controls = sampleInput({ z:1 }, sampleInput({ dash:true }))
+  assert.ok(controls.dashTap)
+  step(m, new Map([[p.id, controls]]))
+  assert.equal(p.dash, 0)
+})
+
 test('points and practice history filter by mode', () => {
   const db = new Scores(':memory:')
   try {

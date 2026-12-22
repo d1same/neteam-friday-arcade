@@ -809,6 +809,30 @@ func beam(e,local):
 const white_ray="#f3ffff"
 var rays=[]
 var ray_pool=[]
+# Force WebGL to compile the live material variants on the first frame
+# behind the loading cover. Merely loading these resources doesn't draw them.
+func prepare_effects():
+ if game!="pulse":return
+ var preview=group(cam,Vector3(0,0,-.5))
+ preview.scale=Vector3.ONE*.0001
+ var ray=make_ray()
+ ray.root.reparent(preview,false)
+ var label=text3(preview,"N",Vector3.ZERO,.195,cyan)
+ label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+ label.outline_size=12
+ var shadow=part(preview,black,Vector3.ZERO,Vector3.ONE,Vector3.ZERO,"panel")
+ shadow.material_override=architecture.contact_shadow()
+ shadow.cast_shadow=0
+ RenderingServer.frame_post_draw.connect(cache_preview.bind(ray,preview),CONNECT_ONE_SHOT)
+
+func cache_preview(ray,preview):
+ # Keep the transparent materials alive. Releasing their last reference
+ # makes the renderer compile them all over again on the first real shot.
+ ray.root.visible=false
+ ray.root.reparent(self,false)
+ ray_pool.append(ray)
+ preview.queue_free()
+
 func make_ray():
  var holder=group(self)
  var pieces=[]
@@ -997,9 +1021,10 @@ func update_frame(frame,p,dt,aim):
     a.car.get_child(0).scale.z=1.-dent
     a.car.get_child(0).rotation.z=.29*dent
    a.car.position.y=.018*sin(elapsed*12)*minf(absf(q.speed)*.06,1.)+.036*sin(elapsed*35)*q.get("bump",0)
-   for wheel in a.wheels:
-    wheel.rotate_x(dt*q.speed*2.7)
-    if wheel.get_parent().position.z>0:wheel.get_parent().rotation.y=clampf(-q.side*.021,-.45,.45)
+   if r.visible:
+    for wheel in a.wheels:
+     wheel.rotate_x(dt*q.speed*2.7)
+     if wheel.get_parent().position.z>0:wheel.get_parent().rotation.y=clampf(-q.side*.021,-.45,.45)
    if clash and r.visible:arcade.car(self,q,r)
    for jet in a.glow:jet.visible=bool(q.turbo)
   else:
@@ -1014,10 +1039,16 @@ func update_frame(frame,p,dt,aim):
    a.charge.scale=Vector3.ONE*(.17+q.charge*.012)
  # Hiding and re-showing a live hierarchy every frame invalidates every
  # child in the renderer. Only retire actors missing from this frame.
- for a in actors.values():
-  if a.get("seen")!=frame_id:
-   a.root.visible=false
-   if a.has("cable"):a.cable.visible=false
+ for id in actors.keys():
+  var a=actors[id]
+  if a.get("seen")==frame_id:continue
+  a.root.visible=false
+  if a.has("cable"):a.cable.visible=false
+  # Keep respawns and camera changes cheap. Release replaced seats entirely.
+  if id!=me and not frame.players.any(func(q):return q.id==id and not q.get("left")):
+   a.root.queue_free()
+   if a.has("cable"):a.cable.get_parent().queue_free()
+   actors.erase(id)
  if game=="pulse" and level.get("glass"):campus.animate(self,frame,dt)
  if clash:arcade.race(self,frame,p)
  if game=="orbit":

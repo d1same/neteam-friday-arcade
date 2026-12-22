@@ -1,8 +1,8 @@
-# Neteam Arcade 8.2.2
+# Neteam Arcade 8.2.3
 
 A shared browser and Windows x64 game client for the Neteam Solutions LAN. The native Godot application renders the games, handles input and mixes the audio. A Node 24 server in Docker runs the authoritative simulation and keeps the SQLite standings. Each game supports up to nine players plus spectators.
 
-Pulse Arena now uses separate timing for your movement and other players. If you miss a crossing on Twin Towers, you return near your takeoff lane. The browser and server are 8.2.2. Windows 8.2.0 remains compatible.
+Browser and server 8.2.3 remain compatible with Windows 8.2.0. The browser prepares common shooting effects during loading. A disconnected player can reconnect without holding up the countdown. Released actions expire before respawn, and Breach Ops follows a living teammate after a knockout when one is available.
 
 ## Install and play
 
@@ -20,7 +20,7 @@ Update all players and spectators to 8.2.0 before the next LAN session. Older cl
 
 To transfer a legacy browser profile, use **Link my old player** in the original browser on the original LAN address, then enter the code in **Settings → All settings** in the Windows app within two minutes. To link a second native installation, use **Get link code** on the first. Codes move access to the existing identity and do not merge separate histories. The old Windows WebView profile is separate. Version 3 starts a new native profile unless linked.
 
-In **Settings** choose your name and character, aim sensitivity, vertical inversion, volume and quality. Adaptive changes rendering scale with measured frame rate. Fast is the default. Browser 8.2.2 keeps the HUD at display resolution and starts the 3D scene at up to 1080p on Fast or 1440p on Balanced. Adaptive waits for sustained slow frames and restores detail when the frame rate recovers. F3 shows the current 3D scale. It uses simpler scenery and skips dynamic shadows, reflections, HD materials and optional effects. Select Balanced or higher to use the HD pack. Choose All settings for avatar, linking, Ultra and advanced controls. Hold Tab for performance numbers during play or press F3 to toggle them. High adds multisampling. The Windows game opens fullscreen by default starting in 3.2.1. Press F or use the Full Screen setting to switch modes and save that choice for the next launch. Press M to mute, Tab for scores or Esc for match options.
+In **Settings** choose your name and character, aim sensitivity, vertical inversion, volume and quality. Adaptive changes rendering scale with measured frame rate. Fast is the default. Browser 8.2.3 keeps the HUD at display resolution and starts the 3D scene at up to 1080p on Fast or 1440p on Balanced. Adaptive waits for sustained slow frames and restores detail when the frame rate recovers. F3 shows the current 3D scale. It uses simpler scenery and skips dynamic shadows, reflections, HD materials and optional effects. Select Balanced or higher to use the HD pack. Choose All settings for avatar, linking, Ultra and advanced controls. Hold Tab for performance numbers during play or press F3 to toggle them. High adds multisampling. The Windows game opens fullscreen by default starting in 3.2.1. Press F or use the Full Screen setting to switch modes and save that choice for the next launch. Press M to mute, Tab for scores or Esc for match options.
 
 ## Friday Cup
 
@@ -112,3 +112,14 @@ The published GHCR image includes the full browser game. In the existing Compose
 For a local source build, export the client before building the container. Run `npm ci` and `bash windows/web-linux.sh` on Linux x64 with curl and unzip, or follow the [Windows build and release guide](windows/README.md). Windows installers are site-specific and excluded from the published image. Sites with the Windows updater can mount their signed installer, MSI and release.json individually under /app/downloads or use the local combined build. Keep the server on the trusted office network. Use HTTPS with a trusted certificate if deploying behind a reverse proxy. Back up /data before changing the deployment. Never remove the standings volume during updates.
 
 The native scene and UI code is in native/. The old client/ renderer is retained for reference only. Only the steering test reference enters the Docker build stage. The browser build is served from downloads/play/. See [native asset credits](docs/native-credits.txt).
+
+## Check maps and late joins
+
+After generating the native content and importing the assets, run these commands from the repository root with Godot 4.5.1 on the path.
+
+```sh
+node test/native-map-audit.mjs
+godot --headless --path native --script "$PWD/test/native-map-audit.gd" --quit-after 240
+```
+
+The first command simulates each selectable mode and map with one, four and nine seats, then adds a player mid-match. The second loads representative scenes for every game, map and mode, alternating Fast and Balanced. It checks the camera and departed seats. Look for the final “Map audit complete” count matching the generated scene count and check the log for script errors. Fixtures and the test profile stay under `reports/`.

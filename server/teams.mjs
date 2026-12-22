@@ -34,6 +34,8 @@ export function teamSpawn(m, p) {
   const x = [0, -5, 5, -10, 10][slot]
   Object.assign(p, {
     x,
+    bank: side,
+    bankX: x,
     z: side * (m.mapId === 'gap' ? 36 : radius - 5),
     y: 0,
     yaw: side < 0 ? 0 : Math.PI,

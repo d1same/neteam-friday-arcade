@@ -92,7 +92,7 @@ const server = http.createServer((req, res) => {
   if(!practice && url==='/operations.json'){
     res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'})
     if(Date.now()>honorsAt){honors=scores.honors();honorsAt=Date.now()+5000}
-    return res.end(JSON.stringify({version:'8.2.2',peak,honors,rss:Math.round(process.memoryUsage().rss/1048576),
+    return res.end(JSON.stringify({version:'8.2.3',peak,honors,rss:Math.round(process.memoryUsage().rss/1048576),
       online:[...users.values()].filter(u=>u.ws).length,lag99:Math.round(lag.percentile(99)/1e6),uptime:Math.floor(process.uptime()),lag:Math.round(lag.percentile(95)/1e6),packets,skips,
       rooms:[...rooms.values()].map(r=>({game:r.game,playing:!!r.match,mode:r.match?.mode||r.mode,map:r.match?.mapId||r.mapId,
         modeName:gameModes[r.match?.breach?'breach':r.match?.game||r.game]?.[r.match?.mode||r.mode]?.name,mapName:(maps[r.match?.game||r.game]||maps.pulse)?.[r.match?.mapId||r.mapId]?.name,
@@ -200,7 +200,8 @@ function lobby() {
     members: r.members.map(profile),
     waiting: r.waiting.map(profile),
   }))
-  for (const u of users.values()) if(u.compatible)send(u, { type: 'lobby', online, rooms: info })
+  const packet = JSON.stringify({ type: 'lobby', online, rooms: info })
+  for (const u of users.values()) if(u.compatible && u.ws?.readyState===1)u.ws.send(packet)
 }
 // Spectators receive the existing broadcast, never a player, input slot or score.
 function sendStart(u, r) {
@@ -355,7 +356,7 @@ function start(r, quickOwner = null) {
   if(r.cup)r.match.end=Math.min(r.match.end,60*90)
   // A cold WebGL scene can take longer to compile than the countdown.
   // Only wait for original players, never an observer or a live join.
-  r.match.loading = new Set(r.members.filter(u=>u.web).map(u=>u.id))
+  r.match.loading = new Set(r.members.filter(u=>u.web && u.ws?.readyState===1).map(u=>u.id))
   r.match.deadline = performance.now()+25000
   r.inputs.clear()
   for (const p of r.match.players) {
@@ -594,7 +595,11 @@ wss.on('connection', (ws) => {
     radio.drop(u)
     u.ws = null
     const r = rooms.get(u.game)
-    if (r) r.inputs.delete(u.id)
+    if (r) {
+      r.inputs.delete(u.id)
+      // Keep the seat for reconnect without freezing the other players.
+      r.match?.loading?.delete(u.id)
+    }
     const drop = () => {
       leave(u)
       users.delete(u.id)

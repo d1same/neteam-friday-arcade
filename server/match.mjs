@@ -33,6 +33,7 @@ import {
 
 import { flightField, arenas, circuits, legacyMap, nextGate, nextObstacle } from '../shared/maps.mjs'
 function spawn(p, game, index) {
+  if (p.axes) p.axes = [0, 0]
   const [x, z, y] = (arenas[p.mapId] || arenas.plaza).spawns[index % 9]
   Object.assign(p, {
     x,
@@ -510,6 +511,16 @@ function supplies(m, p) {
 }
 
 export function step(m, inputs) {
+  const ended = simulate(m, inputs)
+  // Edges last one simulation tick, even during countdown, death, or a
+  // round reset. Mode-specific controls may have used a copy of the input.
+  for (const i of inputs.values()) {
+    i.tap = i.hookTap = i.jumpTap = i.dashTap = i.useTap = false
+  }
+  return ended
+}
+
+function simulate(m, inputs) {
   m.tick++
   if (m.tick <= 0) return false
   if(m.special8)return stepEight(m,inputs)
@@ -538,7 +549,7 @@ export function step(m, inputs) {
       }
       continue
     }
-    let i = p.bot ? botInput(m, p, n) : inputs.get(p.id) || empty()
+    let i = p.bot ? botInput(m, p, n) : inputs.get(p.id) || { ...empty(), yaw: p.yaw, pitch: p.pitch }
     if(m.game==='pulse'){
       if(m.mode==='range'&&p.bot)continue
       if(p.bot)i=arenaBot(m,p,i,n)
@@ -569,10 +580,10 @@ export function step(m, inputs) {
     if (m.game === 'pulse' && !p.bot) {
       // A press and release can be delivered during a single simulation tick.
       const controls = inputs.get(p.id)
-      const move = controls?.jumpTap || controls?.dashTap
-        ? { ...i, jump: i.jump || controls.jumpTap, dash: i.dash || controls.dashTap }
+      const dashTap = !m.breach && controls?.dashTap
+      const move = controls?.jumpTap || dashTap
+        ? { ...i, jump: i.jump || controls.jumpTap, dash: i.dash || dashTap }
         : i
-      if (controls) controls.jumpTap = controls.dashTap = false
       p.axes = [move.x, move.z]
       motion.pulse(p, move, m.tick)
     } else motion[m.game](p, i, m.tick)
@@ -593,7 +604,6 @@ export function step(m, inputs) {
       } else if ((i.fire || i.tap) && !p.cool && (!m.breach || m.tick>=p.nextShot)) shot(m, p, i.tap || i)
       i.hookTap = false
       i.tap = false
-      if(m.breach && !p.bot && inputs.has(p.id))inputs.get(p.id).tap=false
       if (m.game === 'orbit')
         for (const [k, c] of m.cores.entries())
           if (distance(p, c) < 1.65) {

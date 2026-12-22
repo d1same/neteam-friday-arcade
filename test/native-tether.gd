@@ -44,11 +44,23 @@ func run():
   w.update_frame(f,p,.2,false)
   if w.rays or w.ray_pool.size()!=1 or w.ray_pool[0].root.visible:
    printerr("Shot was not retired");quit(1);return
+ var departed=w.actors.other
+ q.dead=1
+ w.details=false
+ w.update_frame(f,p,.02,false)
+ if not w.actors.has("other") or departed.root.visible or departed.cable.visible:
+  printerr("Dead actor must be hidden and available for respawn");quit(1);return
+ q.dead=0
+ w.update_frame(f,p,.02,false)
+ if not departed.root.visible or not departed.cable.visible:
+  printerr("Respawn lost the remote player");quit(1);return
  f.players=[p]
  p.hook=null
  w.update_frame(f,p,.02,false)
- if w.actors.other.root.visible or w.actors.other.cable.visible or w.sprites["hookother"].visible:
+ if departed.root.visible or departed.cable.visible or w.sprites["hookother"].visible:
   printerr("Stale player or prop");quit(1);return
+ if w.actors.has("other") or not departed.root.is_queued_for_deletion() or not departed.cable.get_parent().is_queued_for_deletion():
+  printerr("Departed player resources still allocated");quit(1);return
  w.tether(w.own_cable,Vector3.ZERO,{"hook":[0,0,0]},.01)
  if w.own_cable.visible:printerr("Stale cable");quit(1);return
  print("Verified 2500 first-person and remote hook frames")

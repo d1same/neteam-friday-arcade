@@ -166,7 +166,7 @@ func update(w,frame,p,dt):
    nearest=q
    best=d
   a.r.visible=not (local and (inside or w.cam.position.distance_to(pos)<4.))
-  a.tag.visible=not local and visible_from(w,pos,pt(q))
+  a.tag.visible=not local and w.cam.is_position_in_frustum(pt(q)+Vector3.UP*3.7) and visible_from(w,pos,pt(q))
   a.r.position=pt(q)
   a.r.rotation=Vector3(-q.pitch,q.yaw,q.bank+TAU*smoothstep(0.,.55,q.roll))
   if a.r.visible and w.quality and (q.get("launch") or absf(q.bank)>.4):
@@ -184,8 +184,13 @@ func update(w,frame,p,dt):
    w.prop("barrier"+q.id,"+#78ffaf" if q.reflect else "+#58b2ff",pt(q),Vector3(8.2,.28,8.2),"filament").rotation=a.r.rotation
   if q.charge and not (local and inside):
    w.prop("coil"+q.id,"+#ff8c32",pt(q)+a.r.basis.z*3.51,Vector3.ONE*(.21+q.charge*.012))
- for plane_data in planes.values():
-  if plane_data.seen!=w.frame_id:plane_data.r.visible=false
+ for id in planes.keys():
+  var plane_data=planes[id]
+  if plane_data.seen==w.frame_id:continue
+  plane_data.r.visible=false
+  if not frame.players.any(func(q):return q.id==id and not q.get("left")):
+   plane_data.r.queue_free()
+   planes.erase(id)
  for j in frame.bolts.size():
   var b=frame.bolts[j]
   var axis3=Vector3(b.dx,b.dy,b.dz)
