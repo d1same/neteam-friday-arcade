@@ -27,5 +27,7 @@ export function sampleInput(d, old) {
   const tap = old?.tap || (sample.fire && !old?.fire ? { ...sample } : false)
   const hookTap =
     old?.hookTap || (sample.hook && !old?.hook ? { yaw: sample.yaw, pitch: sample.pitch } : false)
-  return { ...sample, tap, hookTap, useTap: old?.useTap || (sample.use && !old?.use) }
+  const jumpTap = !sample.cancelCharge && (old?.jumpTap || (sample.jump && !old?.jump))
+  const dashTap = !sample.cancelCharge && (old?.dashTap || (sample.dash && !old?.dash))
+  return { ...sample, tap, hookTap, jumpTap, dashTap, useTap: old?.useTap || (sample.use && !old?.use) }
 }

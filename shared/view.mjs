@@ -2,7 +2,7 @@ import { walk } from './world.mjs'
 
 // Exactly the same sample is used for drawing and for server-side rewind.
 export function interpolate(a, b, t) {
-  if (!a || a.dead || b.dead || a.deaths !== b.deaths) return b
+  if (!a || a.dead || b.dead || a.deaths !== b.deaths || (b.mapId === 'gap' && Math.abs(b.y - a.y) > 6)) return b
   return { ...b, x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }
 }
 export function predictPlayer(snapshot, input, steps) {
@@ -54,14 +54,30 @@ export function replayView(m, p, input) {
   const start = m.history.find((f) => f.tick === v.start),
     end = m.history.find((f) => f.tick === v.end)
   if (!start || !end) return live
-  const local = end.positions.find((q) => q.id === p.id)
+  // Older clients predict from the remote sample. New clients render the
+  // shooter from a newer pair of server ticks, independently of the targets.
+  let local = end.positions.find((q) => q.id === p.id)
+  if (v.eye !== undefined) {
+    if (!Array.isArray(v.eye) || v.eye.length !== 3) return live
+    const [a, b, t] = v.eye
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a > b || b - a > 6 ||
+        b < v.end || b > v.end + 6 || b >= m.tick || m.tick - a > 12 ||
+        !Number.isFinite(t) || t < 0 || t > 1 || v.steps > 1.5 ||
+        (v.steps > 0 && (a !== b || v.dash))) return live
+    const sample = tick => m.history.find(f => f.tick === tick)?.positions.find(q => q.id === p.id)
+    const from = sample(a), to = a === b ? from : sample(b)
+    if (!from || !to || from.dead || from.deaths !== p.deaths ||
+        ['x','y','z'].some(k => Math.abs(from[k] - to[k]) > 6)) return live
+    local = a === b ? to : interpolate(from, to, t)
+  }
   if (!local || local.dead || local.deaths !== p.deaths) return live
-  const source = predictPlayer(
-    local,
-    { x: v.x, z: v.z, jump: !!v.jump, slide: !!v.slide, dash: !!v.dash, hook: !!v.hook, yaw: v.yaw, pitch: input.pitch },
-    v.steps,
-  )
+  const movement = v.eye
+    ? { x: local.axes?.[0] ?? 0, z: local.axes?.[1] ?? 0, jump: !!local.jumpHeld, slide: !!local.crouch,
+        dash: false, hook: false, yaw: local.yaw, pitch: input.pitch }
+    : { x: v.x, z: v.z, jump: !!v.jump, slide: !!v.slide, dash: !!v.dash, hook: !!v.hook, yaw: v.yaw, pitch: input.pitch }
+  const source = predictPlayer(local, movement, v.steps)
   source.yaw = input.yaw
+  source.pitch = input.pitch
   const targets = end.positions.map((b) =>
     interpolate(
       start.positions.find((a) => a.id === b.id),

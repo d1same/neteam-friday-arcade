@@ -45,9 +45,43 @@ func interpolate(p):
  var a=start.players.get(p.id)
  var b=finish.players.get(p.id)
  if not a or not b or p.dead or a.dead or b.dead or a.deaths!=p.deaths or b.deaths!=p.deaths:return
+ if b.get("mapId")=="gap" and absf(a.y-b.y)>6.:return
  for k in ["x","y","z","s","lane","pitch","side","bank","speed"]:
   if a.get(k)!=null and b.get(k)!=null:p[k]=lerpf(a[k],b[k],weight)
  p.yaw=lerp_angle(a.yaw,b.yaw,weight)
 
-func steps(ping):
- return clampf(cursor+delay-finish.tick+.5+minf(ping*.03,1.),0.,5.)
+# The local player has a newer view than remote actors. With 30 Hz packets
+# the last two samples span the eye clock until it passes the newest tick.
+# Send only their ticks and fraction so the server can reconstruct that eye.
+func local_player(p,view,level,map_id,predict):
+ var tip=samples.back()
+ var prev=samples[-2] if samples.size()>1 else tip
+ var a=prev.players.get(p.id)
+ var eye_tick=cursor+delay-1.
+ view.eye=[tip.tick,tip.tick,1.]
+ if not predict:return
+ if eye_tick<tip.tick:
+  if prev.tick==tip.tick or not a or a.dead or a.deaths!=p.deaths:return
+  # A round reset or return from a fall is never a path through the map.
+  if absf(p.y-a.y)>6. or absf(p.x-a.x)>6. or absf(p.z-a.z)>6.:return
+  var t=clampf((eye_tick-prev.tick)/(tip.tick-prev.tick),0.,1.)
+  view.eye=[prev.tick,tip.tick,t]
+  for k in ["x","y","z"]:p[k]=lerpf(a[k],p[k],t)
+  return
+ # Never retroactively apply a new dash, slide or jump to old ticks.
+ # Those impulses enter the camera once the simulation has accepted them.
+ view.steps=clampf(eye_tick-tip.tick,0.,1.5)
+ if view.steps<=0.:return
+ # Continue the accepted movement while a packet is in flight, even when
+ # the current key state changes between two renders of the same tick.
+ var axes=p.get("axes",[0.,0.])
+ view.x=axes[0];view.z=axes[1];view.yaw=p.yaw
+ view.jump=p.get("jumpHeld",false)
+ view.slide=p.get("crouch",false)
+ view.dash=false
+ var next=preload("res://motion.gd").project(level,map_id,p,view)
+ if absf(next.y-p.y)>3.:
+  view.steps=0.
+  return
+ for k in ["x","y","z","vx","vy","vz","crouch","wall","hook","trick"]:
+  if next.has(k):p[k]=next[k]

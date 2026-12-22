@@ -4,6 +4,7 @@ import { createMatch, step, standings } from '../server/match.mjs'
 import { empty, walk, drive, direction, fly } from '../shared/world.mjs'
 import { trace } from '../shared/trace.mjs'
 import { replayView } from '../shared/view.mjs'
+import { sampleInput } from '../shared/input.mjs'
 import { sites, fields, flightField, circuits, obstacleLane } from '../shared/maps.mjs'
 import { Scores } from '../server/scores.mjs'
 
@@ -74,6 +75,43 @@ test('stale views and invalid predictions fall back to live positions', () => {
     200,
   ]) {
     assert.equal(replayView(m, p, { ...empty(), view: v }).rewound, false)
+  }
+})
+test('the eye uses the newer accepted movement while the target follows the remote clock', () => {
+  const m = duel(), [p,q] = m.players
+  m.tick = 0
+  const controls = new Map([[p.id, sampleInput({ x: 1 })], [q.id, sampleInput({ z: 1 })]])
+  for (let n = 0; n < 9; n++) step(m, controls)
+  const v = {start:4, end:6, t:.25, eye:[6,8,.5], steps:0, x:-1, z:0, yaw:0}
+  const replay = view => replayView(m, p, { ...empty(), view })
+  const seen = replay(v)
+  assert.ok(seen.rewound)
+  assert.equal(replayView(m,p,{...empty(),pitch:.43,view:v}).source.pitch,.43)
+  const at = (tick,id) => m.history[tick-1].positions[id]
+  assert.equal(seen.source.x, (at(6,0).x + at(8,0).x)/2)
+  assert.equal(seen.targets[1].z, at(4,1).z + (at(6,1).z-at(4,1).z)*.25)
+  const ahead = { ...v, eye:[8,8,1], steps:1 }
+  assert.equal(replay(ahead).source.x, p.x)
+  assert.equal(replay({...ahead, x:0, jump:true, yaw:1.3}).source.x, p.x)
+  for (const eye of [[8,6,.5],[6,9,0],[6,8,1.5],[4,5,0],null,{},[8,8,NaN]])
+    assert.equal(replay({...v,eye}).rewound,false)
+  assert.equal(replay({...ahead, steps:2}).rewound,false)
+  assert.equal(replay({...ahead, dash:true}).rewound,false)
+  assert.equal(replay({...v, steps:1}).rewound,false)
+  at(6,0).deaths++
+  assert.equal(replay(v).rewound,false)
+})
+test('a quick press and release between ticks activates movement once', () => {
+  for (const key of ['jump','dash']) {
+    const m = duel(), p = m.players[0]
+    m.tick = 1
+    const tap = sampleInput({}, sampleInput({[key]:true}))
+    const inputs = new Map([[p.id,tap]])
+    step(m,inputs)
+    assert.ok(key === 'dash' ? p.dash > 0 : p.vy > 10)
+    assert.equal(tap[key+'Tap'],false)
+    step(m,inputs)
+    assert.equal(p.jumpHeld,false)
   }
 })
 test('a grazing ray beside the helmet misses and a centered one hits', () => {

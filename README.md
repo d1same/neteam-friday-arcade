@@ -1,6 +1,8 @@
-# Neteam Arcade 8.2.1
+# Neteam Arcade 8.2.2
 
 A shared browser and Windows x64 game client for the Neteam Solutions LAN. The native Godot application renders the games, handles input and mixes the audio. A Node 24 server in Docker runs the authoritative simulation and keeps the SQLite standings. Each game supports up to nine players plus spectators.
+
+Pulse Arena now uses separate timing for your movement and other players. If you miss a crossing on Twin Towers, you return near your takeoff lane. The browser and server are 8.2.2. Windows 8.2.0 remains compatible.
 
 ## Install and play
 
@@ -18,7 +20,7 @@ Update all players and spectators to 8.2.0 before the next LAN session. Older cl
 
 To transfer a legacy browser profile, use **Link my old player** in the original browser on the original LAN address, then enter the code in **Settings → All settings** in the Windows app within two minutes. To link a second native installation, use **Get link code** on the first. Codes move access to the existing identity and do not merge separate histories. The old Windows WebView profile is separate. Version 3 starts a new native profile unless linked.
 
-In **Settings** choose your name and character, aim sensitivity, vertical inversion, volume and quality. Adaptive changes rendering scale with measured frame rate. Fast is the default. Browser 8.2.1 keeps the HUD at display resolution and starts the 3D scene at up to 1080p on Fast or 1440p on Balanced. Adaptive waits for sustained slow frames and restores detail when the frame rate recovers. F3 shows the current 3D scale. It uses simpler scenery and skips dynamic shadows, reflections, HD materials and optional effects. Select Balanced or higher to use the HD pack. Choose All settings for avatar, linking, Ultra and advanced controls. Hold Tab for performance numbers during play or press F3 to toggle them. High adds multisampling. The Windows game opens fullscreen by default starting in 3.2.1. Press F or use the Full Screen setting to switch modes and save that choice for the next launch. Press M to mute, Tab for scores or Esc for match options.
+In **Settings** choose your name and character, aim sensitivity, vertical inversion, volume and quality. Adaptive changes rendering scale with measured frame rate. Fast is the default. Browser 8.2.2 keeps the HUD at display resolution and starts the 3D scene at up to 1080p on Fast or 1440p on Balanced. Adaptive waits for sustained slow frames and restores detail when the frame rate recovers. F3 shows the current 3D scale. It uses simpler scenery and skips dynamic shadows, reflections, HD materials and optional effects. Select Balanced or higher to use the HD pack. Choose All settings for avatar, linking, Ultra and advanced controls. Hold Tab for performance numbers during play or press F3 to toggle them. High adds multisampling. The Windows game opens fullscreen by default starting in 3.2.1. Press F or use the Full Screen setting to switch modes and save that choice for the next launch. Press M to mute, Tab for scores or Esc for match options.
 
 ## Friday Cup
 

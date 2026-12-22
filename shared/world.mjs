@@ -283,10 +283,13 @@ export function walk(p, i) {
   }
   if (gap) {
     if (p.y < 0 && Math.abs(p.z) + 0.38 >= gap) p.z = Math.sign(p.z) * (gap - 0.39)
-    if (grounded && Math.abs(p.z) >= gap) p.bank = Math.sign(p.z)
+    if (grounded && Math.abs(p.z) >= gap) {
+      p.bank = Math.sign(p.z)
+      p.bankX = p.x
+    }
     if (p.y < -10) {
-      // A missed crossing sends the runner back to their takeoff roof.
-      Object.assign(p, { x: 0, y: 0, z: (p.bank || 1) * 30, vx: 0, vy: 0, vz: 0, hook: null, launch: 0 })
+      // The strip at 26 m is clear of pads and cover up to the outer offices.
+      Object.assign(p, { x: clamp(p.bankX ?? p.x, -32, 32), y: 0, z: (p.bank || 1) * 26, vx: 0, vy: 0, vz: 0, hook: null, launch: 0 })
       return
     }
   }

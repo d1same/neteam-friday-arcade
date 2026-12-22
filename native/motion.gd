@@ -134,9 +134,10 @@ static func step(level,id,p,i):
   p.y=up
  if level.get("gap"):
   if p.y<0 and absf(p.z)+.38>=level.gap:p.z=signf(p.z)*(level.gap-.39)
-  if grounded and absf(p.z)>=level.gap:p.bank=signf(p.z)
+  if grounded and absf(p.z)>=level.gap:
+   p.bank=signf(p.z);p.bankX=p.x
   if p.y< -10:
-   p.x=0.;p.y=0.;p.z=(p.bank if p.bank else 1)*30.
+   p.x=clampf(p.get("bankX",p.x),-32.,32.);p.y=0.;p.z=(p.bank if p.bank else 1)*26.
    p.vx=0.;p.vy=0.;p.vz=0.;p.hook=null;p.launch=0.
    return
  var h=ground(level,p)

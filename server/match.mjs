@@ -50,7 +50,7 @@ function spawn(p, game, index) {
     launch: 0,
     ...(game === 'pulse'
       ? { energy:0, slide:0,crouch:false,wallTime:0,wall:false,wallRun:false,trick:'',trickTime:0,rollDir:0,
-        jumpHeld:false,airJump:true,hook:null,pullId:null,hookHeld:false,hookCool:0,hookTime:0,bank:z<0?-1:1 }
+        jumpHeld:false,airJump:true,hook:null,pullId:null,hookHeld:false,hookCool:0,hookTime:0,bank:z<0?-1:1,bankX:x }
       : {}),
     dash: 0,
   })
@@ -565,7 +565,18 @@ export function step(m, inputs) {
         q.vx=(p.x-q.x)*25/d;q.vz=(p.z-q.z)*25/d;q.vy=5+(p.y-q.y)*.44;q.launch=.21
       }
     }
-    motion[m.game](p, i, m.tick)
+    const falling = m.game === 'pulse' && p.mapId === 'gap' && p.y < -10
+    if (m.game === 'pulse' && !p.bot) {
+      // A press and release can be delivered during a single simulation tick.
+      const controls = inputs.get(p.id)
+      const move = controls?.jumpTap || controls?.dashTap
+        ? { ...i, jump: i.jump || controls.jumpTap, dash: i.dash || controls.dashTap }
+        : i
+      if (controls) controls.jumpTap = controls.dashTap = false
+      p.axes = [move.x, move.z]
+      motion.pulse(p, move, m.tick)
+    } else motion[m.game](p, i, m.tick)
+    if (falling && p.y === 0) m.events.push({type:'recover',id:p.id})
     if(m.shattered) for(const [j,[x,z,width,,top,base]] of arenas[m.mapId].glass.entries()) {
       if(!m.shattered[j] && Math.abs(p.x-x)<width/2+.25 && Math.abs(p.z-z)<.52 && p.y<top && p.y+1.8>base)
         shatter(m,p,j,[p.x,Math.min(top,p.y+1.48),z])

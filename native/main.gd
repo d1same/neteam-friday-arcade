@@ -22,7 +22,7 @@ var cfg=ConfigFile.new()
 var profile_path="user://profile.cfg"
 var server="http://127.0.0.1:4802"
 var tour=preload("res://tour.gd").new()
-var version="8.2.1" if OS.has_feature("web") else "8.2.0"
+var version="8.2.2" if OS.has_feature("web") else "8.2.0"
 var quick_link=false
 var customizing=false
 var more_options=false
@@ -103,7 +103,6 @@ var player={}
 var yaw=0.0
 var pitch=0.0
 var view={}
-const motion=preload("res://motion.gd")
 var action_clock=0.0
 var resolution=preload("res://resolution.gd").new()
 var menu=false
@@ -982,7 +981,10 @@ func _input(e):
   var factor=.0022*sense*(1-.47*world.optic)
   yaw-=e.relative.x*factor
   pitch=clampf(pitch+e.relative.y*factor*(1 if invert else -1),-1.51,1.51)
- if player and (e is InputEventMouseButton or (e is InputEventKey and e.keycode==KEY_E)):controls_now()
+ if player and e is InputEventMouseButton:controls_now()
+ if player and e is InputEventKey and not e.echo:
+  var move_key=e.keycode in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_SHIFT,KEY_CTRL,KEY_SPACE]
+  if e.keycode==KEY_E or (info.game=="pulse" and move_key):controls_now()
 func controls_now():
  var x=int(pressed(KEY_D) or pressed(KEY_RIGHT))-int(pressed(KEY_A) or pressed(KEY_LEFT))
  var z=int(pressed(KEY_W) or pressed(KEY_UP))-int(pressed(KEY_S) or pressed(KEY_DOWN))
@@ -1040,20 +1042,8 @@ func _process(dt):
   var b=q.duplicate()
   if id==q.id and id==me and not info.spectating and info.game=="pulse":
    if not q.dead and latest.tick>0 and not (latest.get("team") and latest.team.restart):
-    if not menu:
-     view.x=int(pressed(KEY_D) or pressed(KEY_RIGHT))-int(pressed(KEY_A) or pressed(KEY_LEFT))
-     view.z=int(pressed(KEY_W) or pressed(KEY_UP))-int(pressed(KEY_S) or pressed(KEY_DOWN))
-     view.slide=pressed(KEY_CTRL);view.jump=pressed(KEY_SPACE);view.dash=not world.tactical and pressed(KEY_SHIFT)
-    view.steps=playback.steps(ping)
-    if info.mode in ["hide","props"] and (not q.get("faction") or latest.tick<900) or info.mode in ["chairs","cart"] or q.get("stun"):view.steps=0
-    if info.mode in world.seven.special or info.mode in ["restoration","packets"]:view.slide=false
-    # replayView predicts the shooter from the same end tick as the targets.
-    var source=playback.finish.players.get(id)
-    if view.steps>0 and source and not source.dead and source.deaths==q.deaths:
-     var predicted=motion.project(world.level,info.mapId,source,view)
-     for k in ["x","y","z","vx","vy","vz","crouch","wall","hook","trick"]:
-      if predicted.has(k):b[k]=predicted[k]
-    else:view.steps=0
+    var frozen=(info.mode in ["hide","props"] and (not q.get("faction") or latest.tick<900)) or info.mode in ["chairs","cart"] or q.get("stun")
+    playback.local_player(b,view,world.level,info.mapId,not frozen)
    b.yaw=yaw;b.pitch=pitch
   else:
    playback.interpolate(b)
@@ -1076,6 +1066,8 @@ func _process(dt):
   if world.wings:world.sky_duel.explosion(e)
   elif info.game=="orbit":world.arcade.burst(e)
   sound.cue(e,mine)
+  if mine and e.type=="recover":
+   message="MISSED CROSSING   /   BACK ON ROOF";until=now+1150
   if mine and e.type=="vent":sound.play("select_002",-5);message="COOLING";until=now+880
   if mine and e.type in ["block","draft","drift","dodge","spin","return","flux","deploy"]:
    message={"block":"SHIELD BLOCK","draft":"SLIPSTREAM","drift":"DRIFT BOOST","dodge":"EVADED","spin":"IMPACT","return":"REFLECTED","flux":"RING   +1","deploy":str(e.get("kind","")).to_upper()}[e.type]
@@ -1225,6 +1217,7 @@ func refresh(now):
    hud.left.text="WATCHING   /   "+p.name
    hud.status.text="OUT UNTIL NEXT ROUND"
  elif g=="pulse":
+  if info.mapId=="gap" and not p.dead and p.y < -2.5:hud.status.text="FALLING"
   hud.stat.text="%d TAGS     /     %d STREAK"%[p.score,p.streak]
   hud.bar.size.x=299*clampf(1-p.cool/.57,0,1)
   hud.ability.text="GRAPPLE ACTIVE" if p.hook else ("HOOK    %.1fs"%p.hookCool if p.hookCool else "HOOK READY")+"    /    "+("SHIELD" if p.shield else "LIVE")

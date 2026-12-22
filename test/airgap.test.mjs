@@ -47,6 +47,24 @@ test('grapple can be steered and a dash releases it', () => {
   walk(p, { ...empty(), dash: true })
   assert.equal(p.hook, null)
 })
+test('a fall returns the runner to the same side and lane, clear of pads and offices', () => {
+  for (const side of [-1, 1]) for (const x of [-42, -28, -14, 0, 14, 28, 42]) {
+    const m = createMatch('pulse', [{id:'runner'}], 'gap')
+    m.tick = 2
+    const p = m.players[0]
+    Object.assign(p, { x, z: side * 26 })
+    step(m, new Map())
+    Object.assign(p, { x: -x, y: -11, z: 0, vy: -15 })
+    step(m, new Map())
+    assert.equal(p.x, Math.max(-32, Math.min(x, 32)))
+    assert.equal(p.z, side * 26)
+    assert.equal(floorAt(p.x, p.z, .38, 'gap'), 0)
+    assert.equal(m.events.filter(e => e.type === 'recover').length, 1)
+    step(m, new Map())
+    assert.equal(p.y, 0)
+    assert.equal(p.deaths, 0)
+  }
+})
 test('all Airgap game modes complete with bots', () => {
   for (const mode of ['solo', 'teams', 'relay']) {
     const m = createMatch(
