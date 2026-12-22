@@ -153,14 +153,13 @@ func update(w,frame,p,dt):
  for j in 3:
   beacons[j].visible=frame.respawns[j]<=frame.tick
   beacons[j].rotation.y=w.elapsed
- for s in w.sprites.values():s.visible=false
- for a in planes.values():a.r.visible=false
  nearest={}
  var best=INF
  for q in frame.players:
   if q.dead or q.get("left"):continue
   var a=planes.get(q.id)
   if not a:a=plane(w,q)
+  a.seen=w.frame_id
   var local=q.id==p.id
   var d=pt(q).distance_to(pos)
   if not local and d<best and (not p.has("faction") or p.faction!=q.faction):
@@ -185,6 +184,8 @@ func update(w,frame,p,dt):
    w.prop("barrier"+q.id,"+#78ffaf" if q.reflect else "+#58b2ff",pt(q),Vector3(8.2,.28,8.2),"filament").rotation=a.r.rotation
   if q.charge and not (local and inside):
    w.prop("coil"+q.id,"+#ff8c32",pt(q)+a.r.basis.z*3.51,Vector3.ONE*(.21+q.charge*.012))
+ for plane_data in planes.values():
+  if plane_data.seen!=w.frame_id:plane_data.r.visible=false
  for j in frame.bolts.size():
   var b=frame.bolts[j]
   var axis3=Vector3(b.dx,b.dy,b.dz)

@@ -92,7 +92,7 @@ const server = http.createServer((req, res) => {
   if(!practice && url==='/operations.json'){
     res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'})
     if(Date.now()>honorsAt){honors=scores.honors();honorsAt=Date.now()+5000}
-    return res.end(JSON.stringify({version:'8.2.0',peak,honors,rss:Math.round(process.memoryUsage().rss/1048576),
+    return res.end(JSON.stringify({version:'8.2.1',peak,honors,rss:Math.round(process.memoryUsage().rss/1048576),
       online:[...users.values()].filter(u=>u.ws).length,lag99:Math.round(lag.percentile(99)/1e6),uptime:Math.floor(process.uptime()),lag:Math.round(lag.percentile(95)/1e6),packets,skips,
       rooms:[...rooms.values()].map(r=>({game:r.game,playing:!!r.match,mode:r.match?.mode||r.mode,map:r.match?.mapId||r.mapId,
         modeName:gameModes[r.match?.breach?'breach':r.match?.game||r.game]?.[r.match?.mode||r.mode]?.name,mapName:(maps[r.match?.game||r.game]||maps.pulse)?.[r.match?.mapId||r.mapId]?.name,

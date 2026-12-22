@@ -15,7 +15,7 @@ func run():
   var i=0
   for frame in scene.frames:
    app.receive(frame)
-   app.previous={}
+   app.playback.cursor=frame.tick
    app.action_clock=-1.
    app._process(1./60.)
    await process_frame

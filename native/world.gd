@@ -32,6 +32,8 @@ var curves=preload("res://curves.gd").new()
 var hardware=[]
 var displays={}
 var sprites={}
+var frame_id=0
+var active_props={}
 var muzzle
 var flash
 var gun
@@ -78,7 +80,7 @@ func material(key):
   if name=="logo":path="res://art/company.png"
   var tex=load(path)
   m.albedo_texture=tex
-  m.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if quality==0 else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+  m.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
   if parts.size()>2:m.uv1_scale=Vector3(float(parts[1]),float(parts[2]),1)
   m.roughness=.63
   if name in ["facade","brick","retail","visor","logo"]:
@@ -112,6 +114,7 @@ func shape(kind):
  match kind:
   "tube":
    s=CylinderMesh.new()
+   s.rings=0 # Straight sides need no intermediate edge loops.
    s.height=1;s.top_radius=.5;s.bottom_radius=.5;s.radial_segments=12 if quality==0 else 28
   "bluff":
    var sphere=SphereMesh.new()
@@ -776,10 +779,38 @@ func beam(e,local):
   shooter.runner.rifle_kick=1.
  var end=Vector3(e.to[0],e.to[1],e.to[2])
  if not e.get("target"):optics.scorch(self,start,end,e)
- var holder=group(self)
  var color=season.colors[int(e.get("gun",0))] if local else "#ff522b"
  if tactical:color="#ffb966"
  if e.get("shield"):color="#bd86ff"
+ var ray=ray_pool.pop_back() if ray_pool else make_ray()
+ ray.age=0.;ray.from=start;ray.to=end;ray.local=local and not e.get("bounce")
+ ray.root.visible=true
+ for j in 3:ray.pieces[j].material_override.albedo_color=Color(white_ray if j==0 else color)
+ var flare=ray.flare
+ flare.position=end
+ flare.material_override.set_shader_parameter("tint",Color(color))
+ if end.distance_to(cam.position)>.12:
+  flare.look_at(cam.position,Vector3.UP if absf(end.direction_to(cam.position).y)<.99 else Vector3.RIGHT)
+  flare.position+=end.direction_to(cam.position)*.055
+ ray.count=1 if e.get("pellet") else 8
+ while ray.bits.size()<ray.count:
+  ray.bits.append([part(ray.root,"+"+color,end,Vector3(.012,.012,.105)),Vector3.ZERO])
+ for j in ray.bits.size():
+  var dot=ray.bits[j][0]
+  dot.visible=j<ray.count
+  if not dot.visible:continue
+  var v=Vector3(randf()-.5,randf()-.5,randf()-.5)
+  dot.position=end
+  dot.material_override=material("+"+color)
+  dot.look_at(end+v)
+  ray.bits[j][1]=v
+ rays.append(ray)
+ draw_ray(ray)
+const white_ray="#f3ffff"
+var rays=[]
+var ray_pool=[]
+func make_ray():
+ var holder=group(self)
  var pieces=[]
  for j in 3:
   var line=part(holder,"+#ffffff",Vector3.ZERO,Vector3.ONE)
@@ -787,25 +818,11 @@ func beam(e,local):
   m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
   m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
   if j==2:m.blend_mode=BaseMaterial3D.BLEND_MODE_ADD
-  m.albedo_color=Color([white_ray,color,color][j])
   m.render_priority=3-j
   line.material_override=m
   pieces.append(line)
- var flare=laser.flare(holder,end,Vector2(.68,.43) if tactical else Vector2(2.91,1.36),color)
- if end.distance_to(cam.position)>.12:
-  flare.look_at(cam.position,Vector3.UP if absf(end.direction_to(cam.position).y)<.99 else Vector3.RIGHT)
-  flare.position+=end.direction_to(cam.position)*.055
- var debris=[]
- for j in (1 if e.get("pellet") else 8):
-  var v=Vector3(randf()-.5,randf()-.5,randf()-.5)
-  var dot=part(holder,"+"+color,end,Vector3(.012,.012,.105))
-  dot.look_at(end+v)
-  debris.append([dot,v])
- var ray={"root":holder,"age":0.,"from":start,"to":end,"pieces":pieces,"flare":flare,"bits":debris,"local":local and not e.get("bounce")}
- rays.append(ray)
- draw_ray(ray)
-const white_ray="#f3ffff"
-var rays=[]
+ var flare=laser.flare(holder,Vector3.ZERO,Vector2(.68,.43) if tactical else Vector2(2.91,1.36),white_ray)
+ return {"root":holder,"pieces":pieces,"flare":flare,"bits":[]}
 var own_cable
 func draw_ray(ray):
  var f=clampf(1.-ray.age/(.063 if tactical else .183),0.,1.)
@@ -817,7 +834,8 @@ func draw_ray(ray):
   line_between(o,src,ray.to,width*(.34+.66*f))
   o.material_override.albedo_color.a=f*[1.,.78,.47][j]
  ray.flare.scale=Vector3.ONE*maxf(.01,f)
- for v in ray.bits:
+ for i in ray.count:
+  var v=ray.bits[i]
   v[0].position=ray.to+v[1]*(1.-f)
   v[0].scale=Vector3(.017,.017,.12)*maxf(.01,f)
 func tether(cable,start,q,width):
@@ -846,15 +864,23 @@ func prop(key,color,pos,size,kind="orb"):
  o.material_override=material(color)
  o.position=pos
  o.scale=size
+ active_props[key]=frame_id
  o.visible=true
  return o
+func retire_props():
+ for key in active_props.keys():
+  if active_props[key]!=frame_id:
+   sprites[key].visible=false
+   active_props.erase(key)
 func update_frame(frame,p,dt,aim):
  elapsed+=dt
+ frame_id+=1
  var pos=Vector3(p.x,p.y,p.z)
  var me=p.id
  if wings:
   sky_duel.update(self,frame,p,dt)
   season.update(self,frame,p)
+  retire_props()
   return
  if game=="pulse":
   cam.position=pos+Vector3.UP*(1.2 if mode in ["chairs","cart"] else .96 if p.get("crouch") else 1.57)
@@ -867,7 +893,10 @@ func update_frame(frame,p,dt,aim):
    var ray=rays[j]
    ray.age+=dt
    if ray.age>(.064 if tactical else .185):
-    ray.root.queue_free()
+    if ray_pool.size()<24:
+     ray.root.visible=false
+     ray_pool.append(ray)
+    else:ray.root.queue_free()
     rays.remove_at(j)
    else:draw_ray(ray)
  elif game=="apex":
@@ -881,12 +910,8 @@ func update_frame(frame,p,dt,aim):
   cam.position=Vector3(clampf(p.x,-maxf(0,level.halfX-w*.53),maxf(0,level.halfX-w*.53)),44,clampf(p.z,-level.halfZ+12,level.halfZ-12))
   displays.stars.position=Vector3(-cam.position.x*.105,cam.position.z*.105,-127)
   for i in hardware.size():hardware[i].visible=frame.respawns[i]<=frame.tick
- for o in sprites.values():o.visible=false
  season.update(self,frame,p)
  if game=="pulse":architecture.update(self,frame,p)
- for a in actors.values():
-  a.root.visible=false
-  if a.has("cable"):a.cable.visible=false
  for q in frame.players:
   if q.get("left"):continue
   if q.dead:
@@ -897,6 +922,8 @@ func update_frame(frame,p,dt,aim):
      gone.origin=gone.root.position
     var age=elapsed-gone.ended
     if age<.8:
+     gone.seen=frame_id
+     gone.cable.visible=false
      gone.root.visible=true;gone.tag.visible=false
      var drop=mode in ["cart","collapse"]
      gone.root.position=gone.origin+Vector3(0,(-18.*age*age if drop else .54*sin(PI*minf(1.,age*1.6))+.24),-age*1.47).rotated(Vector3.UP,q.yaw)
@@ -910,41 +937,49 @@ func update_frame(frame,p,dt,aim):
    continue
   var a=actors.get(q.id)
   if a==null:a=actor(q)
+  a.seen=frame_id
   var r=a.root
   if a.has("ended"):a.erase("ended");r.rotation=Vector3.ZERO
-  r.position=Vector3(q.x,q.y,q.z)
-  r.rotation.y=q.yaw
-  r.visible=true
+  if game!="apex":
+   r.position=Vector3(q.x,q.y,q.z)
+   r.rotation.y=q.yaw
+   r.visible=true
   a.tag.visible=q.id!=me and not (mode=="hide" and not q.get("faction"))
   if q.has("faction"):a.tag.modulate=Color(tint(q))
   if game=="pulse":
-   r.visible=q.id!=me
    architecture.ground(self,q,r.position)
    r.rotation.z=sin(elapsed*18)*.57 if q.get("stun") else 0.
    r.scale.y=lerpf(r.scale.y,.62 if q.get("crouch") else 1.,minf(1.,dt*18.))
-   if r.visible:
-    a.delay=a.get("delay",0.)+dt
-    var distance2=r.position.distance_squared_to(cam.position)
-    var on_screen=not cam.is_position_behind(r.position+Vector3.UP)
-    var period=(.05 if distance2<484. else .1) if quality==0 else .05 if quality==1 else .033
-    if not a.has("posed") or (on_screen and (distance2<(64. if quality==0 else 484.) or a.delay>=period)) or a.delay>.25:
-     a.portrait=quality>0 and distance2<144. and on_screen
-     pose(a,q,a.delay);a.delay=0.;a.posed=true
-   if q.get("hook"):
-    tether(a.cable,a.emitter.global_position,q,.017)
+   a.delay=a.get("delay",0.)+dt
+   var distance2=r.position.distance_squared_to(cam.position)
+   var on_screen=distance2<36. or cam.is_position_in_frustum(r.position+Vector3.UP)
+   var close=distance2<144. or quality>=2
+   if not tactical:
+    var rifle=laser.mesh if close else laser.distant_rifle()
+    if a.laser.mesh!=rifle:a.laser.mesh=rifle
+   # Stagger distant poses. Preserve fractional time at uneven refresh rates.
+   var period=1./30. if on_screen else .2
+   if not a.has("posed") or (on_screen and close) or elapsed>=a.next_pose:
+    a.portrait=quality>0 and distance2<144. and on_screen
+    pose(a,q,a.delay)
+    a.delay=0.
+    var offset=(int(q.avatar)%3)*period/3.
+    a.next_pose=(floorf((elapsed-offset)/period)+1.)*period+offset
+    a.posed=true
+   if q.get("hook"):tether(a.cable,a.emitter.global_position,q,.017)
+   else:a.cable.visible=false
   elif game=="apex":
    var a0=Vector3(q.x,q.yaw,q.z) if roam else point(q.s,q.lane)
    r.position=Vector3(a0.x,q.y+.04,a0.z)
    r.rotation=Vector3(.038 if q.get("brake") else -.023 if q.turbo else 0,a0.y-q.side*.011,q.side*.003)
    if variant:r.rotation+=Vector3(q.tilt if q.has("tilt") else 0,0,q.get("roll",0))
    var dist=r.position.distance_to(cam.position)
-   r.visible=district.camera<2 if q.id==me else (dist>2.42 and dist<150 and (roam or q.s>p.s-4.1))
+   var show_car=district.camera!=3 if q.id==me else (dist>2.42 and dist<150 and (roam or q.s>p.s-4.1))
    if q.id!=me and district.camera<2 and dist<10:
     var view_to_driver=Vector2(cam.position.x,cam.position.z).direction_to(Vector2(pos.x,pos.z) if roam else Vector2(point(p.s,p.lane).x,point(p.s,p.lane).z))
     var rel=Vector2(r.position.x-cam.position.x,r.position.z-cam.position.z)
-    if absf(view_to_driver.cross(rel))<1.9 and view_to_driver.dot(rel)<5.6:r.visible=false
-   if q.id==me and district.camera==2:r.visible=true
-   if q.get("cloak") and q.id!=me:r.visible=false
+    if absf(view_to_driver.cross(rel))<1.9 and view_to_driver.dot(rel)<5.6:show_car=false
+   r.visible=show_car and (q.id==me or not q.get("cloak"))
    a.stop.visible=bool(q.get("brake",false))
    var damage=q.get("damage",0)
    a.trim.visible=damage<80
@@ -977,6 +1012,12 @@ func update_frame(frame,p,dt,aim):
    a.shield.visible=q.shield>0 or q.guard>0
    a.charge.visible=q.charge>0
    a.charge.scale=Vector3.ONE*(.17+q.charge*.012)
+ # Hiding and re-showing a live hierarchy every frame invalidates every
+ # child in the renderer. Only retire actors missing from this frame.
+ for a in actors.values():
+  if a.get("seen")!=frame_id:
+   a.root.visible=false
+   if a.has("cable"):a.cable.visible=false
  if game=="pulse" and level.get("glass"):campus.animate(self,frame,dt)
  if clash:arcade.race(self,frame,p)
  if game=="orbit":
@@ -1002,3 +1043,4 @@ func update_frame(frame,p,dt,aim):
    if f.carrier==me and game=="pulse":continue
    prop("pole"+str(j),c,v+Vector3.UP,Vector3(.067,2.46,.067),"tube")
    prop("flag"+str(j),c,v+Vector3(.51,1.88,0),Vector3(1,.72,.09) if game=="pulse" else Vector3(1.7,.22,1.4),"box")
+ retire_props()

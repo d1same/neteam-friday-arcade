@@ -257,7 +257,7 @@ func plant(w):
     pool(w,Vector3(x,.023,z),Vector2(14,10),bulb,.19)
 
 func ground(w,q,at):
- if at.y>.13 or w.quality<1 or at.distance_squared_to(w.cam.position)>1400:return
+ if at.y>.13 or at.y<-.1 or at.distance_squared_to(w.cam.position)>1400:return
  if contact_mat==null:
   contact_mat=ShaderMaterial.new()
   contact_mat.shader=Shader.new()

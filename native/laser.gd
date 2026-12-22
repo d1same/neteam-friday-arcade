@@ -208,6 +208,26 @@ func firearm(id):
  weapons[id]=surface.commit()
  return weapons[id]
 
+# A remote rifle covers only a few pixels at arena distances. Keep the
+# emitter, rails and glowing coils, without the first-person gauge internals.
+var remote_mesh
+func distant_rifle():
+ if remote_mesh:return remote_mesh
+ surface=SurfaceTool.new()
+ surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+ hull([[-.18,.09,.08,0.],[-.06,.13,.12,0.],[.14,.12,.11,0.],[.21,.09,.08,0.]],gunmetal)
+ trim(.216,.02,.062,.062,0.,neon)
+ trim(-.38,.51,.063,.063,.026,neon)
+ for j in 6:trim(-.17-.073*j,.037,.086,.086,.026,dark)
+ trim(-.65,.1,.074,.074,.026,edge)
+ trim(-.71,.025,.058,.058,.026,lens)
+ for side in [-1.,1.]:
+  trim(-.34,.52,.023,.032,-.02,gunmetal,side*.103)
+  hull([[-.81,.009,.012,.05],[-.57,.032,.072,.024],[-.43,.018,.034,-.02]],ivory,side*.098)
+ surface.index()
+ remote_mesh=surface.commit()
+ return remote_mesh
+
 func build():
  surface.begin(Mesh.PRIMITIVE_TRIANGLES)
  # Rear power cell with an exposed concentric charge gauge.

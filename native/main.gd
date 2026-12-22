@@ -22,7 +22,7 @@ var cfg=ConfigFile.new()
 var profile_path="user://profile.cfg"
 var server="http://127.0.0.1:4802"
 var tour=preload("res://tour.gd").new()
-var version="8.2.0"
+var version="8.2.1" if OS.has_feature("web") else "8.2.0"
 var quick_link=false
 var customizing=false
 var more_options=false
@@ -96,7 +96,7 @@ var banner
 var world
 var info={}
 var latest={}
-var previous={}
+var playback=preload("res://playback.gd").new()
 var recv=0
 var follow=0
 var player={}
@@ -104,9 +104,8 @@ var yaw=0.0
 var pitch=0.0
 var view={}
 const motion=preload("res://motion.gd")
-var render_tick=0.
 var action_clock=0.0
-var perf_clock=0.0
+var resolution=preload("res://resolution.gd").new()
 var menu=false
 var fx=[]
 var hud={}
@@ -292,26 +291,25 @@ func receive(d):
      var at=Vector3(site.x,0,site.z)
      world.text3(world,site.name,at+Vector3.UP*3,1.5,amber).billboard=BaseMaterial3D.BILLBOARD_ENABLED
      world.part(world.group(world),"+"+amber,at+Vector3.UP*.08,Vector3(6,.4,6),Vector3.ZERO,"ring")
-   if quality==0 and get_window().size.x>1440:get_window().content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
-   get_viewport().scaling_3d_scale=[.78,.87,1.,1.][quality]
+   playback.reset(info.game)
+   get_viewport().scaling_3d_scale=resolution.configure(get_window().size,quality,Time.get_ticks_msec())
    get_viewport().msaa_3d=Viewport.MSAA_4X if quality==3 else Viewport.MSAA_2X if quality==2 else Viewport.MSAA_DISABLED
-   page="lobby";menu=false;perf_clock=-2.0
+   page="lobby";menu=false
    capture();paint()
   "frame":
    if not world:return
-   if not latest:
-    render_tick=d.tick
-    if browser:
-     RenderingServer.frame_post_draw.connect(web_ready,CONNECT_ONE_SHOT)
+   if not latest and browser:
+    RenderingServer.frame_post_draw.connect(web_ready,CONNECT_ONE_SHOT)
    var received_at=Time.get_ticks_msec()
    if latest and sync_frame:
-    render_tick=d.tick
-    previous={};latest={};sync_frame=false
+    playback.reset(info.game)
+    latest={};sync_frame=false
    if latest and latest.tick>0 and d.has("seq"):
     jitter=lerpf(jitter,absf(received_at-recv-(d.tick-latest.tick)*1000./60.),.13)
     missing+=maxi(0,int(d.seq-latest.get("seq",d.seq))-1)
     received+=1
-   previous=latest;latest=d;recv=received_at
+   latest=d;recv=received_at
+   playback.push(d,recv)
    theater.record(d,me,info)
    for e in d.events:
     if e.type=="spawn" and e.id==me:yaw=e.yaw;pitch=e.get("pitch",0)
@@ -345,8 +343,8 @@ func finish():
   JavaScriptBridge.eval("window.neteamRadio?.close()")
   voice_on=false
  if world:world.queue_free()
- world=null;latest={};previous={};player={};view={};fx.clear();menu=false
- get_window().content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+ world=null;latest={};player={};view={};fx.clear();menu=false
+ playback.reset("")
  get_viewport().scaling_3d_scale=1
  get_viewport().msaa_3d=Viewport.MSAA_DISABLED
  sound.stop();capture();hurt=0;marker=0;until=0
@@ -1033,14 +1031,8 @@ func _process(dt):
      if mate.team==own.team and not mate.dead:
       id=mate.id
       break
- var t=clampf((now-recv)*.06/maxf(1,latest.tick-previous.get("tick",latest.tick)),0,1)
- if info.game=="pulse":
-  # Advance by elapsed time, even when a packet is early or late. A new
-  # snapshot corrects clock drift without snapping the camera to its tick.
-  var error=latest.tick-render_tick
-  render_tick=clampf(render_tick+dt*60.*clampf(1.+.065*error,.86,1.16),latest.tick-1.,latest.tick+3.)
-  t=clampf((render_tick-latest.tick)/maxf(1.,latest.tick-previous.get("tick",latest.tick)),0.,1.)
- view={"start":previous.get("tick",latest.tick),"end":latest.tick,"t":t,"steps":0,"x":0,"z":0,"yaw":yaw,"jump":false,"dash":false}
+ playback.advance(Time.get_ticks_msec())
+ view={"start":playback.start.tick,"end":playback.finish.tick,"t":playback.weight,"steps":0,"x":0,"z":0,"yaw":yaw,"jump":false,"dash":false}
  var frame=latest.duplicate()
  frame.players=[]
  player={}
@@ -1052,18 +1044,19 @@ func _process(dt):
      view.x=int(pressed(KEY_D) or pressed(KEY_RIGHT))-int(pressed(KEY_A) or pressed(KEY_LEFT))
      view.z=int(pressed(KEY_W) or pressed(KEY_UP))-int(pressed(KEY_S) or pressed(KEY_DOWN))
      view.slide=pressed(KEY_CTRL);view.jump=pressed(KEY_SPACE);view.dash=not world.tactical and pressed(KEY_SHIFT)
-    view.steps=clampf(render_tick-latest.tick+.5+minf(ping*.03,1.0),0.,5.)
+    view.steps=playback.steps(ping)
     if info.mode in ["hide","props"] and (not q.get("faction") or latest.tick<900) or info.mode in ["chairs","cart"] or q.get("stun"):view.steps=0
     if info.mode in world.seven.special or info.mode in ["restoration","packets"]:view.slide=false
-    b=motion.project(world.level,info.mapId,q,view)
+    # replayView predicts the shooter from the same end tick as the targets.
+    var source=playback.finish.players.get(id)
+    if view.steps>0 and source and not source.dead and source.deaths==q.deaths:
+     var predicted=motion.project(world.level,info.mapId,source,view)
+     for k in ["x","y","z","vx","vy","vz","crouch","wall","hook","trick"]:
+      if predicted.has(k):b[k]=predicted[k]
+    else:view.steps=0
    b.yaw=yaw;b.pitch=pitch
   else:
-   for old in previous.get("players",[]):
-    if old.id!=q.id or old.dead or q.dead or old.deaths!=q.deaths:continue
-    for k in ["x","y","z","s","lane","pitch"]:
-     if q.has(k):b[k]=lerpf(old[k],q[k],t)
-    b.yaw=lerp_angle(old.yaw,q.yaw,t)
-    break
+   playback.interpolate(b)
   if world.wings and id==q.id and not info.spectating:
    b.yaw=yaw
    b.pitch=clampf(pitch,-1.47,1.47)
@@ -1110,14 +1103,15 @@ func _process(dt):
  action_clock+=dt
  if not menu and not need_lock and not info.spectating and action_clock>=.016:
   action_clock=fmod(action_clock,.016);controls_now()
- perf_clock+=dt
- if perf_clock>1.25 and quality<=1 and video.adaptive:
+ if quality<=1:
+  var pixels=get_window().size
   var v=get_viewport()
-  var fps=Engine.get_frames_per_second()
-  # Avoid repeatedly reallocating the render target around the refresh rate.
-  if fps<47 or fps>69:
-   v.scaling_3d_scale=clampf(v.scaling_3d_scale+(-.1 if fps<47 else .05),.53,.82 if quality==0 else 1.)
-  perf_clock=0
+  if pixels!=resolution.size:
+   v.scaling_3d_scale=resolution.configure(pixels,quality,now)
+  elif latest.tick<=0 or menu:resolution.restart(now)
+  elif video.adaptive:
+   var scale3d=resolution.sample(now)
+   if not is_equal_approx(v.scaling_3d_scale,scale3d):v.scaling_3d_scale=scale3d
  hurt=maxf(0,hurt-dt);marker=maxf(0,marker-dt)
  refresh(now)
 # Compare one server snapshot. The camera follows a slightly older,
@@ -1162,7 +1156,7 @@ func refresh(now):
  hud.time.text=("%d     /     %s     /     %d"%[team.points[0],clock,team.points[1]]) if team else clock
  hud.mode.text=world.level.name+"    /    "+data.modes[info.get("title",g)][info.mode].name
  hud.net.visible=diagnostics or show_scores
- hud.net.text="%d FPS   •   %d ms   •   ±%d ms   •   %d skipped   •   ESC"%[Engine.get_frames_per_second(),ping,jitter,missing]
+ hud.net.text="%d FPS  •  %d%% 3D  •  %d ms  ±%d  •  %d skipped  •  ESC"%[Engine.get_frames_per_second(),roundi(get_viewport().scaling_3d_scale*100.),ping,jitter,missing]
  hud.direction.text="HIT   /   "+threat if hurt>0 else ""
  hud.left.text=("WATCHING   /   "+p.name if info.spectating else ("#%d    /    "%place)+p.name)
  if browser and world and (g=="pulse" or world.wings) and not menu and not info.spectating:
