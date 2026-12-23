@@ -17,6 +17,12 @@ var mirror
 var glow=[]
 var rail_s
 var texture
+var shake=0.
+var cam_side=0.
+var cam_dip=0.
+func jolt(amount,dip=0.):
+ shake=minf(1.2,maxf(shake,amount))
+ cam_dip=minf(.55,maxf(cam_dip,dip))
 func build(w,free):
  grid=free
  cockpit=load("res://models/cockpit.glb").instantiate()
@@ -196,18 +202,24 @@ func view(w,p,dt):
  var a=p.yaw if grid else w.point(p.s).y
  var origin=Vector3(p.x,p.y,p.z) if grid else w.road(p.s,p.lane,p.y)
  var f=Vector3(sin(a),0,cos(a))
+ var r_axis=Vector3(cos(a),0,-sin(a))
  var cab=camera==3
  var back=[7.85,6.16,-.42,-.29][camera]
  var lift=[2.76,1.45,1.18,1.31][camera]
- var pos=origin-f*back
- if not grid and camera<2:pos=w.road(p.s-back,p.lane*.91,p.y*.76)
+ shake=maxf(0.,shake-dt*3.2)
+ cam_dip*=exp(-dt*11.)
+ var target_side=clampf(p.side*.085,-1.5,1.5) if camera<2 else 0.
+ cam_side=lerpf(cam_side,target_side,1.-exp(-dt*7.5))
+ var pos=origin-f*back+r_axis*cam_side
+ if not grid and camera<2:pos=w.road(p.s-back,p.lane*.88-cam_side*.45,p.y*.72)
  if w.level.get("tour"):pos.y+=back*p.get("tilt",0)
- w.cam.position=pos+Vector3.UP*lift
+ var tremor=Vector3(sin(w.elapsed*63.),cos(w.elapsed*79.),sin(w.elapsed*47.))*shake*.22 if shake>.01 else Vector3.ZERO
+ w.cam.position=pos+Vector3.UP*(lift-cam_dip)+tremor
  var target=origin+f*16 if grid else w.road(p.s+15,p.lane*.8,p.y*.42)
  if w.level.get("tour"):target.y-=16*p.get("tilt",0)
- w.cam.look_at(target+Vector3.UP*(1.04 if camera>1 else .18))
- w.cam.rotate_object_local(Vector3.BACK,-p.side*.0026)
- w.cam.fov=lerpf(w.cam.fov,(66. if cab else 58.)+p.speed*.13+(6 if p.turbo else 0),minf(1,dt*6))
+ w.cam.look_at(target+Vector3.UP*(1.04 if camera>1 else .22-cam_dip*.3))
+ w.cam.rotate_object_local(Vector3.BACK,-p.side*.0052+(sin(w.elapsed*54.)*shake*.025 if shake>.01 else 0.))
+ w.cam.fov=lerpf(w.cam.fov,(66. if cab else 58.)+p.speed*.15+(8.5 if p.turbo else 0.),minf(1,dt*7))
  cockpit.visible=cab
  if cab:
   wheel.rotation.z=-p.side*.046

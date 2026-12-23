@@ -149,11 +149,33 @@ export function gadgets(m,crew){
    b.y+=(aim.y+.6-b.y)*.13
   }
   b.x+=Math.sin(b.yaw)*dt*b.speed;b.z+=Math.cos(b.yaw)*dt*b.speed
-  const victim=crew.find(q=>q.id!==b.id&&Math.abs(q.y-b.y)<2&&distance(q,b)<(b.kind==='Barrier'?4:2.8))
+  const victim=crew.find(q=>q.id!==b.id&&Math.abs(q.y-b.y)<2&&distance(q,b)<(b.kind==='Barrier'?4:b.kind==='Bolt'?2.6:2.8))
   if(victim&&!victim.guard){
+   if(b.kind==='Bolt'){
+    const shooter=crew.find(u=>u.id===b.id)
+    if(shooter)shooter.hits=(shooter.hits||0)+1
+    victim.bump=.32
+    victim.damage=Math.min(100,(victim.damage||0)+16)
+    victim.vx=victim.vx*.88+Math.sin(b.yaw)*6;victim.vz=victim.vz*.88+Math.cos(b.yaw)*6
+    if(['derby','royale'].includes(m.mode)){
+     victim.hp=Math.max(0,victim.hp-16);if(shooter)shooter.score+=16
+     if(!victim.hp){
+      victim.out=true;victim.dead=999;victim.deaths++
+      m.events.push({type:'wreck',id:shooter?.id||victim.id,target:victim.id,x:victim.x,y:victim.y,z:victim.z})
+      return false
+     }
+    }else if(victim.damage>=100){
+     victim.damage=0;victim.vx*=.3;victim.vz*=.3;victim.disabled=.85
+     if(shooter){shooter.fuel=Math.min(1,(shooter.fuel||0)+.35);shooter.boost=Math.max(shooter.boost||0,.8)}
+     m.events.push({type:'wreck',id:shooter?.id||victim.id,target:victim.id,x:victim.x,y:victim.y,z:victim.z})
+     return false
+    }
+    m.events.push({type:'car_hit',id:shooter?.id||victim.id,target:victim.id,x:victim.x,y:victim.y,z:victim.z})
+    return false
+   }
    victim.bump=.58
    if(b.kind==='Oil')victim.oil=1.68
-   else{victim.vx*=.29;victim.vz*=.29;victim.disabled=.62}
+   else{victim.vx*=.29;victim.vz*=.29;victim.disabled=.62;victim.damage=Math.min(100,(victim.damage||0)+24)}
    m.events.push({type:'spin',id:victim.id})
   }
   return !victim&&b.life>0

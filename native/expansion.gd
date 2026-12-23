@@ -305,6 +305,10 @@ func update(w,f,p):
    "Tire":w.prop(key,ink,at,Vector3.ONE*2.74,"ring").rotation=Vector3(0,b.yaw,PI/2)
    "Oil":w.prop(key,ink,at-Vector3.UP*.52,Vector3(5,.17,4))
    "Rocket":w.prop(key,amber,at,Vector3(.54,.54,2.24)).rotation.y=b.yaw
+   "Bolt":
+    var side=Vector3(cos(b.yaw),0,-sin(b.yaw))*.58
+    for s in [-1,1]:
+     w.prop(key+"b"+str(s),cyan,at+side*s,Vector3(.16,.14,3.1)).rotation.y=b.yaw
    "Barrier":w.prop(key,amber,at,Vector3(6,1.48,.36),"box").rotation.y=b.yaw
  if e.get("ball"):
   var v=pt(e.ball)

@@ -12,7 +12,7 @@ const titles=["Marcus","Sophia","Arjun","Mia","Priya","James","Aisha","Kenji","O
 const controls={
  "breach":"WASD   Move     1–4   Guns     LEFT   Fire     RIGHT   Aim     R   Reload     CTRL   Crouch     E   Upload",
  "pulse":"WASD  Move    /    Mouse  Aim    /    Left  Fire    /    Right  Grapple    /    Q  Sight    /    Space  Jump    /    Shift  Dash    /    E  Upload",
- "apex":"W  Accelerate    /    S  Brake    /    A D  Steer    /    Space  Drift    /    Shift  Nitro    /    E or click  Item    /    C  Camera",
+ "apex":"W  Drive    /    S  Brake    /    A D  Steer    /    Space  Drift    /    Shift  Nitro    /    Click  Blasters    /    E  Item    /    C  Camera",
  "orbit":"Mouse  Aim    /    W S  Forward & reverse    /    A D  Strafe    /    Left  Fire    /    Space  Charge    /    Shift  Dash    /    E  Reflect"
 }
 var data
@@ -117,6 +117,7 @@ var fx_tick=-1
 var hud={}
 var hurt=0.0
 var marker=0.0
+var marker_crit=false
 var message=""
 var until=0
 var last_count=4
@@ -936,11 +937,14 @@ func draw_hud():
   hud.instruments=element(preload("res://instruments.gd").new(),0,0,1440,810)
   hud.instruments.mouse_filter=Control.MOUSE_FILTER_IGNORE
  if info.game=="pulse" or world.wings:
-  for s in [-1,1]:
-   box(719+s*10,404,3,3,white);box(719,404+s*10,3,3,white)
+  hud.ch=[
+   box(707,404,9,3,white),box(725,404,9,3,white),
+   box(719,392,3,9,white),box(719,410,3,9,white),
+  ]
   box(716,401,8,8,"#0b1e2eb0")
   box(718,403,4,4,ice)
- hud.hit=label("",690,372,60,62,34,amber,1,true)
+ hud.hit=label("",690,372,60,62,38,amber,1,true)
+ hud.hit.pivot_offset=Vector2(30,31)
  hud.red=box(-1024,-720,3500,2200,"#ff120000")
  if info.mode in ["hide","props"]:
   hud.blind=box(-1024,-720,3500,2200,"#071121")
@@ -1092,6 +1096,24 @@ func _process(dt):
   if e.type=="ray":world.beam(e,mine)
   if world.wings:world.sky_duel.explosion(e)
   elif info.game=="orbit":world.arcade.burst(e)
+  elif info.game=="apex" and e.type in ["crash","wreck","car_hit","car_shot"]:
+   var fx_pos=Vector3(e.x,e.get("y",.6),e.z) if e.has("x") else (world.road(e.get("s",player.get("s",0.)),e.get("lane",player.get("lane",0.)),.6) if not world.roam and not world.variant else Vector3(player.get("x",0.),.6,player.get("z",0.)))
+   if e.type=="wreck":
+    world.arcade.crash_burst(fx_pos,22,"+#ff6a1c",15.)
+    if mine or e.get("target")==id:world.district.jolt(1.0,.28)
+    if mine and e.get("target")!=id:
+     marker=.32;marker_crit=true;message="TAKEDOWN   /   +NITRO";until=now+1150
+    elif e.get("target")==id:
+     hurt=.5;message="WRECKED";until=now+1150
+   elif e.type=="crash":
+    world.arcade.crash_burst(fx_pos,12,"+#ffad3b",10.)
+    if mine or e.get("target")==id:world.district.jolt(.62,.14)
+   elif e.type=="car_hit":
+    world.arcade.crash_burst(fx_pos,7,"+#53eeff",8.)
+    if mine and e.get("target")!=id:marker=.2;marker_crit=false
+    if e.get("target")==id:world.district.jolt(.32,0.)
+   elif e.type=="car_shot" and mine:
+    world.district.jolt(.11,0.)
   sound.cue(e,mine)
   if mine and e.type=="recover":
    message="MISSED CROSSING   /   BACK ON ROOF";until=now+1150
@@ -1106,7 +1128,7 @@ func _process(dt):
     var angle=wrapf(atan2(rival[0].x-player.x,rival[0].z-player.z)-player.yaw,-PI,PI)
     threat="FRONT" if absf(angle)<.8 else "BEHIND" if absf(angle)>2.35 else "LEFT" if angle>0 else "RIGHT"
   if mine and e.type in ["tag","hit","pickup","core","flag","lap"]:
-   marker=.22;message={"tag":"KNOCKOUT   +3" if info.game=="orbit" else "TAG   +1","hit":"HIT","pickup":"POWER UP","core":"CORE   +1","flag":"FLAG","lap":"CHECKPOINT" if world.variant else "LAP COMPLETE"}[e.type]
+   marker=.24;marker_crit=e.type=="tag";message={"tag":"KNOCKOUT   +3" if info.game=="orbit" else "TAG   +1","hit":"HIT","pickup":"POWER UP","core":"CORE   +1","flag":"FLAG","lap":"CHECKPOINT" if world.variant else "LAP COMPLETE"}[e.type]
    until=now+820
  for e in fx:
   if e.get("id")!=id:continue
@@ -1114,7 +1136,7 @@ func _process(dt):
   if e.type=="landing":message="LANDED   +%d"%e.value;until=now+1200
   if e.type=="core" and info.mode in world.seven.special:message="OBJECTIVE COMPLETE"
  if fx.any(func(e):return e.type=="head" and e.get("id")==id):
-  message="HEADSHOT";until=now+1000
+  marker=.32;marker_crit=true;message="HEADSHOT";until=now+1000
  fx.clear()
  sound.nearby(world,frame.players,player,dt)
  sound.rhythm(latest,player,info.game,dt)
@@ -1202,7 +1224,18 @@ func refresh(now):
   sound.play("confirmation_003",-7);last_count=0;tour.intro(self)
  hud.toast.text=message if now<until else world.level.name.to_upper()+"    /    "+data.modes[info.get("title",g)][info.mode].name.to_upper() if latest.tick<0 else ""
  hud.red.color.a=hurt*.72
- hud.hit.text="×" if marker>0 and (g=="pulse" or world.wings) else ""
+ if hud.has("ch"):
+  var bloom=clampf(exp(-world.recoil_age*12.)*18.+Vector2(p.get("vx",0.),p.get("vz",0.)).length()*.45+(8. if absf(p.get("vy",0.))>.2 else 0.),0.,28.)*(1.-world.optic*.78)
+  var spread=8.+bloom
+  hud.ch[0].position=Vector2(711.-spread,404.)
+  hud.ch[1].position=Vector2(720.+spread,404.)
+  hud.ch[2].position=Vector2(719.,396.-spread)
+  hud.ch[3].position=Vector2(719.,405.+spread)
+ var show_hit=marker>0 and (g=="pulse" or world.wings or g=="apex")
+ set_text(hud.hit,"×" if show_hit else "")
+ if show_hit:
+  hud.hit.scale=Vector2.ONE*(1.+(marker/.32)*(.65 if marker_crit else .38))
+  hud.hit.add_theme_color_override("font_color",Color("#ff4d3b" if marker_crit else amber))
  var hint=controls[g] if latest.tick<245 or menu else "TAB   Standings    /    M   Audio    /    F   Full screen"
  if hud.has("instruments"):hud.instruments.update_data(world,p,latest)
  if world.roam:
@@ -1218,9 +1251,10 @@ func refresh(now):
    var item=p.get("item","")
    var accent=world.arcade.colors.get(item,ice)
    hud.accent.color=Color(accent)
-   hud.item.text="E     /     "+item.to_upper() if item else "FIND A CAPSULE"
-   hud.sub.text=world.arcade.tips.get(item,"Drive through a glowing orb")
+   hud.item.text="E     /     "+item.to_upper() if item else "BLASTERS READY"
+   hud.sub.text=world.arcade.tips.get(item,"Click or Right-Click to shoot  •  Hull %d%%"%(100-int(p.get("damage",0))))
    if p.get("guard"):hud.ability.text="SHIELD   %.1f s"%(p.guard/60.)
+   elif p.get("damage",0)>=70:hud.ability.text="CRITICAL DAMAGE   %d%%"%int(p.damage)
    elif p.get("skid",0)>=28:hud.ability.text="RELEASE SPACE   /   BOOST"
    elif p.get("draft"):hud.ability.text="SLIPSTREAM    %d%%"%(p.draft*100./42.)
    hud.alert.text=""

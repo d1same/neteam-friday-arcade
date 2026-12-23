@@ -355,12 +355,13 @@ export function drive(p, i, tick = 0) {
   if (Math.abs(p.lane) > 7.6) {
     p.lane = clamp(p.lane, -7.6, 7.6)
     if (!p.bump && Math.abs(p.side) > 1) {
-      p.speed *= 0.66
+      p.speed *= 0.72
       p.boost = 0
       p.bump = 0.37
+      if (Math.abs(p.side) > 7 && !p.guard) p.damage = Math.min(100, (p.damage || 0) + Math.round(Math.abs(p.side) * 0.6))
     }
     p.speed = Math.max(0, p.speed - 11 * dt)
-    p.side = 0
+    p.side *= -0.25
   }
   const travel = (p.speed * dt) / (1 + clamp(curve * p.lane, -0.18, 0.18))
   for (const [fraction, center] of gates) {
@@ -390,8 +391,10 @@ export function drive(p, i, tick = 0) {
       s + travel >= line - 17 &&
       Math.abs(p.lane - lane) <= 2.42 &&
       p.speed >= 17
-    )
+    ) {
       p.flight = 35
+      p.boost = Math.max(p.boost, 0.35)
+    }
     if (s < line - 2 && s + travel >= line - 2 && Math.abs(p.lane - obstacleLane(item, tick)) < 3.22) {
       if (p.flight > 0) {
         p.cleared = 0.85
@@ -402,8 +405,10 @@ export function drive(p, i, tick = 0) {
       } else {
         p.speed *= 0.43
         p.boost = 0
-        p.bump = 0.36
+        p.bump = 0.42
         p.crash = 0.82
+        p.damage = Math.min(100, (p.damage || 0) + 22)
+        p.side += (p.lane >= obstacleLane(item, tick) ? 1 : -1) * 9
       }
     }
   }

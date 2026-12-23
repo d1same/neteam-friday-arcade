@@ -221,6 +221,19 @@ func cue(e,mine):
    "item":play("confirmation_003",-7,1.3)
    "flux":play("select_002",-10,1.53)
    "spin":play("impactMetal_heavy_000",-5,.91)
+   "head":
+    play("confirmation_003",-5,1.65)
+    play("impactPlate_light_001",-8,1.55)
+   "car_shot":
+    play("laserSmall_002",-9,1.28)
+    play("impactMetal_light_000",-14,1.35)
+   "car_hit":play("impactMetal_light_002",-7,1.18)
+ if t=="crash":
+  play("impactMetal_heavy_000",-4 if mine else -10,randf_range(.72,.96))
+  play("impactPunch_heavy_001",-7 if mine else -13,.84)
+ if t=="wreck":
+  play("explosionCrunch_000",-3 if mine else -8,.82)
+  play("lowFrequency_explosion_001",-5 if mine else -11,.74)
  if t=="shatter":play("glass",-5,randf_range(.89,1.14),Vector3(e.at[0],e.at[1],e.at[2]))
  if t=="ray" and not e.get("pellet"):
   var g=int(e.get("gun",0))

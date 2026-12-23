@@ -512,14 +512,27 @@ func circuit():
   var block=group(self,road(d,x,.52))
   hardware.append([block,hazard])
   block.rotation.y=point(d).y
-  for i in 4:
-   var v=Vector3((i-1.5)*1.1,0,0)
-   part(block,"#a51d0e",v,Vector3(1.08,1.17,1.08),Vector3.ZERO,"tube")
-   part(block,"#fffaf2",v,Vector3(1.09,.34,1.09),Vector3.ZERO,"tube")
-   part(block,"+#ff4817",v+Vector3.UP*.56,Vector3(1.1,.93,1.1),Vector3.ZERO,"ring")
+  if hazard[2]=="sweep":
+   part(block,"#222c38",Vector3(0,.15,0),Vector3(4.6,.34,.56))
+   part(block,"+#ff3419",Vector3(0,.46,0),Vector3(4.5,.16,.24))
+   part(block,"+#ffaa24",Vector3(0,-.14,0),Vector3(4.4,.12,.38))
+   for s in [-1,1]:
+    part(block,"#a51d0e",Vector3(s*2.25,.18,0),Vector3(.68,1.55,.68),Vector3.ZERO,"tube")
+    part(block,"+#ff4817",Vector3(s*2.25,1.06,0),Vector3(.42,.42,.42),Vector3.ZERO,"orb")
+  else:
+   part(block,"#25303d",Vector3(0,.22,0),Vector3(4.5,.46,.36))
+   for i in 4:
+    var v=Vector3((i-1.5)*1.18,0,0)
+    part(block,"#a51d0e",v,Vector3(1.02,1.22,1.02),Vector3.ZERO,"tube")
+    part(block,"#fffaf2",v+Vector3.UP*.14,Vector3(1.05,.28,1.05),Vector3.ZERO,"tube")
+    part(block,"+#ff4817",v+Vector3.UP*.64,Vector3(1.06,.75,1.06),Vector3.ZERO,"ring")
   if hazard[2]=="jump":
-   part(self,"#e7a224",road(d-19,x,.16),Vector3(4.75,.17,5),Vector3(-.081,point(d-19).y,0))
-   for i in 4:part(self,"+#ffcc00",road(d-21+i,x,.163+i*.08),Vector3(4.62,.038,.21),Vector3(0,point(d-19).y,0))
+   var r_yaw=point(d-19).y
+   part(self,"#25303d",road(d-19.5,x,.58),Vector3(5.2,.24,8.6),Vector3(-.155,r_yaw,0))
+   for s in [-1,1]:
+    part(self,"+#ffcc00",road(d-19.5,x+s*2.55,.72),Vector3(.22,.28,8.7),Vector3(-.155,r_yaw,0))
+   for i in 6:
+    part(self,"+"+cyan if i==5 else "+#ffb824",road(d-23+i*1.3,x,.14+i*.21),Vector3(4.55,.06,.34),Vector3(-.155,r_yaw,0))
 func sector():
  cam.projection=Camera3D.PROJECTION_ORTHOGONAL
  cam.size=40
@@ -599,6 +612,11 @@ var rig
 var cell
 var lens
 var recoil_age=2.
+var switch_age=1.
+var cam_kick=0.
+var cam_roll=0.
+var cam_fov_kick=0.
+var shells=[]
 var gait=0.
 var shifting=Vector3.ZERO
 var look=Vector2.ZERO
@@ -630,6 +648,7 @@ func carbine():
 
 func handle_weapon(p,dt):
  recoil_age+=dt
+ switch_age+=dt
  var speed=Vector2(p.vx,p.vz).length()
  var side=Vector3(p.vx,0,p.vz).rotated(Vector3.UP,-p.yaw).x
  var move=minf(1.,speed/11.)
@@ -663,12 +682,20 @@ func handle_weapon(p,dt):
   var slot=int(p.weapon)
   if slot!=active_gun:
    active_gun=slot
+   switch_age=0.
    rig.mesh=laser.firearm(slot)
    muzzle.position=Vector3(0,.015,laser.barrels[slot])
-  var lower=sin(PI*p.reload/barrels[slot].reload)
-  gun.rotation.z-=lower*.83
-  gun.position.y-=lower*.037
-  gun.rotation.x+=pulse*[.038,.018,.14,.105][slot]
+  var draw_t=exp(-switch_age*11.)
+  gun.position.y-=draw_t*.034
+  gun.rotation.x-=draw_t*.34
+  var rel=float(p.reload)/maxf(1.,float(barrels[slot].reload))
+  var lower=sin(PI*rel)
+  var rack=exp(-pow((rel-.18)*14.,2.)) if p.reload>0 else 0.
+  gun.rotation.z-=lower*.86-rack*.24
+  gun.position.y-=lower*.042
+  gun.position.z+=rack*.018
+  gun.rotation.x+=pulse*[.062,.034,.19,.145][slot]
+  gun.position.z+=pulse*[.012,.007,.034,.026][slot]
  else:
   season.weapon(self,p,burst)
   optics.drive(self,p,burst,charge)
@@ -723,7 +750,7 @@ func actor(p):
   root.add_child(car)
   a.car=car
   a.trim=car.get_node("RearTrim")
-  a.wheels=car.find_children("*","Node3D",true,false).filter(func(v):return v.is_in_group("wheels"))
+  a.wheels=car.find_children("*","Node3D",true,false).filter(func(v):return v.is_in_group("wheels") or "wheel" in v.name.to_lower() or "tire" in v.name.to_lower())
   for obj in car.find_children("*","MeshInstance3D",true,false):
    obj.lod_bias=.65
    for i in obj.mesh.get_surface_count():
@@ -781,6 +808,21 @@ func beam(e,local):
  elif local:
   recoil_age=0.
   start=muzzle.global_position
+  var g_id=int(e.get("gun",0))
+  if not e.get("pellet"):
+   if tactical:
+    cam_kick=minf(.12,cam_kick+[.02,.013,.068,.052][clampi(g_id,0,3)])
+    cam_roll=(randf()-.5)*[.018,.014,.055,.034][clampi(g_id,0,3)]
+    cam_fov_kick=minf(5.5,cam_fov_kick+[.9,.55,3.4,2.5][clampi(g_id,0,3)])
+    if details:
+     var port=gun.global_position+cam.global_basis*Vector3(.045,.01,-.03)
+     var eject=cam.global_basis*Vector3(randf_range(1.6,2.5),randf_range(1.1,1.9),randf_range(-.35,.45))
+     shells.append([port,eject,0.,Vector3(randf()*TAU,randf()*TAU,randf()*TAU)])
+     while shells.size()>18:shells.pop_front()
+   else:
+    cam_kick=minf(.11,cam_kick+[.018,.009,.022,.038,.048,.055,.062,.065,.012][clampi(g_id,0,8)])
+    cam_roll=(randf()-.5)*[.014,.012,.018,.024,.04,.045,.05,.04,.014][clampi(g_id,0,8)]
+    cam_fov_kick=minf(5.5,cam_fov_kick+[.7,.35,.9,1.8,2.4,2.8,3.2,3.4,.5][clampi(g_id,0,8)])
  elif actors.has(e.id):
   var shooter=actors[e.id]
   start=shooter.emitter.global_position
@@ -788,10 +830,11 @@ func beam(e,local):
  var end=Vector3(e.to[0],e.to[1],e.to[2])
  if not e.get("target"):optics.scorch(self,start,end,e)
  var color=season.colors[int(e.get("gun",0))] if local else "#ff522b"
- if tactical:color="#ffb966"
+ if tactical:color="#ffd074" if local else "#ff7d40"
  if e.get("shield"):color="#bd86ff"
  var ray=ray_pool.pop_back() if ray_pool else make_ray()
  ray.age=0.;ray.from=start;ray.to=end;ray.local=local and not e.get("bounce")
+ ray.gun=int(e.get("gun",0))
  ray.root.visible=true
  for j in 3:ray.pieces[j].material_override.albedo_color=Color(white_ray if j==0 else color)
  var flare=ray.flare
@@ -800,14 +843,14 @@ func beam(e,local):
  if end.distance_to(cam.position)>.12:
   flare.look_at(cam.position,Vector3.UP if absf(end.direction_to(cam.position).y)<.99 else Vector3.RIGHT)
   flare.position+=end.direction_to(cam.position)*.055
- ray.count=1 if e.get("pellet") else 8
+ ray.count=3 if e.get("pellet") else 12
  while ray.bits.size()<ray.count:
-  ray.bits.append([part(ray.root,"+"+color,end,Vector3(.012,.012,.105)),Vector3.ZERO])
+  ray.bits.append([part(ray.root,"+"+color,end,Vector3(.014,.014,.14)),Vector3.ZERO])
  for j in ray.bits.size():
   var dot=ray.bits[j][0]
   dot.visible=j<ray.count
   if not dot.visible:continue
-  var v=Vector3(randf()-.5,randf()-.5,randf()-.5)
+  var v=Vector3(randf()-.5,randf()-.25,randf()-.5).normalized()*randf_range(.9,2.4)
   dot.position=end
   dot.material_override=material("+"+color)
   dot.look_at(end+v)
@@ -857,19 +900,22 @@ func make_ray():
  return {"root":holder,"pieces":pieces,"flare":flare,"bits":[]}
 var own_cable
 func draw_ray(ray):
- var f=clampf(1.-ray.age/(.063 if tactical else .183),0.,1.)
+ var life=.095 if tactical else (.32 if ray.get("gun",0)==7 else .205)
+ var f=clampf(1.-ray.age/life,0.,1.)
  var src=muzzle.global_position if ray.local else ray.from
+ var heavy=1.55 if not tactical and ray.get("gun",0) in [5,6,7] else 1.
  for j in 3:
   var o=ray.pieces[j]
-  var width=([.0026,.006,.016] if ray.local else [.014,.035,.074])[j]
-  if tactical:width*=.35
+  var width=([.0032,.0075,.019] if ray.local else [.016,.038,.082])[j]*heavy
+  if tactical:width*=.48
   line_between(o,src,ray.to,width*(.34+.66*f))
-  o.material_override.albedo_color.a=f*[1.,.78,.47][j]
- ray.flare.scale=Vector3.ONE*maxf(.01,f)
+  o.material_override.albedo_color.a=f*[1.,.82,.52][j]
+ ray.flare.scale=Vector3.ONE*maxf(.01,f*(1.2 if heavy>1. else 1.))
  for i in ray.count:
   var v=ray.bits[i]
-  v[0].position=ray.to+v[1]*(1.-f)
-  v[0].scale=Vector3(.017,.017,.12)*maxf(.01,f)
+  var age=1.-f
+  v[0].position=ray.to+v[1]*age+Vector3.DOWN*1.4*age*age
+  v[0].scale=Vector3(.018,.018,.14)*maxf(.01,f)
 func tether(cable,start,q,width):
  var v=q.hook
  var end=Vector3(v[0],v[1],v[2])
@@ -920,16 +966,27 @@ func update_frame(frame,p,dt,aim):
   retire_props()
   return
  if game=="pulse":
+  cam_kick*=exp(-dt*18.)
+  cam_roll*=exp(-dt*16.)
+  cam_fov_kick*=exp(-dt*15.)
   cam.position=pos+Vector3.UP*(1.2 if mode in ["chairs","cart"] else .96 if p.get("crouch") else 1.57)
-  cam.rotation=Vector3(p.pitch,p.yaw+PI,0)
+  cam.rotation=Vector3(clampf(p.pitch+cam_kick,-1.54,1.54),p.yaw+PI,cam_roll)
   optic=lerpf(optic,1.0 if aim else 0.0,1-exp(-dt*17))
-  cam.fov=lerpf(76,24 if tactical and p.weapon==3 else 45,optic)
+  cam.fov=lerpf(76,24 if tactical and p.weapon==3 else 45,optic)+cam_fov_kick
   handle_weapon(p,dt)
+  for j in range(shells.size()-1,-1,-1):
+   var sh=shells[j]
+   sh[2]+=dt
+   if sh[2]>.55:shells.remove_at(j);continue
+   var t=sh[2]
+   var at=sh[0]+sh[1]*t+Vector3.DOWN*9.5*t*t
+   prop("sh"+str(j),"#e6b655",at,Vector3(.014,.014,.042),"tube").rotation=sh[3]+Vector3(t*19.,t*14.,t*23.)
   own_cable.visible=false
   for j in range(rays.size()-1,-1,-1):
    var ray=rays[j]
    ray.age+=dt
-   if ray.age>(.064 if tactical else .185):
+   var max_age=.096 if tactical else (.33 if ray.get("gun",0)==7 else .21)
+   if ray.age>max_age:
     if ray_pool.size()<24:
      ray.root.visible=false
      ray_pool.append(ray)
@@ -939,6 +996,7 @@ func update_frame(frame,p,dt,aim):
  elif game=="apex":
   district.view(self,p,dt)
   district.move(self,frame)
+  arcade.update_sparks(self,dt)
   for pair in hardware:
    var g=pair[1]
    if g[2]=="sweep":pair[0].position=road(g[0]*level.length,4.85*sin(maxf(0,frame.tick)/60*1.02+g[0]*19),.52)
@@ -1007,8 +1065,30 @@ func update_frame(frame,p,dt,aim):
    else:a.cable.visible=false
   elif game=="apex":
    var a0=Vector3(q.x,q.yaw,q.z) if roam else point(q.s,q.lane)
-   r.position=Vector3(a0.x,q.y+.04,a0.z)
-   r.rotation=Vector3(.038 if q.get("brake") else -.023 if q.turbo else 0,a0.y-q.side*.011,q.side*.003)
+   var prev_y=a.get("prev_y",q.y)
+   var landed=prev_y>.32 and q.y<=.06
+   a.prev_y=q.y
+   var bounce=a.get("land_bounce",0.)*exp(-dt*10.)
+   if landed:
+    bounce=1.
+    arcade.crash_burst(Vector3(a0.x,.12,a0.z),8,"+#ffd37a",7.)
+    if q.id==me:district.jolt(.36,.32)
+   a.land_bounce=bounce
+   var smooth=1.-exp(-dt*13.)
+   var slip_gain=.034 if q.get("drift") else .019
+   var target_slip=clampf(-q.side*slip_gain,-.48,.48)
+   a.slip_yaw=lerpf(a.get("slip_yaw",0.),target_slip,smooth)
+   var air_pitch=0.
+   var flight=float(q.get("flight",0.))
+   if flight>0.:air_pitch=-cos(PI*flight/35.)*.31
+   elif q.y>.15:air_pitch=clampf(-float(q.get("vy",0.))*.028,-.34,.34)
+   var accel_pitch=.062 if q.get("brake") else -.044 if q.turbo else 0.
+   a.body_pitch=lerpf(a.get("body_pitch",0.),air_pitch+accel_pitch,smooth)
+   var target_roll=clampf(q.side*(.014 if q.get("drift") else .01),-.19,.19)
+   a.body_roll=lerpf(a.get("body_roll",0.),target_roll,smooth)
+   var squat=-sin(bounce*PI)*.22 if bounce>.02 else 0.
+   r.position=Vector3(a0.x,q.y+.04+squat,a0.z)
+   r.rotation=Vector3(a.body_pitch,a0.y+a.slip_yaw,a.body_roll)
    if variant:r.rotation+=Vector3(q.tilt if q.has("tilt") else 0,0,q.get("roll",0))
    var dist=r.position.distance_to(cam.position)
    var show_car=district.camera!=3 if q.id==me else (dist>2.42 and dist<150 and (roam or q.s>p.s-4.1))
@@ -1021,6 +1101,7 @@ func update_frame(frame,p,dt,aim):
    var damage=q.get("damage",0)
    a.trim.visible=damage<80
    a.trim.rotation.z=0. if damage<35 else .073
+   if damage<10 and a.has("shed"):a.erase("shed")
    if details and damage>=80 and not a.get("shed"):
     a.shed=elapsed
     a.dropped=r.position+Vector3(0,.38,-2.31).rotated(Vector3.UP,r.rotation.y)
@@ -1029,16 +1110,15 @@ func update_frame(frame,p,dt,aim):
     var age=elapsed-a.shed
     var where=a.dropped+Vector3(.92*age,maxf(-.29,2.9*age-7.*age*age),-1.24*age).rotated(Vector3.UP,a.heading)
     prop("debris"+q.id,"#444b52",where,Vector3(1.77,.155,.28),"box").rotation.y=a.heading+minf(age,.72)*4.8
-   if q.get("damage"):
-    var dent=q.damage*.0007
-    a.car.get_child(0).scale.z=1.-dent
-    a.car.get_child(0).rotation.z=.29*dent
-   a.car.position.y=.018*sin(elapsed*12)*minf(absf(q.speed)*.06,1.)+.036*sin(elapsed*35)*q.get("bump",0)
+   var dent=damage*.0007
+   a.car.get_child(0).scale.z=1.-dent
+   a.car.get_child(0).rotation.z=.29*dent
+   a.car.position.y=.018*sin(elapsed*12)*minf(absf(q.speed)*.06,1.)+.045*sin(elapsed*38)*q.get("bump",0)
    if r.visible:
     for wheel in a.wheels:
      wheel.rotate_x(dt*q.speed*2.7)
-     if wheel.get_parent().position.z>0:wheel.get_parent().rotation.y=clampf(-q.side*.021,-.45,.45)
-   if clash and r.visible:arcade.car(self,q,r)
+     if wheel.is_in_group("wheels") and wheel.get_parent().position.z>0:wheel.get_parent().rotation.y=clampf(-q.side*.038,-.55,.55)
+   if r.visible:arcade.car(self,q,r)
    for jet in a.glow:jet.visible=bool(q.turbo)
   else:
    r.rotation.z=clampf((q.vx*cos(q.yaw)-q.vz*sin(q.yaw))*.039,-.5,.5)

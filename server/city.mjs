@@ -52,6 +52,7 @@ export function cityStep(m, inputs) {
     const x=p.x+Math.sin(p.yaw)*p.gear*dt, z=p.z+Math.cos(p.yaw)*p.gear*dt
     if (!open(x,z) || (!p.bump && m.traffic.some(c=>Math.hypot(c.x-x,c.z-z)<3.1))) {
       if (!p.bump) {
+        if (Math.abs(p.gear) > 10) m.events.push({ type: 'crash', id: p.id, x, y: 0.6, z })
         p.gear*=-.24
         p.bump=.65
       } else p.gear=0

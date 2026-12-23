@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createMatch, step, standings, departedHumans } from '../server/match.mjs'
+import { empty } from '../shared/world.mjs'
 import { Scores } from '../server/scores.mjs'
 import { TeamRadio } from '../server/voice.mjs'
 
@@ -135,4 +136,49 @@ test('Linked devices can be listed and revoked', () => {
     scores?.close()
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('Circuit Clash car blasters damage rivals and trigger wreck takedown with nitro reward', () => {
+  const m = createMatch('apex', [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], 'coast', 'clash')
+  m.tick = 1
+  const [a, b] = m.players
+  Object.assign(a, { s: 10, lane: 0, speed: 30, fuel: 0.4 })
+  Object.assign(b, { s: 22, lane: 0, speed: 20, damage: 85 })
+  const inputs = new Map([['a', { ...empty(), z: 1, hook: true }], ['b', { ...empty(), z: 1 }]])
+  let wrecked = false
+  for (let i = 0; i < 15; i++) {
+    step(m, inputs)
+    if (m.events.some((e) => e.type === 'wreck' && e.id === 'a' && e.target === 'b')) wrecked = true
+    m.events.length = 0
+  }
+  assert.equal(wrecked, true)
+  assert.equal(b.damage, 0)
+  assert(b.spin > 0)
+  assert(a.fuel > 0.65)
+})
+
+test('High-speed car collisions in Circuit Clash deal damage and emit crash events', () => {
+  const m = createMatch('apex', [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], 'coast', 'clash')
+  m.tick = 1
+  const [a, b] = m.players
+  Object.assign(a, { s: 10, lane: 0, speed: 52 })
+  Object.assign(b, { s: 13, lane: 0.2, speed: 12 })
+  step(m, new Map([['a', { ...empty(), z: 1 }], ['b', { ...empty() }]]))
+  assert(m.events.some((e) => e.type === 'crash'))
+  assert(b.damage > 0)
+})
+
+test('Demolition Derby cars can shoot opponents with mounted blasters', () => {
+  const m = createMatch('apex', [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], 'downtown', 'derby')
+  m.tick = 1
+  const [a, b] = m.players
+  Object.assign(a, { x: 0, z: 0, yaw: 0, hp: 100 })
+  Object.assign(b, { x: 0, z: 10, yaw: 0, hp: 100 })
+  const inputs = new Map([['a', { ...empty(), fire: true }], ['b', { ...empty() }]])
+  for (let i = 0; i < 12; i++) {
+    step(m, inputs)
+    m.events.length = 0
+  }
+  assert(b.hp < 100)
+  assert(a.score >= 16)
 })

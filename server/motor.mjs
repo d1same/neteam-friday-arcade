@@ -63,13 +63,14 @@ function auto(m,p,n,crew){
   const angle=direction(p,target)-p.yaw
   const turn=Math.atan2(Math.sin(angle),Math.cos(angle))
   const pace=(14+16*m.skill.get(p.id))*Math.min(1,.48+distance(p,target)/59)
+  const shoot=['derby','royale','rally'].includes(m.mode)&&Math.abs(turn)<.24&&distance(p,target)<46&&m.skill.get(p.id)>.25
   return {...empty(),x:clamp(-turn*2,-1,1),z:p.impact>.18&&p.speed<7?-1:p.speed>pace+.4?-.4:1,
-    jump:Math.abs(turn)>.63,use:true}
+    jump:Math.abs(turn)>.63,use:true,hook:shoot&&Math.sin(m.tick*.08+n)>.3}
 }
 function move(m,p,i,crew){
   const model=p.car||0
   const mass=[1,.91,1.16,1.25,1.3,.76,1.43][model]
-  for(const k of ['guard','impact','cool','bump','boost'])p[k]=Math.max(0,p[k]-dt)
+  for(const k of ['guard','impact','cool','bump','boost','gunCool'])p[k]=Math.max(0,(p[k]||0)-dt)
   const f=m.event
   if(p.disabled)i={...i,z:0,dash:false}
   p.drift=!!i.jump&&p.speed>9
@@ -115,13 +116,20 @@ function move(m,p,i,crew){
   }
   p.s+=p.speed*dt
   for(const q of f.crates)if(q.ready<=m.tick&&distance(p,q)<(p.magnet?23:8)&&!p.device){p.device=q.item;q.ready=m.tick+360;if(m.track)q.item=nextTool(q.item)}
+  if(!i.fire)p.usedItem=false
   if(p.device&&(i.use||i.useTap||i.fire)){
+    if(i.fire&&!i.use)p.usedItem=true
     deploy(m,p,crew)
     if(p.device==='Surge')p.boost=1.3
     if(p.device==='Shield')p.guard=5
     if(p.device==='Shock')for(const q of crew)if(q!==p&&!q.guard&&distance(q,p)<35){q.vx*=-.27;q.vz*=-.27;q.bump=.5}
     m.events.push({type:'deploy',id:p.id,kind:p.device})
     p.device=''
+  }else if(!p.gunCool&&(i.hook||(i.fire&&!p.device&&!p.usedItem))){
+    p.gunCool=.25
+    p.shots=(p.shots||0)+1
+    m.event.objects.push({id:p.id,kind:'Bolt',x:p.x+Math.sin(p.yaw)*2.8,z:p.z+Math.cos(p.yaw)*2.8,y:p.y+.65,yaw:p.yaw,speed:112,life:1.15})
+    m.events.push({type:'car_shot',id:p.id,x:p.x,y:p.y,z:p.z})
   }
   i.useTap=false
   if(racing(m.mode)){
@@ -152,6 +160,7 @@ function bump(m,p,q){
     p.faction=q.faction=1
   }
   if(p.impact||q.impact||rel<4)return
+  m.events.push({type:'crash',id:p.id,target:q.id,x:(p.x+q.x)*.5,y:(p.y+q.y)*.5+.5,z:(p.z+q.z)*.5})
   for(const [a,b] of [[p,q],[q,p]]){
     a.impact=.55;a.bump=.4
     if(a.guard)continue

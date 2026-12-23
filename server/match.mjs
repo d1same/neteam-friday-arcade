@@ -7,7 +7,7 @@ import {officeMatch,officeStep,joinOffice} from './office.mjs'
 import {prepareFlight,flightSpawn,flyStep} from './wings.mjs'
 import {citySpawn,cityStep} from './city.mjs'
 import { prepareTeams, teamSpawn, resetRound, teamStep, relayGoal } from './teams.mjs'
-import { clashInput, clashTick, collect } from './clash.mjs'
+import { clashInput, clashTick, collect, damageCar } from './clash.mjs'
 import { deflect, returnBolt, fluxRoute, fluxTick } from './flux.mjs'
 import { flagGoal } from './flags.mjs'
 import { airMode,roadMode,catalog } from '../shared/season.mjs'
@@ -409,6 +409,8 @@ function botInput(m, p, k) {
     if (p.speed > cornerSpeed(bend(p.s + 21)) + (k % 4)) i.z = -1
     i.dash = i.z > 0 && Math.sin(t * 0.9) > 1.02 - skill * 0.26
     if (p.item && m.tick - p.collected > 42 + (k % 4) * 17) i.use = true
+    if (m.mode === 'clash' && !p.item && skill > 0.25 && m.players.some((q) => q !== p && !q.left && !q.finish && q.s > p.s + 4 && q.s - p.s < 46 && Math.abs(q.lane - p.lane) < 2.2))
+      i.hook = Math.sin(t * 2.1) > 0.35
     return i
   }
   if (m.tick < (1.14 - skill * 0.92) * 60) return { ...i, yaw: p.yaw }
@@ -593,6 +595,7 @@ function simulate(m, inputs) {
       }
     }
     const falling = m.game === 'pulse' && p.mapId === 'gap' && p.y < -10
+    const wasCrash = p.crash || 0
     if (m.game === 'pulse' && !p.bot) {
       // A press and release can be delivered during a single simulation tick.
       const controls = inputs.get(p.id)
@@ -603,6 +606,10 @@ function simulate(m, inputs) {
       p.axes = [move.x, move.z]
       motion.pulse(p, move, m.tick)
     } else motion[m.game](p, i, m.tick)
+    if (m.game === 'apex' && p.crash > 0.8 && wasCrash <= 0.7) {
+      if (p.damage >= 100) damageCar(m, p, 0, null)
+      else m.events.push({ type: 'crash', id: p.id, s: p.s, lane: p.lane })
+    }
     if (falling && p.y === 0) m.events.push({type:'recover',id:p.id})
     if(m.shattered) for(const [j,[x,z,width,,top,base]] of arenas[m.mapId].glass.entries()) {
       if(!m.shattered[j] && Math.abs(p.x-x)<width/2+.25 && Math.abs(p.z-z)<.52 && p.y<top && p.y+1.8>base)
@@ -673,15 +680,32 @@ function simulate(m, inputs) {
     if (m.mode === 'clash') clashTick(m, active)
     for (const p of active)
       for (const q of active) {
-        if (p.finish || q.finish || p.s >= q.s || q.s - p.s > 4.15 || Math.abs(q.lane - p.lane) > 2.05)
+        if (p.finish || q.finish || p.s >= q.s || q.s - p.s > 4.15 || Math.abs(q.lane - p.lane) > 2.05 || Math.abs(p.y - q.y) > 1.5)
           continue
+        const closing = Math.max(0, p.speed - q.speed)
+        const sideSlam = Math.abs((p.side || 0) - (q.side || 0))
         if (p.speed > q.speed) {
-          q.speed += 1
-          p.speed *= 0.96
+          q.speed = Math.min(76, q.speed + 1 + closing * 0.35)
+          p.speed *= closing > 8 ? 0.84 : 0.95
         }
-        const push = p.lane > q.lane ? 0.11 : -0.11
-        p.lane = clamp(p.lane + push, -7.6, 7.6)
-        q.lane = clamp(q.lane - push, -7.6, 7.6)
+        const dir = p.lane >= q.lane ? 1 : -1
+        const shove = 0.22 + Math.min(0.65, (closing + sideSlam) * 0.03)
+        p.lane = clamp(p.lane + dir * shove, -7.6, 7.6)
+        q.lane = clamp(q.lane - dir * shove, -7.6, 7.6)
+        p.side = clamp((p.side || 0) + dir * (2.5 + sideSlam * 0.3), -24, 24)
+        q.side = clamp((q.side || 0) - dir * (2.5 + sideSlam * 0.35), -24, 24)
+        if (closing + sideSlam > 7 && !p.bump && !q.bump) {
+          const dmg = Math.min(28, Math.round((closing + sideSlam) * 0.95))
+          p.bump = 0.38; q.bump = 0.38
+          m.events.push({ type: 'crash', id: p.id, target: q.id, s: (p.s + q.s) * 0.5, lane: (p.lane + q.lane) * 0.5 })
+          if (m.mode === 'clash') {
+            damageCar(m, q, dmg, p, closing > 18)
+            damageCar(m, p, Math.round(dmg * 0.6), q, false)
+          } else {
+            q.damage = Math.min(100, (q.damage || 0) + dmg)
+            p.damage = Math.min(100, (p.damage || 0) + Math.round(dmg * 0.6))
+          }
+        }
       }
   }
   if(m.game==='pulse'&&m.event)return arenaRules(m,active)

@@ -286,6 +286,11 @@ func vehicle(w,p,c):
  for side in [-1,1]:
   w.part(bumper,lit,Vector3(side*.73,0,-.084),Vector3(.22,.039,.02))
   w.part(body,"+#dcfaff",Vector3(side*.7,.51,depth-.038),Vector3(.39,.087,.114),Vector3(0,side*.19,0),"orb")
+  if w.mode in ["clash","rally","derby","royale","chase"]:
+   var mount=Vector3(side*.64,height*.58,depth*.58)
+   w.part(body,ink,mount,Vector3(.16,.13,.76))
+   w.part(body,steel,mount+Vector3(0,.02,.46),Vector3(.085,.085,.56),Vector3(PI/2,0,0),"tube")
+   w.part(body,aqua,mount+Vector3(0,.02,.76),Vector3(.1,.1,.09),Vector3(PI/2,0,0),"ring")
  var trim=int(p.get("spoiler",1))
  var stripe=int(p.get("livery",0))
  if stripe:

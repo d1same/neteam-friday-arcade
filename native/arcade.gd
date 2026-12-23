@@ -3,6 +3,29 @@ const colors={"seeker":"#ff743d","surge":"#47ceff","shield":"#58ffad","trap":"#c
 const tips={"seeker":"Home in on a rival ahead","surge":"Burst of speed and nitro","shield":"Block a hit or roadblock","trap":"Drop a mine behind you","leap":"Jump a barrier or mine"}
 var labels=[]
 var waves=[]
+var sparks=[]
+
+func crash_burst(pos,count=10,tint="+#ff9a38",power=9.):
+ for j in count:
+  var a=randf()*TAU
+  var spd=randf_range(.35,1.)*power
+  var vel=Vector3(cos(a)*spd,randf_range(2.5,power*.85),sin(a)*spd)
+  sparks.append([pos,vel,0.,randf_range(.35,.72),tint,randf_range(.12,.34)])
+ while sparks.size()>48:sparks.pop_front()
+
+func update_sparks(w,dt):
+ for i in range(sparks.size()-1,-1,-1):
+  var sp=sparks[i]
+  sp[2]+=dt
+  var t=sp[2]
+  if t>=sp[3]:
+   sparks.remove_at(i)
+   continue
+  var p=sp[0]+sp[1]*t+Vector3.DOWN*14.*t*t
+  p.y=maxf(.06,p.y)
+  var fade=1.-t/sp[3]
+  var sz=sp[5]*fade
+  w.prop("cspk"+str(i),sp[4],p,Vector3(sz,sz,sz*2.2),"box").rotation=Vector3(t*9.+i,t*7.,i)
 
 func car(w,q,r):
  var id=str(q.id)
@@ -11,11 +34,21 @@ func car(w,q,r):
   w.prop("guard"+id,"+#51ffb9",v,Vector3(3.45,1.,5.45),"ring").rotation=Vector3(0,r.rotation.y,sin(w.elapsed*4)*.23)
  if q.get("spin"):
   r.rotation.y+=TAU*smoothstep(0.,36.,q.spin)
- if q.get("skid",0)>=16 or q.get("draft",0)>9:
+ if q.get("skid",0)>=16 or q.get("draft",0)>9 or (q.get("drift") and absf(q.side)>5.):
   for s in [-1,1]:
    var hot=q.get("skid",0)>=28
    var spark=w.prop(id+"wake"+str(s),"+#ff9216" if hot else "+#48eeff",r.position+r.basis*Vector3(.88*s,.08,-2.5),Vector3(.092,.078,1.8+.49*sin(w.elapsed*48)))
    spark.rotation.y=r.rotation.y
+   if q.get("drift") and absf(q.side)>5.:
+    var puff=fposmod(w.elapsed*3.2+s*.35,1.)
+    var smoke_at=r.position+r.basis*Vector3(.84*s,.22+puff*.68,-2.1-puff*2.2)
+    w.prop(id+"tire"+str(s),"#aeb9c4",smoke_at,Vector3.ONE*(.34+puff*.75)*(1.-puff*.65))
+ if q.get("damage",0)>=50:
+  for k in 3:
+   var t=fposmod(w.elapsed*2.4+k*.33,1.)
+   var hood=r.position+r.basis*Vector3(sin(k*2.)*.35,.65+t*1.4,1.2-t*3.2)
+   var col="+#ff6e24" if q.damage>=80 and k==0 else "#55616d"
+   w.prop(id+"dmg"+str(k),col,hood,Vector3.ONE*(1.-t)*(.68 if k else .42))
 
 func race(w,f,p):
  var count=0
@@ -49,7 +82,12 @@ func race(w,f,p):
  for i in f.bolts.size():
   var b=f.bolts[i]
   var id="device"+str(i)
-  if b.kind=="trap":
+  if b.kind=="shot":
+   var yaw=w.point(b.s).y
+   for s in [-1,1]:
+    var v=w.road(b.s,b.lane+s*.62,.68)
+    w.prop(id+"s"+str(s),"+#4cf2ff",v,Vector3(.17,.14,3.4)).rotation.y=yaw
+  elif b.kind=="trap":
    var v=w.road(b.s,b.lane,.32)
    w.prop(id,"#39075b",v,Vector3(2.1,.6,2.1))
    w.prop(id+"r","+#dd68ff",v,Vector3(2.61,.9,2.61),"ring")
