@@ -12,6 +12,12 @@ func _initialize():
  assert(is_equal_approx(res.scale,1.))
  assert(res.configure(Vector2i(3840,2160),0,0)==.5)
  assert(res.configure(Vector2i(3840,2160),2,0)==1.)
+ # High-refresh displays target 120 FPS and scale down when dropping below ~98 FPS.
+ assert(res.configure(Vector2i(1920,1080),0,0,120.)==1.)
+ for i in range(1,361):res.sample(roundi(i*1000./80.))
+ assert(res.scale<1.)
+ for i in range(1,1501):res.sample(5000+roundi(i*1000./120.))
+ assert(is_equal_approx(res.scale,1.))
  for game in ["pulse","apex","orbit"]:
   test_packets(game)
  test_local()

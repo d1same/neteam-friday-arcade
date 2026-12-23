@@ -50,7 +50,7 @@ export function resetRound(m, spawn) {
   team.contested = [false, false]
   team.last = null
   team.restart = 0
-  m.end = m.tick + 60 * 60
+  m.end = Math.min(m.tick + 60 * 60, m.hardEnd ?? Infinity)
   m.history = []
   for (const p of m.players) {
     if (p.left) continue
@@ -94,7 +94,7 @@ export function teamStep(m, inputs) {
   if (won === null) return false
   team.points[won]++
   team.last = { won, reason }
-  if (team.points[won] >= 3) return true
+  if (team.points[won] >= 3 || (m.hardEnd && m.tick >= m.hardEnd)) return true
   team.restart = m.tick + 240
   return false
 }

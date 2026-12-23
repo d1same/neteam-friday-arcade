@@ -115,7 +115,11 @@ export function missionTick(m,active){
   m.bolts.push({id:v.side?'sentinel':'defender',x:v.x,y:v.y,z:v.z,dx:(q.x-v.x)/d,dy:(q.y-v.y)/d,dz:(q.z-v.z)/d,life:4,power:1,speed:74,target:null})
  }
  if(mode==='survival'){
-  const left=f.lives-active.reduce((v,p)=>v+p.deaths,0)
+  for(const p of m.players){
+   const prev=p.countedDeaths||0
+   if(p.deaths>prev){f.lost=(f.lost||0)+(p.deaths-prev);p.countedDeaths=p.deaths}
+  }
+  const left=f.lives-(f.lost||0)
   f.label='WAVE '+f.wave+'/5    /    '+left+' LIVES'
   if(left<=0||end){m.winningSide=1;return true}
   if(!f.vessels.length){

@@ -35,12 +35,17 @@
     socket.binaryType='arraybuffer'
     socket.onopen=()=>{socket.send(JSON.stringify({type:'voice',ticket}));transmit(false)}
     socket.onclose=()=>{close();show('Disconnected')}
+    let playAt=0
     socket.onmessage=e=>{
       if(e.data.byteLength!==1200)return
       const b=ctx.createBuffer(1,600,12000),data=b.getChannelData(0),pcm=new Int16Array(e.data)
-      for(let i=0;i<600;i++)data[i]=pcm[i]/65536
+      for(let i=0;i<600;i++)data[i]=pcm[i]/32768
       const out=ctx.createBufferSource()
-      out.buffer=b;out.connect(ctx.destination);out.start()
+      out.buffer=b;out.connect(ctx.destination)
+      const now=ctx.currentTime
+      if(playAt<now||playAt>now+.3)playAt=now+.08
+      out.start(playAt)
+      playAt+=b.duration
     }
     const source=ctx.createMediaStreamSource(stream)
     processor=ctx.createScriptProcessor(2048,1,1)

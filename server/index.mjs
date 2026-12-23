@@ -3,13 +3,14 @@ import { series } from '../shared/season.mjs'
 import { sampleInput } from '../shared/input.mjs'
 import http from 'node:http'
 import { writeFileSync, mkdirSync, createReadStream, statSync } from 'node:fs'
+import { pipeline } from 'node:stream'
 import { extname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { checkpoint } from './continuity.mjs'
 import { lineup } from '../shared/breach.mjs'
 import { WebSocketServer } from 'ws'
 import { clamp, empty } from '../shared/world.mjs'
-import { createMatch, step, standings, joinLive } from './match.mjs'
+import { createMatch, step, standings, joinLive, departedHumans } from './match.mjs'
 import { maps, gameModes, defaultMode } from '../shared/maps.mjs'
 import { Scores } from './scores.mjs'
 
@@ -24,6 +25,7 @@ const practice = process.argv[2] === '--practice'
 const dir = practice ? process.argv[5] : process.env.DATA_DIR || 'data'
 mkdirSync(dir, { recursive: true })
 const scores = new Scores(join(dir, 'arcade.db'))
+const streamFile = (path, res) => pipeline(createReadStream(path), res, () => {})
 const types = {
   '.html': 'text/html',
   '.txt': 'text/plain; charset=utf-8',
@@ -50,7 +52,7 @@ const server = http.createServer((req, res) => {
     const result = { online, rooms:state }
     if (game==='all' || rooms.has(game)) {
       const week = params.get('period')==='month'?'month':params.get('period')==='week'
-      result.board = scores.read(game==='all'?'':game,week,false).board.slice(0,10)
+      result.board = scores.board(game==='all'?'':game,week,false,10)
         .map(({name,played,wins,xp})=>({name,played,wins,xp}))
     }
     res.writeHead(200, {'Content-Type':'application/json','Cache-Control':'no-store'})
@@ -87,7 +89,7 @@ const server = http.createServer((req, res) => {
     if (zipped) res.setHeader('Content-Encoding','gzip')
     res.writeHead(200,{'Content-Type':types[extname(asset)],'Content-Length':info.size})
     if(req.method==='HEAD')return res.end()
-    return createReadStream(path).on('error',()=>res.destroy()).pipe(res)
+    return streamFile(path, res)
   }
   if(!practice && url==='/operations.json'){
     res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'})
@@ -109,7 +111,7 @@ const server = http.createServer((req, res) => {
     if(!size){res.writeHead(404);return res.end()}
     res.writeHead(200,{'Content-Length':size,'Content-Type':'application/zip','Cache-Control':'no-cache'})
     if(req.method==='HEAD')return res.end()
-    return createReadStream(path).on('error',()=>res.destroy()).pipe(res)
+    return streamFile(path, res)
   }
   if (desktop && (file === installer || file === "NeteamArcade.msi" || file === 'release.json')) {
     const path = 'downloads/' + file
@@ -124,7 +126,8 @@ const server = http.createServer((req, res) => {
       'Content-Type': file !== 'release.json' ? 'application/octet-stream' : 'application/json',
       ...(file !== 'release.json' ? { 'Content-Disposition': 'attachment; filename="' + file + '"' } : {}),
     })
-    return createReadStream(path).pipe(res)
+    if (req.method === 'HEAD') return res.end()
+    return streamFile(path, res)
   }
   const mime = types[extname(file)]
   if (practice || (!/^map-[a-z0-9]+\.webp$/.test(file) && !['admin.html','voice.html','voice.js','index.html','credits.txt','company.png','breach.webp','vanguard.webp','apex.webp','orbit.webp','condensed.woff2','inter.woff2','home.css','home.js'].includes(file)) || !mime || !/^[a-zA-Z0-9_.-]+$/.test(file)) {
@@ -133,7 +136,7 @@ const server = http.createServer((req, res) => {
   }
   const gzip =
     mime.startsWith('text/') &&
-    /(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers['accept-encoding'] || '') &&
+    /\bgzip\b/i.test(req.headers['accept-encoding'] || '') &&
     statSync('dist/' + file + '.gz', { throwIfNoEntry: false })?.isFile()
   const path = 'dist/' + file + (gzip ? '.gz' : '')
   const info = statSync(path, { throwIfNoEntry: false })
@@ -152,9 +155,7 @@ const server = http.createServer((req, res) => {
   if (gzip) res.setHeader('Content-Encoding', 'gzip')
   res.writeHead(200, { 'Content-Type': mime, 'Content-Length': info.size })
   if (req.method === 'HEAD') return res.end()
-  createReadStream(path)
-    .on('error', () => res.destroy())
-    .pipe(res)
+  streamFile(path, res)
 })
 const wss = new WebSocketServer({ server, maxPayload: 2048 })
 const users = new Map(),
@@ -349,11 +350,14 @@ function start(r, quickOwner = null) {
       type: 'error',
       message: 'Add at least one bot or another player for a team match.',
     })
-  if(mode==='departments')roster.splice(0,roster.length,...scores.draft(roster))
+  if(mode==='departments'){
+    try{roster.splice(0,roster.length,...scores.draft(roster))}
+    catch(e){console.error('Department draft failed',e.message)}
+  }
   r.recovered=false
   r.match = createMatch(game,roster,mapId,mode,r.difficulty)
   r.match.quickOwner = quickOwner
-  if(r.cup)r.match.end=Math.min(r.match.end,60*90)
+  if(r.cup){r.match.hardEnd=60*90;r.match.end=Math.min(r.match.end,r.match.hardEnd)}
   // A cold WebGL scene can take longer to compile than the countdown.
   // Only wait for original players, never an observer or a live join.
   r.match.loading = new Set(r.members.filter(u=>u.web && u.ws?.readyState===1).map(u=>u.id))
@@ -413,14 +417,43 @@ function pair(u, d) {
   scores.link(deviceId(key), source.id)
   send(u, { type: 'linked', key, name: source.name, avatar: source.avatar })
 }
-wss.on('connection', (ws) => {
+const ipSockets = new Map()
+const allowedOrigin = (req) => {
+  const origin = req.headers.origin
+  if (!origin) return true
+  try {
+    const host = new URL(origin).host
+    const forwarded = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim()
+    return host === req.headers.host || (!!forwarded && host === forwarded)
+  } catch {
+    return false
+  }
+}
+wss.on('connection', (ws, req) => {
+  if (!allowedOrigin(req)) return ws.close(1008)
+  const ip = req.socket?.remoteAddress || ''
+  const active = (ipSockets.get(ip) || 0) + 1
+  if (active > 24) return ws.close(1008)
+  ipSockets.set(ip, active)
+  let released = false
+  const releaseIp = () => {
+    if (released) return
+    released = true
+    const n = (ipSockets.get(ip) || 1) - 1
+    if (n <= 0) ipSockets.delete(ip)
+    else ipSockets.set(ip, n)
+  }
   let u
+  let speaker
+  const helloTimer = setTimeout(() => {
+    if (!u && !speaker) ws.close(1008)
+  }, 5000)
+  helloTimer.unref()
   ws.alive = true
   ws.on('pong', () => {
     ws.alive = true
   })
   ws.on('error', () => ws.terminate())
-  let speaker
   ws.on('message', (buf,binary) => {
     if(speaker)return binary&&radio.talk(speaker,ws,buf)
     if(binary)return ws.close(1008)
@@ -434,10 +467,13 @@ wss.on('connection', (ws) => {
     if (!u) {
       if(!practice&&d.type==='voice'){
         speaker=radio.connect(ws,d.ticket)
+        if(speaker)clearTimeout(helloTimer)
         return
       }
       if (d.type !== 'hello' || typeof d.key !== 'string' || !/^[a-f0-9]{32}$/.test(d.key)) return ws.close()
-      const id = scores.linkedPlayer(deviceId(d.key))
+      clearTimeout(helloTimer)
+      const devId = deviceId(d.key)
+      const id = scores.linkedPlayer(devId)
 
       const compatible = d.protocol === 82
       const existing = users.get(id)
@@ -480,6 +516,13 @@ wss.on('connection', (ws) => {
     if (u.ws !== ws) return
     const r = rooms.get(u.game)
     if (d.type === 'pairCode' || d.type === 'pair') return pair(u, d)
+    if (d.type === 'devices') return send(u, { type: 'devices', devices: scores.linkedDevices(u.id) })
+    if (d.type === 'unlink') {
+      if (u.game || u.watching || u.queued)
+        return send(u, { type: 'error', message: 'Return to the lobby before managing linked devices.' })
+      const removed = scores.unlink(u.id, typeof d.device === 'string' ? d.device : '')
+      return send(u, { type: 'unlinked', removed, devices: scores.linkedDevices(u.id) })
+    }
     if(!practice&&d.type==='voiceTicket'){
       const ticket=radio.request(u)
       return send(u,ticket?{type:'voiceTicket',ticket}:{type:'error',message:'Team voice requires a live team or co-op match.'})
@@ -503,7 +546,8 @@ wss.on('connection', (ws) => {
         u.invited=performance.now()+3500
       }
     }
-    if (d.type === 'profile' && !r?.match) {
+    if (d.type === 'profile' && !r?.match && performance.now() >= (u.nextProfile || 0)) {
+      u.nextProfile = performance.now() + 500
       update(u, d)
       lobby()
     }
@@ -521,7 +565,8 @@ wss.on('connection', (ws) => {
       leave(u)
       lobby()
     }
-    if (d.type === 'scores')
+    if (d.type === 'scores' && performance.now() >= (u.nextScores || 0)) {
+      u.nextScores = performance.now() + 1000
       send(u, {
         type: 'scores', profile:scores.profile(u.id),cups:scores.cups(!!d.practice),
         ...scores.read(
@@ -532,6 +577,7 @@ wss.on('connection', (ws) => {
           typeof d.mode === 'string' ? d.mode : '',
         ),
       })
+    }
     if (!r) return
     if(d.type==='cup'&&!r.match&&!r.cup&&r.game==='pulse'&&r.members[0]===u){
       r.cup=makeCup(d.preset,d.picks)
@@ -591,6 +637,8 @@ wss.on('connection', (ws) => {
     }
   })
   ws.on('close', () => {
+    clearTimeout(helloTimer)
+    releaseIp()
     if (!u || u.ws !== ws) return
     radio.drop(u)
     u.ws = null
@@ -605,7 +653,7 @@ wss.on('connection', (ws) => {
       users.delete(u.id)
       lobby()
     }
-    if (r?.match || u.watching || u.queued) {
+    if (r?.match || r?.cup || u.watching || u.queued) {
       u.timeout = setTimeout(drop, 12000)
       lobby()
     } else drop()
@@ -658,12 +706,16 @@ setInterval(() => {
           send(u,{type:'frame',tick,end,players,events,cores,bolts,shattered,traffic,team,flux,respawns,event})
         }
         const rows = standings(m)
-        if (m.mode !== 'roam') scores.save(m.breach?'breach':m.game, rows, Date.now(), m.mapId, m.mode)
+        if (m.mode !== 'roam') {
+          try { scores.save(m.breach?'breach':m.game, rows, Date.now(), m.mapId, m.mode, departedHumans(m, rows)) }
+          catch (e) { console.error('Failed to save match scores', e.message) }
+        }
         const result = { type: 'end', game: m.breach?'breach':m.game,room:r.game, mapId: m.mapId, mode: m.mode, rows }
         if(r.cup){
           result.cup=finishRound(r.cup,rows)
           if(result.cup.final){
-            scores.saveCup(result.cup)
+            try { scores.saveCup(result.cup) }
+            catch (e) { console.error('Failed to save cup results', e.message) }
             r.cup=null
           }else r.cup.next=now+12000
         }
@@ -674,7 +726,7 @@ setInterval(() => {
         saveRound()
         admit(r)
         lobby()
-      } else if (m.tick % (m.game === 'apex' ? 3 : 2) === 0) {
+      } else if (loading || m.tick % (m.game === 'apex' ? 3 : 2) === 0) {
         const { tick, end, players, events, cores, bolts } = m
         const msg = JSON.stringify(
           { type: 'frame', seq:m.seq=(m.seq||0)+1, event:m.event, loading, shattered: m.shattered, traffic: m.traffic, team: m.team, flux: m.flux, respawns: m.respawns, tick, end, players, events, cores, bolts },
@@ -695,7 +747,7 @@ setInterval(() => {
   }
 }, 5)
 const saveRound=practice?()=>{}:checkpoint(dir,rooms,users,profile,leave,lobby)
-if(!practice)for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{saveRound();process.exit(0)})
+if(!practice)for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{saveRound();scores.close();process.exit(0)})
 server.listen(practice ? 0 : Number(process.env.PORT || 4802), practice || process.env.LOOPBACK_ONLY === '1' ? '127.0.0.1' : '0.0.0.0', () => {
   if (practice) {
     writeFileSync(process.argv[4], String(server.address().port))

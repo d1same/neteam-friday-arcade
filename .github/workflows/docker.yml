@@ -19,6 +19,13 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Cache Godot 4.5.1 SDK archives
+        uses: actions/cache@v4
+        with:
+          path: |
+            sdk/Godot_v4.5.1-stable_linux.x86_64.zip
+            sdk/Godot_v4.5.1-stable_export_templates.tpz
+          key: godot-4.5.1-${{ hashFiles('windows/web-linux.sh') }}
       - name: Export full Godot browser client
         run: |
           npm ci --no-audit --no-fund

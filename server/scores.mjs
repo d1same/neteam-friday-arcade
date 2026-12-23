@@ -21,7 +21,8 @@ const awards=[
 
 export class Scores {
   constructor(file) {
-    this.db = new DatabaseSync(file)
+    this.db = new DatabaseSync(file, { timeout: 250 })
+    this.boardCache = new Map()
     this.db.exec(`
       PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS championships(id INTEGER PRIMARY KEY,ended INTEGER,ranked INTEGER,results TEXT);
@@ -29,6 +30,7 @@ export class Scores {
       CREATE TABLE IF NOT EXISTS matches(
         id INTEGER PRIMARY KEY, ended INTEGER,game TEXT,ranked INTEGER,results TEXT
       );
+      CREATE INDEX IF NOT EXISTS matches_ranked_ended ON matches(ranked, ended);
       CREATE TABLE IF NOT EXISTS scores(
         match INTEGER,player TEXT, name TEXT,avatar INTEGER,win INTEGER, xp INTEGER,
         score INTEGER, hits INTEGER,shots INTEGER,deaths INTEGER,streak INTEGER,best REAL
@@ -79,6 +81,13 @@ export class Scores {
   link(id, player) {
     this.db.prepare('INSERT INTO devices (device,player) VALUES (?,?)').run(id, player)
   }
+  linkedDevices(player) {
+    return this.db.prepare('SELECT device FROM devices WHERE player=?').all(player).map((r) => r.device)
+  }
+  unlink(player, device = '') {
+    if (device) return this.db.prepare('DELETE FROM devices WHERE player=? AND device=?').run(player, device).changes
+    return this.db.prepare('DELETE FROM devices WHERE player=?').run(player).changes
+  }
   draft(roster){
     if(roster.length!==9)throw new RangeError('Department Wars needs nine seats including bots')
     const seats=new Array(9),filled=[0,0,0],members=[0,0,0]
@@ -114,12 +123,12 @@ export class Scores {
       this.db.exec('COMMIT')
       return seats
     }catch(error){
-      this.db.exec('ROLLBACK')
+      try{this.db.exec('ROLLBACK')}catch{}
       throw error
     }
   }
-  save(game, rows, time = Date.now(), mapId = legacyMap[game], mode = 'solo') {
-    const people = rows.filter((p) => !p.bot),
+  save(game, rows, time = Date.now(), mapId = legacyMap[game], mode = 'solo', leavers = []) {
+    const people = [...rows.filter((p) => !p.bot), ...leavers.filter((p) => !p.bot)],
       ranked = +(people.length >= 2)
     this.db.exec('BEGIN')
     try {
@@ -132,7 +141,7 @@ export class Scores {
           id,
           p.id,
           p.name,
-          p.avatar,
+          p.avatar ?? 0,
           +p.win,
           p.xp,
           p.score,
@@ -157,9 +166,10 @@ export class Scores {
         for(const p of people)add.run(p.id,id,p.heads||0,p.torso||0,p.legs||0,p.longest||0)
       }
       this.db.exec('COMMIT')
+      this.boardCache.clear()
       if(ranked)this.honorCache=null
     } catch (error) {
-      this.db.exec('ROLLBACK')
+      try { this.db.exec('ROLLBACK') } catch {}
       throw error
     }
   }
@@ -254,6 +264,42 @@ export class Scores {
   rating(id){
     return this.db.prepare('SELECT (SUM(win)+2.0)/(COUNT(*)+4) value FROM scores s JOIN matches m ON m.id=s.match WHERE s.player=? AND ranked=1').get(id).value??.5
   }
+  close() {
+    try { this.db.close() } catch {}
+  }
+  board(game, week, practice, limit = 100, mapId = '', mode = '') {
+    const bucket = week === 'month' ? Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1) : week ? Math.floor(Date.now() / 30000) : 0
+    const cacheKey = `${game||''}|${week}|${+!practice}|${limit}|${mapId}|${mode}|${bucket}`
+    const cached = this.boardCache.get(cacheKey)
+    if (cached) return cached
+    const args = [
+      +!practice,
+      week==='month'?Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth(),1):week ? Date.now() - 7 * 86400000 : 0,
+      game || '',
+      game || '',
+      mapId,
+      mapId,
+      mode,
+      mode,
+      limit,
+    ]
+    const filter =
+      "WHERE m.ranked=? AND m.ended>=? AND (?='' OR m.game=?) AND (?='' OR m.mapId=?) AND (?='' OR m.mode=?)"
+    const rows = this.db
+      .prepare(
+        `WITH recent AS (
+      SELECT s.*,m.game,row_number() OVER(PARTITION BY s.player ORDER BY m.id DESC) AS latest
+      FROM scores s JOIN matches m ON m.id=s.match ${filter})
+      SELECT player AS id,MAX(CASE WHEN latest=1 THEN name END) AS name,MAX(CASE WHEN latest=1 THEN avatar END) AS avatar,
+      count(*) AS played,sum(win) AS wins,sum(xp) AS xp,sum(score) AS score,sum(hits) AS hits,
+      sum(shots) AS shots,sum(deaths) AS deaths,max(streak) AS streak,min(best) AS best
+      FROM recent GROUP BY player ORDER BY xp DESC,wins DESC,played ASC,name LIMIT ?`,
+      )
+      .all(...args)
+    if (this.boardCache.size > 64) this.boardCache.clear()
+    this.boardCache.set(cacheKey, rows)
+    return rows
+  }
   read(game, week, practice, mapId = '', mode = '') {
     const args = [
       +!practice,
@@ -267,17 +313,7 @@ export class Scores {
     ]
     const filter =
       "WHERE m.ranked=? AND m.ended>=? AND (?='' OR m.game=?) AND (?='' OR m.mapId=?) AND (?='' OR m.mode=?)"
-    const board = this.db
-      .prepare(
-        `WITH recent AS (
-      SELECT s.*,m.game,row_number() OVER(PARTITION BY s.player ORDER BY m.id DESC) AS latest
-      FROM scores s JOIN matches m ON m.id=s.match ${filter})
-      SELECT player AS id,MAX(CASE WHEN latest=1 THEN name END) AS name,MAX(CASE WHEN latest=1 THEN avatar END) AS avatar,
-      count(*) AS played,sum(win) AS wins,sum(xp) AS xp,sum(score) AS score,sum(hits) AS hits,
-      sum(shots) AS shots,sum(deaths) AS deaths,max(streak) AS streak,min(best) AS best
-      FROM recent GROUP BY player ORDER BY xp DESC,wins DESC,played ASC,name LIMIT 100`,
-      )
-      .all(...args)
+    const board = this.board(game, week, practice, 100, mapId, mode)
     const history = this.db
       .prepare('SELECT ended,game,mapId,mode,results FROM matches m ' + filter + ' ORDER BY id DESC LIMIT 40')
       .all(...args)

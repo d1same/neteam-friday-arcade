@@ -64,7 +64,7 @@ var nickname=""
 var avatar=0
 var key=""
 var quality=1
-var video={"shadows":true,"wet":true,"details":true,"adaptive":true}
+var video={"shadows":true,"wet":true,"details":true,"adaptive":true,"vsync":true}
 var broadcast=false
 var voice_on=false
 var voice_status=""
@@ -97,7 +97,13 @@ var world
 var info={}
 var latest={}
 var playback=preload("res://playback.gd").new()
-var recv=0
+var recv=0.
+var hud_tick=-999999
+var hud_tab=false
+var hud_place=1
+var hud_board=""
+var hud_target_id=""
+var net_at=0
 var follow=0
 var player={}
 var yaw=0.0
@@ -144,6 +150,7 @@ func _ready():
  # Default existing and new office profiles to Fast once. Preserve the previous choice.
  quality=clampi(int(pref("render81",0)),0,3)
  for k in video:video[k]=pref(k,true)
+ apply_frame_pacing()
  tour.start(self)
  # Older builds auto-saved "full" even when nobody chose a window mode.
  # Only a deliberate F / Settings action overrides the new launch default.
@@ -160,6 +167,16 @@ func _ready():
  dial()
 func pref(k,v):
  return cfg.get_value("user",k,v)
+func apply_frame_pacing():
+ if browser or DisplayServer.get_name()=="headless":return
+ DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if video.vsync else DisplayServer.VSYNC_DISABLED)
+ Engine.max_fps=0 if video.vsync else 240
+func target_fps():
+ if not browser and not video.vsync:return 120.
+ var hz=DisplayServer.screen_get_refresh_rate()
+ return clampf(hz if hz>0. else 60.,60.,120.)
+func set_text(lbl,s):
+ if lbl.text!=s:lbl.text=s
 func save():
  if tour.tv:return
  var opts={"key":key,"name":nickname,"avatar":avatar,"volume":volume,"sense":sense,"invert":invert,"render81":quality}
@@ -292,7 +309,7 @@ func receive(d):
      world.text3(world,site.name,at+Vector3.UP*3,1.5,amber).billboard=BaseMaterial3D.BILLBOARD_ENABLED
      world.part(world.group(world),"+"+amber,at+Vector3.UP*.08,Vector3(6,.4,6),Vector3.ZERO,"ring")
    playback.reset(info.game)
-   get_viewport().scaling_3d_scale=resolution.configure(get_window().size,quality,Time.get_ticks_msec())
+   get_viewport().scaling_3d_scale=resolution.configure(get_window().size,quality,Time.get_ticks_msec(),target_fps())
    get_viewport().msaa_3d=Viewport.MSAA_4X if quality==3 else Viewport.MSAA_2X if quality==2 else Viewport.MSAA_DISABLED
    page="lobby";menu=false
    capture();paint()
@@ -301,7 +318,7 @@ func receive(d):
    if not latest and browser:
     world.prepare_effects()
     RenderingServer.frame_post_draw.connect(web_ready,CONNECT_ONE_SHOT)
-   var received_at=Time.get_ticks_msec()
+   var received_at=Time.get_ticks_usec()*.001
    if latest and sync_frame:
     playback.reset(info.game)
     latest={};sync_frame=false
@@ -351,6 +368,7 @@ func finish():
   voice_on=false
  if world:world.queue_free()
  world=null;latest={};player={};view={};fx.clear();menu=false
+ hud_tick=-999999;hud_tab=false;hud_place=1;hud_board="";hud_target_id="";net_at=0
  playback.reset("")
  get_viewport().scaling_3d_scale=1
  get_viewport().msaa_3d=Viewport.MSAA_DISABLED
@@ -591,8 +609,9 @@ func picker(r):
  if selecting=="video":
   var j=0
   for k in video:
-   label({"shadows":"Sun shadows","wet":"Wet surface reflections","details":"Rain, glow, impact marks and sun movement","adaptive":"Adaptive resolution on Fast and Balanced"}[k],177,231+95*j,760,71,24,white)
-   button("ON" if video[k] else "OFF",965,241+95*j,279,func():video[k]=not video[k];save();paint(),video[k])
+   if browser and k=="vsync":continue
+   label({"shadows":"Sun shadows","wet":"Wet surface reflections","details":"Rain, glow, impact marks and sun movement","adaptive":"Adaptive resolution on Fast and Balanced","vsync":"V-Sync (OFF unlocks 120+ FPS on 60 Hz screens)"}[k],177,218+74*j,760,56,22,white)
+   button("ON" if video[k] else "OFF",965,222+74*j,279,func():video[k]=not video[k];apply_frame_pacing();save();paint(),video[k])
    j+=1
   tour.video(self)
   return
@@ -1041,7 +1060,7 @@ func _process(dt):
      if mate.team==own.team and not mate.dead:
       id=mate.id
       break
- playback.advance(Time.get_ticks_msec())
+ playback.advance(Time.get_ticks_usec()*.001)
  view={"start":playback.start.tick,"end":playback.finish.tick,"t":playback.weight,"steps":0,"x":0,"z":0,"yaw":yaw,"jump":false,"dash":false}
  var frame=latest.duplicate()
  frame.players=[]
@@ -1097,8 +1116,8 @@ func _process(dt):
  if fx.any(func(e):return e.type=="head" and e.get("id")==id):
   message="HEADSHOT";until=now+1000
  fx.clear()
- sound.nearby(world,frame.players,player)
- sound.rhythm(latest,player,info.game)
+ sound.nearby(world,frame.players,player,dt)
+ sound.rhythm(latest,player,info.game,dt)
  sound.move(player,info.game,dt,info.mapId=="reactor")
  action_clock+=dt
  if not menu and not need_lock and not info.spectating and action_clock>=.016:
@@ -1107,7 +1126,7 @@ func _process(dt):
   var pixels=get_window().size
   var v=get_viewport()
   if pixels!=resolution.size:
-   v.scaling_3d_scale=resolution.configure(pixels,quality,now)
+   v.scaling_3d_scale=resolution.configure(pixels,quality,now,target_fps())
   elif latest.tick<=0 or menu:resolution.restart(now)
   elif video.adaptive:
    var scale3d=resolution.sample(now)
@@ -1136,29 +1155,37 @@ func refresh(now):
  var seconds=ceili((latest.end-maxf(0,latest.tick))/60)
  var clock="%02d:%02d"%[floori(seconds/60.),seconds%60]
  var team=latest.get("team")
- var place=1
- var board_text=""
- var racers=latest.players.filter(func(q):return not q.get("left"))
- var target=p
- for q in racers:
-  if q.id==p.id:
-   target=q
-   break
  var show_scores=pressed(KEY_TAB)
- if show_scores:racers.sort_custom(ahead)
- for q in racers:
-  if q.id!=target.id and ahead(q,target):place+=1
-  if show_scores:
-   var score="%.2f s"%q.finish if g=="apex" and q.finish else "LAP %d/3"%mini(3,q.score+1) if g=="apex" else str(int(q.score))
-   if world.variant:score=str(int(q.score))
-   board_text+=q.name+"    /    "+score+"\n"
- hud.board.text=board_text
- hud.time.text=("%d     /     %s     /     %d"%[team.points[0],clock,team.points[1]]) if team else clock
- hud.mode.text=world.level.name+"    /    "+data.modes[info.get("title",g)][info.mode].name
- hud.net.visible=diagnostics or show_scores
- hud.net.text="%d FPS  •  %d%% 3D  •  %d ms  ±%d  •  %d skipped  •  ESC"%[Engine.get_frames_per_second(),roundi(get_viewport().scaling_3d_scale*100.),ping,jitter,missing]
- hud.direction.text="HIT   /   "+threat if hurt>0 else ""
- hud.left.text=("WATCHING   /   "+p.name if info.spectating else ("#%d    /    "%place)+p.name)
+ if latest.tick!=hud_tick or show_scores!=hud_tab or p.id!=hud_target_id:
+  hud_tick=latest.tick;hud_tab=show_scores;hud_target_id=p.id
+  var place=1
+  var board_text=""
+  var racers=latest.players.filter(func(q):return not q.get("left"))
+  var target=p
+  for q in racers:
+   if q.id==p.id:
+    target=q
+    break
+  if show_scores:racers.sort_custom(ahead)
+  for q in racers:
+   if q.id!=target.id and ahead(q,target):place+=1
+   if show_scores:
+    var score="%.2f s"%q.finish if g=="apex" and q.finish else "LAP %d/3"%mini(3,q.score+1) if g=="apex" else str(int(q.score))
+    if world.variant:score=str(int(q.score))
+    board_text+=q.name+"    /    "+score+"\n"
+  hud_place=place
+  hud_board=board_text
+ set_text(hud.board,hud_board)
+ set_text(hud.time,("%d     /     %s     /     %d"%[team.points[0],clock,team.points[1]]) if team else clock)
+ set_text(hud.mode,world.level.name+"    /    "+data.modes[info.get("title",g)][info.mode].name)
+ var show_net=diagnostics or show_scores
+ var net_opened=show_net and not hud.net.visible
+ if hud.net.visible!=show_net:hud.net.visible=show_net
+ if show_net and (net_opened or now>=net_at):
+  net_at=now+250
+  set_text(hud.net,"%d FPS  •  %d%% 3D  •  %d ms  ±%d  •  %d skipped  •  ESC"%[Engine.get_frames_per_second(),roundi(get_viewport().scaling_3d_scale*100.),ping,jitter,missing])
+ set_text(hud.direction,"HIT   /   "+threat if hurt>0 else "")
+ set_text(hud.left,("WATCHING   /   "+p.name if info.spectating else ("#%d    /    "%hud_place)+p.name))
  if browser and world and (g=="pulse" or world.wings) and not menu and not info.spectating:
   need_lock=Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
  hud.status.text="CLICK TO AIM" if need_lock else "RESPAWNING" if p.dead else ""

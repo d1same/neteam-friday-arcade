@@ -271,10 +271,12 @@ void fragment(){
 
 func ground(w,q,at):
  if at.y>.13 or at.y<-.1 or at.distance_squared_to(w.cam.position)>1400:return
- var foot=w.prop("sole"+q.id,ink,at+Vector3.UP*.029,Vector3(1.44,.88,1),"panel")
+ var foot=w.prop("sole"+q.id,"",at+Vector3.UP*.029,Vector3(1.44,.88,1),"panel")
  foot.rotation=Vector3(-PI/2,q.yaw,0)
- foot.material_override=contact_shadow()
- foot.cast_shadow=0
+ var shadow=contact_shadow()
+ if foot.material_override!=shadow:
+  foot.material_override=shadow
+  foot.cast_shadow=0
 
 func update(w,frame,_p):
  for j in blades.size():

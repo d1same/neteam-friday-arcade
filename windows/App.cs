@@ -1,10 +1,12 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 [assembly: AssemblyVersion(Build.Version)]
@@ -19,10 +21,17 @@ class App {
         bool manual=args.Length==2 && args[0]=="--check";
         bool offer=false;
         try {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             using(var http=new HttpClient(new HttpClientHandler {UseProxy=false, AllowAutoRedirect=false})) {
-                http.Timeout=TimeSpan.FromSeconds(manual?12:3);
-                http.MaxResponseContentBufferSize=1048576;
-                var json=http.GetStringAsync(Build.Server+"/release.json").GetAwaiter().GetResult();
+                http.Timeout=TimeSpan.FromSeconds(60);
+                http.MaxResponseContentBufferSize=10485760;
+                string json;
+                using(var checkCts=new CancellationTokenSource(TimeSpan.FromSeconds(manual?12:3))) {
+                    using(var res=http.GetAsync(Build.Server+"/release.json",checkCts.Token).GetAwaiter().GetResult()) {
+                        res.EnsureSuccessStatusCode();
+                        json=res.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    }
+                }
                 var release=new JavaScriptSerializer().Deserialize<Release>(json);
                 var payload=Encoding.UTF8.GetBytes("NeteamArcade\n"+release.version+"\n"+release.sha256);
                 using(var rsa=new RSACryptoServiceProvider()) {

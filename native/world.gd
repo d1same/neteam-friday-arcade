@@ -32,6 +32,7 @@ var curves=preload("res://curves.gd").new()
 var hardware=[]
 var displays={}
 var sprites={}
+var prop_root
 var frame_id=0
 var active_props={}
 var muzzle
@@ -168,7 +169,8 @@ func bake():
   var v=MultiMeshInstance3D.new()
   v.multimesh=mm
   v.material_override=material(bits[0])
-  if bits[0].begins_with("+") or bits[1]=="panel" or game=="orbit" or bits[0] in ["facade","brick","retail"]:v.cast_shadow=0
+  var base_mat=bits[0].get_slice(":",0)
+  if quality==0 or bits[0].begins_with("+") or bits[1]=="panel" or game=="orbit" or base_mat in ["facade","brick","retail","asphalt","deck","cement"]:v.cast_shadow=0
   add_child(v)
  static_batches.clear()
 func sign_at(pos,width,angle):
@@ -246,7 +248,7 @@ func build(data,info,q):
  sun.shadow_bias=.045
  sun.shadow_normal_bias=.98
  sun.directional_shadow_max_distance=[28,59,94,130][q]
- sun.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL if q==0 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+ sun.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL if q<=1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
  sun.light_angular_distance=.38 if q==2 else 0
  cam.near=.021 if game=="pulse" else .16
  cam.far=610
@@ -446,8 +448,12 @@ func band(a,b,y,h,tint,freq):
  node.mesh=st.commit()
  if night and tint.begins_with("asphalt"):node.material_override=district.road_mat
  else:
-  node.material_override=material(tint)
-  node.material_override.cull_mode=BaseMaterial3D.CULL_DISABLED
+  var mat_key=tint+"|2s"
+  if not materials.has(mat_key):
+   var m=material(tint).duplicate()
+   m.cull_mode=BaseMaterial3D.CULL_DISABLED
+   materials[mat_key]=m
+  node.material_override=materials[mat_key]
  node.cast_shadow=0
  add_child(node)
 func circuit():
@@ -613,7 +619,7 @@ func carbine():
  muzzle.add_child(lamp)
  lamp.light_color=Color("#ffc883" if tactical else cyan)
  lamp.omni_range=2.9
- lamp.visible=quality>0
+ lamp.visible=false
  gun.scale=Vector3.ONE*.17
  var type=text3(gun,"NETEAM   /   OPS" if tactical else "NETEAM   /   L-09",Vector3(-.15,-.025,-.035),.021,"#142536",-PI/2)
  type.outline_size=0
@@ -670,7 +676,9 @@ func handle_weapon(p,dt):
  flash.material_override.set_shader_parameter("energy",burst*3.8)
  cell.material_override.set_shader_parameter("energy",.42*charge+burst*1.9)
  lens.material_override.set_shader_parameter("energy",.56*charge+burst*.6)
- lamp.light_energy=burst*1.87
+ var muzzle_energy=burst*1.87
+ lamp.light_energy=muzzle_energy
+ lamp.visible=quality>0 and muzzle_energy>.02
  rig.material_override.set_shader_parameter("charge",charge)
  rig.material_override.set_shader_parameter("clock",elapsed)
  rig.material_override.set_shader_parameter("flash",burst*1.75)
@@ -883,19 +891,24 @@ func tether(cable,start,q,width):
 func prop(key,color,pos,size,kind="orb"):
  var o=sprites.get(key)
  if not o:
-  o=part(group(self),color,pos,size,Vector3.ZERO,kind)
+  if not prop_root:prop_root=group(self)
+  o=part(prop_root,color if color else black,pos,size,Vector3.ZERO,kind)
   sprites[key]=o
- o.material_override=material(color)
+ elif color:
+  var mat=material(color)
+  if o.material_override!=mat:o.material_override=mat
  o.position=pos
  o.scale=size
  active_props[key]=frame_id
- o.visible=true
+ if not o.visible:o.visible=true
  return o
 func retire_props():
- for key in active_props.keys():
+ var expired=[]
+ for key in active_props:
   if active_props[key]!=frame_id:
    sprites[key].visible=false
-   active_props.erase(key)
+   expired.append(key)
+ for key in expired:active_props.erase(key)
 func update_frame(frame,p,dt,aim):
  elapsed+=dt
  frame_id+=1
@@ -981,10 +994,10 @@ func update_frame(frame,p,dt,aim):
    if not tactical:
     var rifle=laser.mesh if close else laser.distant_rifle()
     if a.laser.mesh!=rifle:a.laser.mesh=rifle
-   # Stagger distant poses. Preserve fractional time at uneven refresh rates.
-   var period=1./30. if on_screen else .2
-   if not a.has("posed") or (on_screen and close) or elapsed>=a.next_pose:
-    a.portrait=quality>0 and distance2<144. and on_screen
+   # Cap remote IK at 60 Hz even on 120+ Hz displays and stagger distant poses.
+   var period=(1./60. if close else 1./30.) if on_screen else .2
+   if not a.has("posed") or elapsed>=a.next_pose:
+    a.portrait=quality>0 and distance2<81. and on_screen
     pose(a,q,a.delay)
     a.delay=0.
     var offset=(int(q.avatar)%3)*period/3.

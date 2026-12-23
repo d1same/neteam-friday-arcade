@@ -4,6 +4,8 @@ var pilot
 var packet
 var path=PackedVector2Array()
 var centre=Vector2(123,533)
+var last_tick=-999999
+var draw_at=0
 const ice=Color("#63ecff")
 const orange=Color("#ffb43b")
 func update_data(w,p,f):
@@ -17,7 +19,11 @@ func update_data(w,p,f):
   for i in 161:
    var v=w.point(w.level.length*i/160.)
    path.append(centre+Vector2(v.x,v.z)*.264)
- queue_redraw()
+ var now=Time.get_ticks_msec()
+ if f.tick!=last_tick or now>=draw_at:
+  last_tick=f.tick
+  draw_at=now+25
+  queue_redraw()
 func _draw():
  var w=game_world
  if not is_instance_valid(w) or not pilot:return
@@ -59,7 +65,8 @@ func _draw():
    var target=Vector3(q.x,q.y,q.z)
    var dir=w.cam.global_basis.transposed()*(target-Vector3(pilot.x,pilot.y,pilot.z))
    v=centre+Vector2(dir.x,dir.z).limit_length(200)*.41
-   if q.id!=pilot.id and not w.cam.is_position_behind(target) and w.sky_duel.visible_from(w,Vector3(pilot.x,pilot.y,pilot.z),target):
+   var plane_data=w.sky_duel.planes.get(q.id)
+   if q.id!=pilot.id and plane_data and plane_data.tag.visible and not w.cam.is_position_behind(target):
     var pt=w.cam.unproject_position(target)*size/get_viewport_rect().size
     if Rect2(80,80,1280,620).has_point(pt):
      var locked=pilot.lock==q.id

@@ -47,6 +47,7 @@ func install(w):
   light.shadow_enabled=false
   light.light_energy=0.
   light.omni_range=3.5
+  light.visible=false
   for k in 3:
    glints.append(w.laser.flare(w.gun,Vector3(0,.055,-.86),Vector2(.09,.69),w.cyan))
  make(w,0)
@@ -105,7 +106,11 @@ func drive(w,p,burst,charge):
  if weapon!=active:make(w,weapon)
  var dt=clampf(w.elapsed-t,0.,.08)
  t=w.elapsed
- if light:light.light_energy*=exp(-dt*28.)
+ if light and light.visible:
+  light.light_energy*=exp(-dt*28.)
+  if light.light_energy<=.02:
+   light.light_energy=0.
+   light.visible=false
  var energy=clampf(p.get("energy",0)/60.,0.,1.)
  rotor.rotation.z+=dt*(.8+5.*charge+burst*27.+energy*15.)
  slide.position.z=burst*(.018 if active in [1,8] else .055)
@@ -141,6 +146,7 @@ func scorch(w,start,end,e):
   light.position=end+normal*.43
   light.light_color=Color(w.season.colors[int(e.get("gun",0))])
   light.light_energy=3.6
+  light.visible=true
  if w.mode in ["range","cart","collapse"] or e.get("shield"):return
  # Resolve a face only against real scenery. No marks suspended on struck players.
  var closest=.19
@@ -151,6 +157,7 @@ func scorch(w,start,end,e):
   var center=Vector3(block[0],(block[4]+base)*.5,block[1])
   var v=end-center
   var side=v.abs()-Vector3(block[2],block[4]-base,block[3])*.5
+  if side.x>closest or side.y>closest or side.z>closest:continue
   var axis=side.max_axis_index()
   var distance=absf(side[axis])
   if distance>=closest:continue

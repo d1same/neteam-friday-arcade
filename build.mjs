@@ -7,4 +7,5 @@ for (const f of ['admin.html','voice.html','voice.js','index.html','credits.txt'
 copyFileSync('node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-800-italic.woff2','dist/condensed.woff2')
 copyFileSync('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2','dist/inter.woff2')
 await build({entryPoints:['public/home.js'],bundle:true,minify:true,format:'esm',outfile:'dist/home.js'})
-writeFileSync('dist/index.html.gz', gzipSync(readFileSync('dist/index.html')))
+for (const f of ['index.html','home.js','home.css','admin.html','voice.html','voice.js'])
+  writeFileSync('dist/'+f+'.gz', gzipSync(readFileSync('dist/'+f), { level: 9 }))

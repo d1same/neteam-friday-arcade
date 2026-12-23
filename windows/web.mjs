@@ -37,7 +37,7 @@ writeFileSync(shell,html)
 
 for (const ext of ['wasm', 'pck', 'js']) {
   const file = 'downloads/play/index.' + ext
-  const bytes = gzipSync(readFileSync(file), {level: 6})
+  const bytes = gzipSync(readFileSync(file), {level: 9})
   writeFileSync(file + '.gz', bytes)
   console.log(file, bytes.length, 'bytes compressed')
 }

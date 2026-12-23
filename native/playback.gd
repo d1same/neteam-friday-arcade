@@ -5,7 +5,7 @@ extends RefCounted
 var samples=[]
 var delay=3.
 var cursor=0.
-var last_ms=0
+var last_ms=0.
 var start={}
 var finish={}
 var weight=0.

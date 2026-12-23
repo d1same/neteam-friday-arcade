@@ -223,7 +223,9 @@ func move(w,frame):
   if q.get("left"):continue
   var v=Vector3(q.x,q.y,q.z) if grid else w.road(q.s,q.lane)
   lamps.append(Vector4(v.x,v.z,1.86 if q.get("brake") else .86,q.turbo*1.65))
+ var active_lamps=mini(9,lamps.size())
  lamps.resize(9)
+ road_mat.set_shader_parameter("lamp_count",active_lamps)
  road_mat.set_shader_parameter("lamps",lamps)
  for u in train:
   u[0].position=u[1]+u[2]*(fposmod(frame.tick*.30+u[4]*.5+24.,u[4]+68.)-u[4]*.5-13.8*u[3])

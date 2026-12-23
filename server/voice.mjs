@@ -26,7 +26,7 @@ export class TeamRadio {
       this.#pending.delete(u)
       if(t.deadline<Date.now()||this.#team(u,t.m)==null)break
       this.#connections.get(u)?.ws.close()
-      this.#connections.set(u,{ws,m:t.m,at:0})
+      this.#connections.set(u,{ws,m:t.m,at:performance.now(),tokens:4})
       ws.once('close',()=>{if(this.#connections.get(u)?.ws===ws)this.#connections.delete(u)})
       return u
     }
@@ -34,10 +34,14 @@ export class TeamRadio {
   }
   talk(u,ws,pcm){
     const c=this.#connections.get(u)
-    if(!c||ws!==c.ws||pcm.length!==1200||c.at>performance.now())return
+    if(!c||ws!==c.ws||pcm.length!==1200)return
+    const now=performance.now()
+    c.tokens=Math.min(4,c.tokens+(now-c.at)/45)
+    c.at=now
+    if(c.tokens<1)return
+    c.tokens-=1
     const team=this.#team(u,c.m)
     if(team==null)return
-    c.at=performance.now()+30
     for(const [other,d] of this.#connections){
       if(other!==u&&c.m===d.m&&this.#team(other,c.m)===team&&d.ws.readyState===1&&d.ws.bufferedAmount<4800)d.ws.send(pcm,{binary:true})
     }

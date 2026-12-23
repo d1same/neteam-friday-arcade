@@ -523,6 +523,21 @@ export function step(m, inputs) {
 function simulate(m, inputs) {
   m.tick++
   if (m.tick <= 0) return false
+  if (!m.humans) m.humans = new Map()
+  for (const p of m.players) {
+    if (!p.bot && !p.left) {
+      m.humans.set(p.id, {
+        id: p.id,
+        name: p.name,
+        avatar: p.avatar ?? 0,
+        score: p.score - (p.inherited || 0),
+        hits: p.hits || 0,
+        shots: p.shots || 0,
+        deaths: p.deaths || 0,
+        top: p.top || 0,
+      })
+    }
+  }
   if(m.special8)return stepEight(m,inputs)
   if(m.special)return sevenStep(m,inputs)
   if(m.game==='office')return officeStep(m,inputs)
@@ -530,6 +545,7 @@ function simulate(m, inputs) {
   if(airMode(m.mode))return flyStep(m,inputs,damage)
   if (m.mode === 'roam') return cityStep(m,inputs)
   if (m.team?.restart) {
+    if (m.hardEnd && m.tick >= m.hardEnd) return true
     if (m.tick >= m.team.restart) {
       resetRound(m, spawn)
       if(m.breach)m.players.forEach((p,n)=>equip(p,n))
@@ -687,14 +703,15 @@ export function standings(m) {
   }
   const points = m.team?.points
   const winner = !points || points[0] === points[1] ? null : points[0] > points[1] ? 0 : 1
+  const contested = (list) => list.length > 1 || (m.humans?.size >= 2)
   return m.players
     .filter((p) => !p.left)
     .sort((a, b) => (points ? points[b.team] - points[a.team] : 0) || order(a,b))
     .map((p, index, list) => {
       const place = points ? index + 1 : list.findIndex((q) => !order(p,q)) + 1
-      const win = m.winners?m.winners.includes(p.id):m.winningSide!=null ? wonSide(p) : m.survivors ? !p.out : m.event ? place===1&&list.length>1&&p.score>0 : points
+      const win = m.winners?m.winners.includes(p.id):m.winningSide!=null ? wonSide(p) : m.survivors ? !p.out : m.event ? place===1&&contested(list)&&p.score>0 : points
         ? winner === p.team
-        : place === 1 && (m.game === 'apex' ? !!p.finish : p.score > 0) && list.length > 1
+        : place === 1 && (m.game === 'apex' ? !!p.finish : p.score > 0) && contested(list)
       const score = p.score - (p.inherited || 0)
       const xp = m.mode === 'roam' ? 0 : Math.min(15,(p.revenge||0)*3)+10 + (win ? 25 : 0) + (m.event?Math.min(60,score*2):m.game === 'apex' ? score * 10 : score * 2)
       return {
@@ -719,4 +736,15 @@ export function standings(m) {
         finish: p.finish,
       }
     })
+}
+
+export function departedHumans(m, rows) {
+  if (!m.humans?.size) return []
+  const present = new Set(rows.map((r) => r.id))
+  const out = []
+  for (const [id, p] of m.humans) {
+    if (present.has(id)) continue
+    out.push({ ...p, bot: false, win: false, xp: 0, best: null, heads: 0, torso: 0, legs: 0, longest: 0 })
+  }
+  return out
 }

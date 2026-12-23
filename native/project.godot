@@ -7,7 +7,7 @@ run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.5","GL Compatibility")
 boot_splash/bg_color=Color(0.025,0.046,0.08,1)
 boot_splash/show_image=false
-run/max_fps=90
+run/max_fps=0
 [display]
 window/size/viewport_width=1440
 window/size/viewport_height=810
